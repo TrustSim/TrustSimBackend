@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
@@ -24,9 +25,11 @@ namespace TrustSimBackend.Infrastructure.Services;
 public class SmartCaService : ISmartCaService
 {
     private static readonly ConcurrentDictionary<string, SandboxSignSession> _sandboxSessions = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, SandboxCertificateKeyPair> _sandboxCertsBySerial = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly HttpClient _httpClient;
     private readonly SmartCaSettings _settings;
+    private readonly IHostEnvironment? _hostEnvironment;
     private readonly ILogger<SmartCaService> _logger;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -38,11 +41,35 @@ public class SmartCaService : ISmartCaService
     public SmartCaService(
         HttpClient httpClient,
         IOptions<SmartCaSettings> settingsOptions,
-        ILogger<SmartCaService> logger)
+        ILogger<SmartCaService> logger,
+        IHostEnvironment? hostEnvironment = null)
     {
         _httpClient = httpClient;
         _settings = settingsOptions.Value;
         _logger = logger;
+        _hostEnvironment = hostEnvironment;
+    }
+
+    private bool IsSandboxSimulationAllowed()
+    {
+        if (!_settings.EnableSandboxSimulation)
+        {
+            return false;
+        }
+
+        if (string.Equals(_settings.Environment, "PRODUCTION", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (_hostEnvironment != null &&
+            !_hostEnvironment.IsDevelopment() &&
+            !string.Equals(_hostEnvironment.EnvironmentName, "Testing", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
     }
 
     public async Task<IReadOnlyList<SmartCaCertificateDto>> GetUserCertificatesAsync(
@@ -99,11 +126,20 @@ public class SmartCaService : ISmartCaService
 
             return results;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && _settings.EnableSandboxSimulation)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            if (!IsSandboxSimulationAllowed())
+            {
+                _logger.LogError(
+                    ex,
+                    "[VNPT SmartCA] Lỗi kết nối tới cổng VNPT SmartCA ({Endpoint}) khi tra cứu chứng thư số cho '{UserId}'. Sandbox simulation đang tắt.",
+                    endpoint, normalizedUserId);
+                throw new BadRequestException("Không thể kết nối tới cổng chứng thực VNPT SmartCA. Vui lòng thử lại sau.");
+            }
+
             _logger.LogWarning(
                 ex,
-                "[VNPT SmartCA] Không thể kết nối mạng tới cổng UAT ({Endpoint}). Chuyển sang chế độ Sandbox Simulation cho CCCD '{UserId}'.",
+                "[VNPT SmartCA] Không thể kết nối mạng tới cổng UAT ({Endpoint}). Chuyển sang chế độ Sandbox Simulation (Development/Testing) cho CCCD '{UserId}'.",
                 endpoint, normalizedUserId);
 
             return new List<SmartCaCertificateDto>
@@ -209,8 +245,17 @@ public class SmartCaService : ISmartCaService
                 Sad: parsed?.Data?.Sad,
                 ExpiredIn: parsed?.Data?.ExpiredIn);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && _settings.EnableSandboxSimulation)
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            if (!IsSandboxSimulationAllowed())
+            {
+                _logger.LogError(
+                    ex,
+                    "[VNPT SmartCA] Lỗi kết nối tới cổng VNPT SmartCA ({Endpoint}) khi khởi tạo giao dịch ký số DocId={DocId}. Sandbox simulation đang tắt.",
+                    endpoint, request.DocId);
+                throw new BadRequestException("Không thể kết nối tới cổng ký số VNPT SmartCA. Giao dịch ký số thất bại, vui lòng thử lại sau.");
+            }
+
             var sandboxTranCode = $"SANDBOX_{Guid.NewGuid():N}";
             var sandboxSad = isV2Integrated
                 ? Convert.ToBase64String(Encoding.UTF8.GetBytes($"SANDBOX_SAD:{sandboxTranCode}:{request.DocId}"))
@@ -251,7 +296,7 @@ public class SmartCaService : ISmartCaService
         }
 
         var cleanTranCode = tranCode.Trim();
-        if (_sandboxSessions.TryGetValue(cleanTranCode, out var sandboxSession))
+        if (IsSandboxSimulationAllowed() && _sandboxSessions.TryGetValue(cleanTranCode, out var sandboxSession))
         {
             var sigBase64 = GenerateSandboxSignatureBase64(sandboxSession.DataToBeSignedHex, sandboxSession.SerialNumber);
             return new SmartCaSignStatusResultDto(
@@ -316,9 +361,11 @@ public class SmartCaService : ISmartCaService
             throw new BadRequestException("Thiếu thông tin xác nhận giao dịch ký tích hợp SmartCA TH (user_id, password, transaction_id, sad).");
         }
 
-        var matchingSandbox = _sandboxSessions.Values.FirstOrDefault(s =>
-            string.Equals(s.Sad, sad, StringComparison.Ordinal) ||
-            string.Equals(s.TransactionId, transactionId, StringComparison.OrdinalIgnoreCase));
+        var matchingSandbox = IsSandboxSimulationAllowed()
+            ? _sandboxSessions.Values.FirstOrDefault(s =>
+                string.Equals(s.Sad, sad, StringComparison.Ordinal) ||
+                string.Equals(s.TransactionId, transactionId, StringComparison.OrdinalIgnoreCase))
+            : null;
 
         if (matchingSandbox != null)
         {
@@ -434,38 +481,102 @@ public class SmartCaService : ISmartCaService
 
     private static SmartCaCertificateDto BuildSandboxCertificate(string citizenId, string? requestedSerial, string transactionId)
     {
-        using var rsa = RSA.Create(2048);
-        var subject = $"C=VN, ST=HÀ NỘI, CN=Thuê bao SmartCA ({citizenId}), UID=CCCD:{citizenId}";
-        var req = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        var now = DateTimeOffset.UtcNow;
-        using var cert = req.CreateSelfSigned(now.AddDays(-1), now.AddYears(2));
-
-        var certBase64 = Convert.ToBase64String(cert.Export(X509ContentType.Cert));
         var serial = !string.IsNullOrWhiteSpace(requestedSerial)
-            ? requestedSerial
+            ? requestedSerial.Trim()
             : "54010101493c47d39f8a84b30ed55191";
 
+        var keyPair = _sandboxCertsBySerial.GetOrAdd(serial, s => CreateSandboxKeyPair(citizenId, s));
+
         return new SmartCaCertificateDto(
-            CertId: Guid.NewGuid().ToString(),
-            SerialNumber: serial,
+            CertId: keyPair.CertId,
+            SerialNumber: keyPair.SerialNumber,
             ServiceType: "SMARTCA",
             ServiceName: "SMARTCA PERSONAL PRO",
             CertStatus: "Đang hoạt động",
-            CertSubject: subject,
+            CertSubject: keyPair.Subject,
+            ValidFrom: keyPair.ValidFrom,
+            ValidTo: keyPair.ValidTo,
+            CertDataBase64: keyPair.CertDataBase64,
+            CaCertBase64: keyPair.CertDataBase64,
+            RootCertBase64: keyPair.CertDataBase64,
+            TransactionId: transactionId);
+    }
+
+    private static SandboxCertificateKeyPair CreateSandboxKeyPair(string citizenId, string serialHex)
+    {
+        using var rsa = RSA.Create(2048);
+        var subject = $"C=VN, ST=HÀ NỘI, CN=Thuê bao SmartCA ({citizenId}), UID=CCCD:{citizenId}";
+        var dnBuilder = new X500DistinguishedNameBuilder();
+        dnBuilder.AddCountryOrRegion("VN");
+        dnBuilder.AddStateOrProvinceName("HÀ NỘI");
+        dnBuilder.AddCommonName($"Thuê bao SmartCA ({citizenId})");
+        dnBuilder.Add("0.9.2342.19200300.100.1.1", $"CCCD:{citizenId}");
+        var distinguishedName = dnBuilder.Build();
+
+        var req = new CertificateRequest(distinguishedName, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var now = DateTimeOffset.UtcNow;
+        byte[] serialBytes;
+        try
+        {
+            serialBytes = Convert.FromHexString(serialHex.Length % 2 == 0 ? serialHex : "0" + serialHex);
+            if (serialBytes.Length == 0) serialBytes = new byte[] { 0x01 };
+            // Đảm bảo byte đầu dương theo chuẩn ASN.1 INTEGER
+            if ((serialBytes[0] & 0x80) != 0)
+            {
+                serialBytes = new byte[] { 0x00 }.Concat(serialBytes).ToArray();
+            }
+        }
+        catch
+        {
+            serialBytes = SHA256.HashData(Encoding.UTF8.GetBytes(serialHex)).Take(16).ToArray();
+            serialBytes[0] &= 0x7F;
+            if (serialBytes[0] == 0) serialBytes[0] = 0x01;
+        }
+
+        using var cert = req.Create(
+            distinguishedName,
+            X509SignatureGenerator.CreateForRSA(rsa, RSASignaturePadding.Pkcs1),
+            now.AddDays(-1),
+            now.AddYears(2),
+            serialBytes);
+
+        var certBase64 = Convert.ToBase64String(cert.Export(X509ContentType.Cert));
+        var privateKeyDer = rsa.ExportPkcs8PrivateKey();
+
+        return new SandboxCertificateKeyPair(
+            CertId: Guid.NewGuid().ToString(),
+            SerialNumber: cert.SerialNumber,
+            Subject: subject,
             ValidFrom: now.AddDays(-1).UtcDateTime,
             ValidTo: now.AddYears(2).UtcDateTime,
             CertDataBase64: certBase64,
-            CaCertBase64: certBase64,
-            RootCertBase64: certBase64,
-            TransactionId: transactionId);
+            PrivateKeyPkcs8: privateKeyDer);
     }
 
     private static string GenerateSandboxSignatureBase64(string hashHex, string serialNumber)
     {
+        if (_sandboxCertsBySerial.TryGetValue(serialNumber, out var keyPair))
+        {
+            using var rsa = RSA.Create();
+            rsa.ImportPkcs8PrivateKey(keyPair.PrivateKeyPkcs8, out _);
+            var hashBytes = Convert.FromHexString(hashHex.Trim());
+            var signature = rsa.SignHash(hashBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            return Convert.ToBase64String(signature);
+        }
+
         var rawBytes = Encoding.UTF8.GetBytes($"VNPT_SMARTCA_PADES_SIG:{serialNumber}:{hashHex}:{DateTime.UtcNow:O}");
         var sigHash = SHA512.HashData(rawBytes);
         return Convert.ToBase64String(sigHash);
     }
+
+    private sealed record SandboxCertificateKeyPair(
+        string CertId,
+        string SerialNumber,
+        string Subject,
+        DateTime ValidFrom,
+        DateTime ValidTo,
+        string CertDataBase64,
+        byte[] PrivateKeyPkcs8);
 
     private sealed record SandboxSignSession(
         string TransactionId,

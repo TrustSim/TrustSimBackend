@@ -145,7 +145,7 @@ public class GetUserSmartCaStatusQueryHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenSmartCaServiceThrowsException_ShouldHandleGracefullyAndReturnHasSmartCaCertificateFalse()
+    public async Task Handle_WhenSmartCaServiceThrowsException_ShouldPropagateGatewayFailure()
     {
         // Arrange
         var userId = Guid.NewGuid();
@@ -176,13 +176,10 @@ public class GetUserSmartCaStatusQueryHandlerTests
             NullLogger<GetUserSmartCaStatusQueryHandler>.Instance);
 
         // Act
-        var result = await handler.Handle(new GetUserSmartCaStatusQuery(userId), CancellationToken.None);
+        Func<Task> act = () => handler.Handle(new GetUserSmartCaStatusQuery(userId), CancellationToken.None);
 
-        // Assert
-        result.IsEkycVerified.Should().BeTrue();
-        result.CitizenId.Should().Be(citizenId);
-        result.HasSmartCaCertificate.Should().BeFalse();
-        result.ActiveCertificate.Should().BeNull();
+        // Assert: a gateway outage must not be reported as an absent certificate.
+        await act.Should().ThrowAsync<HttpRequestException>().WithMessage("Gateway timeout");
     }
 
     [Fact]

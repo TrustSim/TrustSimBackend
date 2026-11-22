@@ -239,6 +239,8 @@ public static class DependencyInjection
         services.AddScoped<IContractSigningQueueService, ContractSigningQueueService>();
         services.AddHostedService<PdfSigningBackgroundWorker>();
 
+        services.AddSingleton<ISmartCaSessionStore, RedisSmartCaSessionStore>();
+        services.AddSingleton<ISmartCaSignatureVerifier, SmartCaSignatureVerifier>();
         services.AddHttpClient<ISmartCaService, SmartCaService>((sp, client) =>
         {
             var settings = sp.GetRequiredService<IOptions<SmartCaSettings>>().Value;
