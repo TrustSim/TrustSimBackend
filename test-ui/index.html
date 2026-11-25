@@ -107,6 +107,9 @@
       <button class="pill-btn" data-username="nguyenquan" onclick="quickLogin('nguyenquan')">
         <span class="icon">👤</span> <strong>nguyenquan</strong> (1 Tỷ - KYC OK)
       </button>
+      <button class="pill-btn" data-username="draflame" onclick="quickLogin('draflame')" title="Đăng nhập tài khoản draflame từ DbSeeder">
+        <span class="icon">✍️</span> <strong>draflame</strong> (Test SmartCA - Người mua)
+      </button>
       <button class="pill-btn" data-username="bidder_kinh_doanh" onclick="quickLogin('bidder_kinh_doanh')">
         <span class="icon">💼</span> <strong>bidder_kinh_doanh</strong> (2 Tỷ)
       </button>
@@ -132,6 +135,20 @@
         <span class="icon">👑</span> <strong>admin</strong>
       </button>
     </div>
+  </section>
+
+  <section class="pending-settlements-section" aria-label="Kịch bản SmartCA cho draflame">
+    <div class="pending-header">
+      <div class="pending-title">
+        <span class="bell-icon">✍️</span>
+        <h3>Tạo giao dịch chờ ký SmartCA cho draflame</h3>
+      </div>
+      <button type="button" class="btn-refresh-pending" id="btnDraflameScenario" onclick="runDraflameSmartCaScenario()">
+        Tạo phiên → Đặt cọc → Mua → Thanh toán
+      </button>
+    </div>
+    <p id="draflameScenarioStatus" role="status" aria-live="polite" style="margin: 8px 0;">Dùng tài khoản người bán có SIM khả dụng; draflame sẽ là người mua. Kịch bản dùng ví test và cần chờ phiên mở khoảng 90 giây.</p>
+    <a id="draflameContractLink" href="#" style="display: none;" class="btn-refresh-pending">Mở hợp đồng vừa tạo để ký SmartCA</a>
   </section>
 
   <!-- Section: My Pending Settlement Actions & Live Countdowns -->

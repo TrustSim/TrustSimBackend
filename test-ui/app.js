@@ -20,6 +20,7 @@ function getInitialBackendUrl() {
 
 let API_BASE_URL = getInitialBackendUrl();
 let HUB_URL = `${API_BASE_URL}/hubs/auction`;
+let draflamePassword = null;
 
 function setBackendUrl(url) {
   API_BASE_URL = url.replace(/\/+$/, '');
@@ -125,10 +126,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   await quickLogin('bidder_dai_gia');
   await initSignalR();
   await loadAuctions();
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('scenario') === 'draflame-smartca') {
+    url.searchParams.delete('scenario');
+    window.history.replaceState({}, '', url);
+    await runDraflameSmartCaScenario();
+  }
 });
 
 // ─── 1. Authentication & Quick Switcher ───
 async function quickLogin(userName) {
+  if (userName === 'draflame' && !draflamePassword) {
+    draflamePassword = prompt('Nhập mật khẩu tài khoản draflame (chỉ giữ trong bộ nhớ trang):');
+    if (!draflamePassword) return false;
+  }
   try {
     addLog('SYSTEM', `Đang đăng nhập nhanh tài khoản: ${userName}...`);
     const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
@@ -136,7 +147,7 @@ async function quickLogin(userName) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         userNameOrEmail: userName,
-        password: 'Password123@'
+        password: userName === 'draflame' ? draflamePassword : 'Password123@'
       })
     });
 
@@ -192,9 +203,144 @@ async function quickLogin(userName) {
     if (document.getElementById('createAuctionModal')?.style.display === 'flex') {
       await loadUserOwnedSims(1);
     }
+    return true;
   } catch (err) {
+    if (userName === 'draflame') draflamePassword = null;
     addLog('SYSTEM', `❌ Lỗi đăng nhập: ${err.message}`);
     alert(`Lỗi đăng nhập: ${err.message}`);
+    return false;
+  }
+}
+
+function setDraflameScenarioStatus(message) {
+  const status = document.getElementById('draflameScenarioStatus');
+  if (status) status.textContent = message;
+  addLog('SYSTEM', message);
+}
+
+async function scenarioApiRequest(path, method = 'GET', token = null, body = null) {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body ? { 'Content-Type': 'application/json' } : {})
+    },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const result = await response.json();
+  if (!response.ok || !(result.success ?? result.isSuccess)) {
+    throw new Error(result.message || `${method} ${path} thất bại (${response.status})`);
+  }
+  return result.data;
+}
+
+async function runDraflameSmartCaScenario() {
+  const button = document.getElementById('btnDraflameScenario');
+  const contractLink = document.getElementById('draflameContractLink');
+  if (button?.disabled) return;
+  if (!confirm('Kịch bản sẽ tạo phiên đấu giá thật trong database test, khóa cọc ví người bán và draflame, mua SIM rồi thanh toán Escrow. Tiếp tục?')) return;
+
+  if (button) button.disabled = true;
+  if (contractLink) contractLink.style.display = 'none';
+  let auctionId = null;
+  let step = 'đăng nhập draflame';
+
+  try {
+    setDraflameScenarioStatus('1/5 · Đăng nhập draflame và kiểm tra chứng thư SmartCA...');
+    if (!(await quickLogin('draflame'))) throw new Error('Không đăng nhập được draflame.');
+    const buyerToken = state.currentUser.token;
+    const smartCa = await scenarioApiRequest('/api/users/me/smartca-status', 'GET', buyerToken);
+    if (!smartCa?.hasSmartCaCertificate) {
+      setDraflameScenarioStatus('draflame chưa có chứng thư SmartCA hoạt động trên gateway hiện tại. Có thể tạo giao dịch chờ ký, nhưng chưa ký được.');
+      if (!confirm('Chưa tìm thấy chứng thư SmartCA của draflame. Vẫn tạo giao dịch chờ ký để chuẩn bị test?')) return;
+    }
+
+    step = 'tạo phiên';
+    setDraflameScenarioStatus('2/5 · Người bán đăng nhập, chọn SIM khả dụng và tạo phiên Hà Lan...');
+    const sellerAuth = await scenarioApiRequest('/api/auth/login', 'POST', null, {
+      userNameOrEmail: 'seller_vip_phuquy',
+      password: 'Password123@'
+    });
+    const sellerToken = sellerAuth?.token || sellerAuth?.accessToken;
+    if (!sellerToken) throw new Error('Không lấy được token của người bán.');
+
+    const owned = await scenarioApiRequest('/api/sims/my-ownerships?pageIndex=1&pageSize=100', 'GET', sellerToken);
+    const available = (owned?.items || []).filter(sim =>
+      sim.simStatus === 'AVAILABLE' || sim.simStatus === 1);
+    const sim = available.find(item => item.simNumberId?.toLowerCase() === '21000000-0000-0000-0000-000000000010')
+      || available.sort((a, b) => Number(a.price) - Number(b.price))[0];
+    if (!sim?.simNumberId) throw new Error('Người bán không còn SIM AVAILABLE để tạo phiên.');
+
+    const startingPrice = Math.max(5000000, Number(sim.price) || 8500000);
+    const reservePrice = Math.round(startingPrice * 0.85);
+    const now = getServerNowMs();
+    const startAt = new Date(now + 90000);
+    const auction = await scenarioApiRequest('/api/auctions', 'POST', sellerToken, {
+      simNumberId: sim.simNumberId,
+      auctionType: 'DUTCH',
+      startingPrice,
+      reservePrice,
+      startAt: startAt.toISOString(),
+      endAt: new Date(now + 15 * 60000).toISOString(),
+      registrationStartAt: new Date(now - 60000).toISOString(),
+      registrationEndAt: startAt.toISOString(),
+      depositAmount: Math.max(500000, Math.round(startingPrice * 0.1)),
+      dutchDecreaseAmount: Math.max(100000, Math.round(startingPrice * 0.015)),
+      dutchDecreaseIntervalSeconds: 60,
+      paymentGracePeriodHours: 24,
+      signingGracePeriodHours: 24
+    });
+    auctionId = auction?.id;
+    if (!auctionId) throw new Error('API tạo phiên không trả về auction ID.');
+    localStorage.setItem('trustsim_draflame_last_auction_id', auctionId);
+    setDraflameScenarioStatus(`Đã tạo ${auction.auctionCode || auctionId} cho SIM ${sim.phoneNumber}. Đang đặt cọc với draflame...`);
+
+    step = 'đặt cọc';
+    await scenarioApiRequest(`/api/auctions/${auctionId}/register`, 'POST', buyerToken);
+    await fetchUserWallet();
+    setDraflameScenarioStatus(`3/5 · draflame đã đặt cọc. Chờ phiên mở lúc ${startAt.toLocaleTimeString('vi-VN')}...`);
+
+    step = 'mua SIM';
+    while (getServerNowMs() < startAt.getTime() + 1500) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    let bought = false;
+    for (let attempt = 0; attempt < 4 && !bought; attempt++) {
+      try {
+        await scenarioApiRequest(`/api/auctions/${auctionId}/dutch-buy`, 'POST', buyerToken);
+        bought = true;
+      } catch (error) {
+        if (attempt === 3 || !String(error.message).includes('chưa mở')) throw error;
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+    }
+    setDraflameScenarioStatus('4/5 · draflame đã mua SIM. Đang thanh toán phần còn lại vào Escrow...');
+
+    step = 'thanh toán';
+    await scenarioApiRequest(`/api/auctions/${auctionId}/confirm-payment`, 'POST', buyerToken);
+    await fetchUserWallet();
+
+    step = 'tìm hợp đồng';
+    let trade = null;
+    for (let attempt = 0; attempt < 5 && !trade; attempt++) {
+      const trades = await scenarioApiRequest('/api/TradeTransactions?pageIndex=1&pageSize=100', 'GET', buyerToken);
+      trade = (trades?.items || []).find(item => item.auctionId?.toLowerCase() === auctionId.toLowerCase());
+      if (!trade) await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    if (!trade?.id) throw new Error('Đã thanh toán nhưng chưa tìm thấy giao dịch. Mở Studio hợp đồng và chọn giao dịch mới của draflame.');
+
+    localStorage.setItem('trustsim_draflame_last_trade_id', trade.id);
+    if (contractLink) {
+      contractLink.href = `contract_studio.html?tradeId=${encodeURIComponent(trade.id)}&user=draflame`;
+      contractLink.style.display = 'inline-flex';
+    }
+    setDraflameScenarioStatus(`5/5 · Hoàn tất: ${trade.tradeTransactionCode || trade.id} đang chờ ký. Bấm “Mở hợp đồng vừa tạo” để test SmartCA.`);
+    await selectAuction(auctionId);
+  } catch (error) {
+    const detail = auctionId ? ` Phiên đã tạo: ${auctionId}; có thể tiếp tục thủ công trên Arena.` : '';
+    setDraflameScenarioStatus(`Dừng tại bước ${step}: ${error.message}.${detail}`);
+  } finally {
+    if (button) button.disabled = false;
   }
 }
 
