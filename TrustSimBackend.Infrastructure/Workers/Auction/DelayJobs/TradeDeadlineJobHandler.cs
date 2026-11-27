@@ -152,6 +152,32 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
     private async Task HandleTransferDeadlineAsync(AuctionDelayJob job, CancellationToken cancellationToken)
     {
         Guid.TryParse(job.ExtraData, out var tradeId);
+        await using var tx = _context.Database.IsRelational()
+            ? await _context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        if (tx != null)
+        {
+            var resolvedId = tradeId != Guid.Empty
+                ? tradeId
+                : await _context.TradeTransactions.AsNoTracking()
+                    .Where(t => t.AuctionId == job.AuctionId)
+                    .Select(t => t.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+            if (resolvedId == Guid.Empty)
+            {
+                await tx.RollbackAsync(cancellationToken);
+                return;
+            }
+
+            await _context.Database.SqlQueryRaw<Guid>(
+                "SELECT \"id\" FROM \"trade_transactions\" WHERE \"id\" = @p0 FOR UPDATE",
+                new Npgsql.NpgsqlParameter("p0", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = resolvedId })
+                .ToListAsync(cancellationToken);
+            _context.ChangeTracker.Clear();
+            tradeId = resolvedId;
+        }
+
         var trade = await _context.TradeTransactions
             .Include(t => t.TransferContract)
             .Include(t => t.SimTransfer)
@@ -167,8 +193,12 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
                 .ThenInclude(a => a!.AuctionRule)
             .FirstOrDefaultAsync(t => (tradeId != Guid.Empty && t.Id == tradeId) || (tradeId == Guid.Empty && t.AuctionId == job.AuctionId), cancellationToken);
 
-        if (trade == null || trade.TradeTransactionStatus != TradeTransactionStatus.PendingTransfer)
+        if (trade == null
+            || trade.TradeTransactionStatus != TradeTransactionStatus.PendingTransfer
+            || trade.SimTransfer?.SimTransferStatus == SimTransferStatus.COMPLETED
+            || trade.SimTransfer?.SimTransferStatus == SimTransferStatus.CANCELLED)
         {
+            if (tx != null) await tx.RollbackAsync(cancellationToken);
             return;
         }
 
@@ -176,6 +206,7 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
             .Any(p => p.ProofStatus == ProofStatus.PENDING || p.ProofStatus == ProofStatus.APPROVED) ?? false;
         if (hasProof)
         {
+            if (tx != null) await tx.RollbackAsync(cancellationToken);
             return;
         }
 
@@ -239,6 +270,10 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
             cancellationToken);
 
         await _context.SaveChangesAsync(cancellationToken);
+        if (tx != null)
+        {
+            await tx.CommitAsync(cancellationToken);
+        }
 
         if (_notificationService != null)
         {
@@ -283,6 +318,32 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
     private async Task HandleLiquidationDeadlineAsync(AuctionDelayJob job, CancellationToken cancellationToken)
     {
         Guid.TryParse(job.ExtraData, out var tradeId);
+        await using var tx = _context.Database.IsRelational()
+            ? await _context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        if (tx != null)
+        {
+            var resolvedId = tradeId != Guid.Empty
+                ? tradeId
+                : await _context.TradeTransactions.AsNoTracking()
+                    .Where(t => t.AuctionId == job.AuctionId)
+                    .Select(t => t.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+            if (resolvedId == Guid.Empty)
+            {
+                await tx.RollbackAsync(cancellationToken);
+                return;
+            }
+
+            await _context.Database.SqlQueryRaw<Guid>(
+                "SELECT \"id\" FROM \"trade_transactions\" WHERE \"id\" = @p0 FOR UPDATE",
+                new Npgsql.NpgsqlParameter("p0", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = resolvedId })
+                .ToListAsync(cancellationToken);
+            _context.ChangeTracker.Clear();
+            tradeId = resolvedId;
+        }
+
         var trade = await _context.TradeTransactions
             .Include(t => t.TransferContract)
             .Include(t => t.SimTransfer)
@@ -298,14 +359,19 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
                 .ThenInclude(a => a!.AuctionRule)
             .FirstOrDefaultAsync(t => (tradeId != Guid.Empty && t.Id == tradeId) || (tradeId == Guid.Empty && t.AuctionId == job.AuctionId), cancellationToken);
 
-        if (trade == null || trade.TradeTransactionStatus != TradeTransactionStatus.PendingTransfer)
+        if (trade == null
+            || trade.TradeTransactionStatus != TradeTransactionStatus.PendingTransfer
+            || trade.SimTransfer?.SimTransferStatus == SimTransferStatus.COMPLETED
+            || trade.SimTransfer?.SimTransferStatus == SimTransferStatus.CANCELLED)
         {
+            if (tx != null) await tx.RollbackAsync(cancellationToken);
             return;
         }
 
         var hasProof = trade.SimTransfer?.TransferProofs.Any(p => p.ProofStatus == ProofStatus.PENDING || p.ProofStatus == ProofStatus.APPROVED) ?? false;
         if (!hasProof)
         {
+            if (tx != null) await tx.RollbackAsync(cancellationToken);
             return;
         }
 
@@ -320,6 +386,25 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
             {
                 p.ProofStatus = ProofStatus.APPROVED;
                 p.VerifiedAt = now;
+                p.Version += 1;
+                p.UpdatedDate = now;
+                p.UpdatedBy = "System Auto-Liquidation";
+
+                _context.TransferProofReviewEvents.Add(new Domain.Entities.Trade.TransferProofReviewEvent
+                {
+                    Id = Guid.NewGuid(),
+                    TransferProofId = p.Id,
+                    ActorUserId = trade.BuyerId,
+                    ActorDisplayNameSnapshot = "Hệ thống tự động nghiệm thu (LIQUIDATION_DEADLINE)",
+                    Action = TransferProofReviewAction.APPROVED,
+                    Reason = "Tự động nghiệm thu do hết hạn LIQUIDATION_DEADLINE",
+                    FromStatus = ProofStatus.PENDING,
+                    ToStatus = ProofStatus.APPROVED,
+                    FromAssigneeUserId = p.AssignedToUserId,
+                    ToAssigneeUserId = p.AssignedToUserId,
+                    ProofVersion = p.Version,
+                    OccurredAtUtc = now
+                });
             }
         }
 
@@ -470,6 +555,10 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+        if (tx != null)
+        {
+            await tx.CommitAsync(cancellationToken);
+        }
 
         if (_notificationService != null)
         {

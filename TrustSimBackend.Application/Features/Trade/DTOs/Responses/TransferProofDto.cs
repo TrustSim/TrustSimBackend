@@ -16,5 +16,12 @@ public record TransferProofDto(
     DateTime? VerifiedAt,
     DateTime? WithdrawnAt,
     DateTime CreatedDate,
-    IReadOnlyList<TransferProofImageDto> Images
+    IReadOnlyList<TransferProofImageDto> Images,
+    long Version = 1,
+    DateTime? UpdatedAt = null,
+    Guid? AssignedToUserId = null,
+    string? AssignedToDisplayName = null,
+    DateTime? ClaimedAt = null,
+    DateTime? ReviewDueAt = null,
+    bool IsPriority = false
 );

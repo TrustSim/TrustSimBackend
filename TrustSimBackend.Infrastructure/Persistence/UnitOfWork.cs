@@ -36,6 +36,7 @@ public class UnitOfWork : IUnitOfWork, IAsyncDisposable, IDisposable
     public IAuctionRepository Auctions => _serviceProvider.GetRequiredService<IAuctionRepository>();
     public IBidRepository Bids => _serviceProvider.GetRequiredService<IBidRepository>();
     public ITradeTransactionRepository TradeTransactions => _serviceProvider.GetRequiredService<ITradeTransactionRepository>();
+    public ITransferProofReviewRepository TransferProofReviews => _serviceProvider.GetRequiredService<ITransferProofReviewRepository>();
     public IDisputeTicketRepository DisputeTickets => _serviceProvider.GetRequiredService<IDisputeTicketRepository>();
     public INotificationRepository Notifications => _serviceProvider.GetRequiredService<INotificationRepository>();
     public IDocumentRepository Documents => _serviceProvider.GetRequiredService<IDocumentRepository>();

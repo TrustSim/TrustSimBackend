@@ -8,5 +8,7 @@ namespace TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 /// </summary>
 public record WithdrawTransferProofCommand(
     Guid TransferProofId,
-    Guid UserId
+    Guid UserId,
+    long? ExpectedVersion = null,
+    string? Reason = null
 ) : IRequest<SimTransferDetailsDto>;

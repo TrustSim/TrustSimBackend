@@ -10,5 +10,8 @@ public record ReviewSimTransferProofCommand(
     Guid TransferProofId,
     Guid AdminUserId,
     bool IsApproved,
-    string? RejectionReason
+    string? RejectionReason,
+    long? ExpectedVersion = null,
+    bool IsAdmin = true,
+    bool IsConsultant = false
 ) : IRequest<SimTransferDetailsDto>;

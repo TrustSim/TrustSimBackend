@@ -136,6 +136,9 @@ public static class DependencyInjection
         services.AddScoped<IAuctionRepository, AuctionRepository>();
         services.AddScoped<IBidRepository, BidRepository>();
         services.AddScoped<ITradeTransactionRepository, TradeTransactionRepository>();
+        services.AddScoped<ITransferProofReviewRepository, TransferProofReviewRepository>();
+        services.AddScoped<Workers.Trade.ITransferProofOutboxProcessor, Workers.Trade.TransferProofOutboxProcessor>();
+        services.AddHostedService<Workers.Trade.TransferProofOutboxBackgroundWorker>();
         services.AddScoped<IDisputeTicketRepository, DisputeTicketRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
@@ -162,6 +165,8 @@ public static class DependencyInjection
 
         // ─── 5. Infrastructure Services ──────────────────────────────
         services.AddHttpContextAccessor();
+        services.AddSingleton<ISystemClock, SystemClock>();
+        services.Configure<TransferProofReviewSettings>(configuration.GetSection(TransferProofReviewSettings.SectionName));
         services.AddScoped<ITelcoVerificationService, MockTelcoVerificationService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IPasswordHasher, PasswordHasher>();

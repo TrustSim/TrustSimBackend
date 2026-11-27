@@ -29,6 +29,8 @@ public class TrustSimDbContext : IdentityDbContext<UserAccount, IdentityRole<Gui
     public DbSet<TransferContract> TransferContracts => Set<TransferContract>();
     public DbSet<TransferProof> TransferProofs => Set<TransferProof>();
     public DbSet<TransferProofImage> TransferProofImages => Set<TransferProofImage>();
+    public DbSet<TransferProofReviewEvent> TransferProofReviewEvents => Set<TransferProofReviewEvent>();
+    public DbSet<TransferProofOutboxMessage> TransferProofOutboxMessages => Set<TransferProofOutboxMessage>();
     public DbSet<DigitalSignature> DigitalSignatures => Set<DigitalSignature>();
     #endregion
 

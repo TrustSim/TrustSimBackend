@@ -493,6 +493,8 @@ $RECYCLE.BIN/
 # Custom additions
 .dotnet/
 .agents/rules/code_modification_approval.md
-TrustSimBackend.Infrastructure/Migrations/
+TrustSimBackend.Infrastructure/Migrations/*
+!TrustSimBackend.Infrastructure/Migrations/TrustSimDbContextModelSnapshot.cs
+!TrustSimBackend.Infrastructure/Migrations/*AddTransferProofReviewAssignmentAndAudit*
 docs/
 AGENTS.md
