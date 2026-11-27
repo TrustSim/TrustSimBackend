@@ -49,6 +49,14 @@ public static class DependencyInjection
         services.Configure<SmartCaSettings>(configuration.GetSection(SmartCaSettings.SectionName));
         services.Configure<SoftHsmSettings>(configuration.GetSection(SoftHsmSettings.SectionName));
         services.AddHttpClient();
+        services.AddOptions<TrustSimBackend.Application.Features.Auction.Alerts.AuctionAlertSettings>()
+            .Bind(configuration.GetSection("AuctionAlerts"))
+            .Validate(x => x.MaxPreferences is > 0 and <= 100 && x.DailyLimit > 0 && x.MinGapHours is >= 0 and <= 24
+                && x.MinRemainingMinutes >= 0 && x.BatchSize is > 0 and <= 500 && x.BatchesPerTick is > 0 and <= 100, "Invalid auction alert settings.").ValidateOnStart();
+        services.AddScoped<TrustSimBackend.Application.Features.Auction.Alerts.IAuctionAlertService, AuctionAlertService>();
+        services.AddScoped<AuctionAlertProcessor>();
+        services.AddHostedService<AuctionAlertWorker>();
+        services.AddHostedService<AuctionAlertRealtimeWorker>();
 
         // ─── 1.1. Cấu hình Redis ConnectionMultiplexer Singleton ───────────────────
         var redisConn = configuration.GetConnectionString("Redis") ?? configuration["Redis:ConnectionString"];

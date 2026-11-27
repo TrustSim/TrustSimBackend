@@ -66,6 +66,9 @@ public class TrustSimDbContext : IdentityDbContext<UserAccount, IdentityRole<Gui
     #endregion
 
     #region Auction DbSets
+    public DbSet<AuctionAlertPreference> AuctionAlertPreferences => Set<AuctionAlertPreference>();
+    public DbSet<AuctionAlertEvent> AuctionAlertEvents => Set<AuctionAlertEvent>();
+    public DbSet<AuctionAlertDelivery> AuctionAlertDeliveries => Set<AuctionAlertDelivery>();
     public DbSet<Auction> Auctions => Set<Auction>();
     public DbSet<Bid> Bids => Set<Bid>();
     public DbSet<AuctionParticipant> AuctionParticipants => Set<AuctionParticipant>();
@@ -162,6 +165,13 @@ public class TrustSimDbContext : IdentityDbContext<UserAccount, IdentityRole<Gui
 
     private async Task<int> SaveGuardedAsync(CancellationToken cancellationToken)
     {
+        // This runs before the same SaveChanges transaction as auction creation, including non-HTTP writers.
+        foreach (var entry in ChangeTracker.Entries<Auction>().Where(x => x.State == EntityState.Added).ToArray())
+        {
+            if (!AuctionAlertEvents.Local.Any(x => x.AuctionId == entry.Entity.Id))
+                AuctionAlertEvents.Add(new AuctionAlertEvent { AuctionId = entry.Entity.Id,
+                    DueAtUtc = entry.Entity.RegistrationStartAt, CreatedAtUtc = DateTime.UtcNow });
+        }
         if (ChangeTracker.Entries<DisputeEvent>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Dispute events are append-only.");
         if (ChangeTracker.Entries<DisputeFinancialSettlement>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))

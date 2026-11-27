@@ -20,6 +20,8 @@ public class AuctionDto
     public Guid SimNumberId { get; set; }
     public string SimPhoneNumber { get; set; } = string.Empty;
     public string CarrierName { get; set; } = string.Empty;
+    public Guid? CarrierId { get; set; }
+    public List<Guid> CategoryIds { get; set; } = new();
     public int TotalParticipants { get; set; }
     public int TotalBids { get; set; }
 

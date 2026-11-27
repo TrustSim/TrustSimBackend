@@ -936,6 +936,221 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.ToTable("auctions", (string)null);
                 });
 
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<Guid>("AuctionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("auction_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_token");
+
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until_utc");
+
+                    b.Property<Guid?>("MatchedPreferenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("matched_preference_id");
+
+                    b.Property<DateTime>("NextAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at_utc");
+
+                    b.Property<Guid?>("NotificationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("notification_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_auction_alert_deliveries");
+
+                    b.HasIndex("NotificationId")
+                        .HasDatabaseName("ix_auction_alert_deliveries_notification_id");
+
+                    b.HasIndex("Status", "NextAttemptAtUtc")
+                        .HasDatabaseName("ix_auction_alert_deliveries_status_next_attempt_at_utc");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_auction_alert_deliveries_user_id_created_at");
+
+                    b.HasIndex("AuctionId", "UserId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ix_auction_alert_deliveries_auction_id_user_id_kind");
+
+                    b.ToTable("auction_alert_deliveries", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<Guid>("AuctionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("auction_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("Cursor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cursor");
+
+                    b.Property<DateTime>("DueAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_at_utc");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_auction_alert_events");
+
+                    b.HasIndex("AuctionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_auction_alert_events_auction_id");
+
+                    b.HasIndex("Status", "DueAtUtc")
+                        .HasDatabaseName("ix_auction_alert_events_status_due_at_utc");
+
+                    b.ToTable("auction_alert_events", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertPreference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("AuctionType")
+                        .HasColumnType("integer")
+                        .HasColumnName("auction_type");
+
+                    b.Property<Guid?>("CarrierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("carrier_id");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_enabled");
+
+                    b.Property<DateTime?>("LastSentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_sent_at");
+
+                    b.Property<decimal?>("MaxPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("max_price");
+
+                    b.Property<decimal?>("MinPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("min_price");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_auction_alert_preferences");
+
+                    b.HasIndex("CarrierId")
+                        .HasDatabaseName("ix_auction_alert_preferences_carrier_id");
+
+                    b.HasIndex("CategoryId")
+                        .HasDatabaseName("ix_auction_alert_preferences_category_id");
+
+                    b.HasIndex("IsEnabled", "CarrierId")
+                        .HasDatabaseName("ix_auction_alert_preferences_is_enabled_carrier_id");
+
+                    b.HasIndex("IsEnabled", "CategoryId")
+                        .HasDatabaseName("ix_auction_alert_preferences_is_enabled_category_id");
+
+                    b.HasIndex("UserId", "IsEnabled")
+                        .HasDatabaseName("ix_auction_alert_preferences_user_id_is_enabled");
+
+                    b.ToTable("auction_alert_preferences", (string)null);
+                });
+
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionDeposit", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5405,6 +5620,61 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Navigation("Author");
 
                     b.Navigation("SimNumber");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertDelivery", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Auctions.Auction", null)
+                        .WithMany()
+                        .HasForeignKey("AuctionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_auction_alert_deliveries_auctions_auction_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.System.Notification", null)
+                        .WithMany()
+                        .HasForeignKey("NotificationId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_auction_alert_deliveries_notifications_notification_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_auction_alert_deliveries_user_account_user_id");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertEvent", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Auctions.Auction", null)
+                        .WithMany()
+                        .HasForeignKey("AuctionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_auction_alert_events_auctions_auction_id");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertPreference", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Sim.SimCarrier", null)
+                        .WithMany()
+                        .HasForeignKey("CarrierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_auction_alert_preferences_sim_carriers_carrier_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Sim.SimCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_auction_alert_preferences_sim_categories_category_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_auction_alert_preferences_user_account_user_id");
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionDeposit", b =>

@@ -27,6 +27,7 @@ public class GlobalExceptionMiddleware
             );
         },
         [typeof(BadRequestException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
+        [typeof(AuctionAlertConflictException)] = ex => (StatusCodes.Status409Conflict, ex.Message, null),
         [typeof(NotFoundException)] = ex => (StatusCodes.Status404NotFound, ex.Message, null),
         [typeof(ForbiddenAccessException)] = ex => (StatusCodes.Status403Forbidden, ex.Message, null),
         [typeof(UnauthorizedException)] = ex => (StatusCodes.Status401Unauthorized, ex.Message, null),
