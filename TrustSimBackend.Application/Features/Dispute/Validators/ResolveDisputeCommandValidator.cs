@@ -15,7 +15,7 @@ public class ResolveDisputeCommandValidator : AbstractValidator<ResolveDisputeCo
             .NotEmpty().WithMessage("AdminId không được để trống.");
 
         RuleFor(v => v.ResolutionStatus)
-            .Must(s => s == DisputeStatus.RESOLVED_FAVOR_SELLER || s == DisputeStatus.RESOLVED_FAVOR_BUYER)
+            .Must(s => s == DisputeStatus.RESOLVED_FAVOR_SELLER || s == DisputeStatus.RESOLVED_FAVOR_BUYER || s == DisputeStatus.REJECTED)
             .WithMessage("Trạng thái giải quyết phải là RESOLVED_FAVOR_SELLER hoặc RESOLVED_FAVOR_BUYER.");
 
         RuleFor(v => v.ResolutionNotes)

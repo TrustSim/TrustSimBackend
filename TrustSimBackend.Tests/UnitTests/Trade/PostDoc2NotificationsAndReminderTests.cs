@@ -386,84 +386,7 @@ public class PostDoc2NotificationsAndReminderTests
             It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    [Fact]
-    public async Task CreateDispute_And_ResolveDispute_ShouldDispatchCorrectNotifications()
-    {
-        // Arrange
-        var mockUow = new Mock<IUnitOfWork> { DefaultValue = DefaultValue.Mock };
-        var mockNotif = new Mock<INotificationService>();
-        var trade = BuildBaseTrade(out var tradeId, out _, out var sellerId, out var buyerId, out _);
-
-        mockUow.Setup(u => u.TradeTransactions.GetByIdAsync(tradeId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(trade);
-
-        var createHandler = new CreateDisputeCommandHandler(mockUow.Object, mockNotif.Object);
-        var created = await createHandler.Handle(
-            new CreateDisputeCommand(tradeId, "SIM mất sóng sau 2 giờ", buyerId),
-            CancellationToken.None);
-
-        // Assert CreateDispute
-        mockNotif.Verify(n => n.SendNotificationAsync(
-            sellerId,
-            NotificationType.DISPUTE_OPENED,
-            It.IsAny<string>(),
-            It.Is<string>(c => c.Contains("SIM mất sóng sau 2 giờ")),
-            $"/disputes/{created.Id}",
-            "DisputeTicket",
-            created.Id,
-            It.IsAny<object?>(),
-            true,
-            It.IsAny<CancellationToken>()), Times.Once);
-
-        mockNotif.Verify(n => n.SendNotificationToRolesAsync(
-            It.Is<IReadOnlyCollection<UserRole>>(r => r.Contains(UserRole.ADMIN) && r.Contains(UserRole.CONSULTANT)),
-            NotificationType.DISPUTE_OPENED,
-            It.IsAny<string>(),
-            It.IsAny<string>(),
-            $"/disputes/{created.Id}",
-            "DisputeTicket",
-            created.Id,
-            It.IsAny<object?>(),
-            false,
-            buyerId,
-            It.IsAny<CancellationToken>()), Times.Once);
-
-        // Arrange ResolveDispute
-        var ticket = new DisputeTicket
-        {
-            Id = created.Id,
-            TradeTransactionId = tradeId,
-            ComplainantId = buyerId,
-            Reason = "SIM mất sóng sau 2 giờ",
-            Status = DisputeStatus.OPEN
-        };
-        mockUow.Setup(u => u.DisputeTickets.GetByIdAsync(ticket.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ticket);
-
-        var resolveHandler = new ResolveDisputeCommandHandler(mockUow.Object, mockNotif.Object);
-
-        // Act ResolveDispute
-        var resolved = await resolveHandler.Handle(
-            new ResolveDisputeCommand(DisputeStatus.RESOLVED_FAVOR_BUYER, "Hoàn tiền cho người mua", ticket.Id, Guid.NewGuid()),
-            CancellationToken.None);
-
-        // Assert ResolveDispute
-        resolved.Should().BeTrue();
-        foreach (var recipientId in new[] { buyerId, sellerId })
-        {
-            mockNotif.Verify(n => n.SendNotificationAsync(
-                recipientId,
-                NotificationType.DISPUTE_RESOLVED,
-                It.IsAny<string>(),
-                It.Is<string>(c => c.Contains("Hoàn tiền cho người mua")),
-                $"/disputes/{ticket.Id}",
-                "DisputeTicket",
-                ticket.Id,
-                It.IsAny<object?>(),
-                true,
-                It.IsAny<CancellationToken>()), Times.Once);
-        }
-    }
+    // Dispute delivery now uses durable outbox; coverage lives in DisputeWorkflowTests.
 
     [Theory]
     [InlineData(TradeTransactionStatus.Cancelled_ByAdmin, NotificationType.TRADE_CANCELLED_BY_ADMIN)]
@@ -731,55 +654,7 @@ public class PostDoc2NotificationsAndReminderTests
         parsed.RootElement.GetProperty("stage").GetString().Should().Be("DISPUTE_OPENED");
     }
 
-    [Fact]
-    public async Task CreateDispute_And_ResolveDispute_WhenNotificationFailsAfterCommit_ShouldStillSucceed()
-    {
-        // Arrange
-        var mockUow = new Mock<IUnitOfWork> { DefaultValue = DefaultValue.Mock };
-        var mockNotif = new Mock<INotificationService>();
-        var trade = BuildBaseTrade(out var tradeId, out _, out var sellerId, out var buyerId, out _);
-
-        mockUow.Setup(u => u.TradeTransactions.GetByIdAsync(tradeId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(trade);
-        mockNotif.Setup(n => n.SendNotificationAsync(
-                It.IsAny<Guid>(),
-                It.IsAny<NotificationType>(),
-                It.IsAny<string>(),
-                It.IsAny<string>(),
-                It.IsAny<string?>(),
-                It.IsAny<string?>(),
-                It.IsAny<Guid?>(),
-                It.IsAny<object?>(),
-                It.IsAny<bool>(),
-                It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new InvalidOperationException("Transient notification failure"));
-
-        var createHandler = new CreateDisputeCommandHandler(mockUow.Object, mockNotif.Object);
-        var created = await createHandler.Handle(new CreateDisputeCommand(tradeId, "Sim mất sóng đột ngột", buyerId), CancellationToken.None);
-
-        var ticket = new DisputeTicket
-        {
-            Id = created.Id,
-            TradeTransactionId = tradeId,
-            ComplainantId = buyerId,
-            Reason = "Sim mất sóng đột ngột",
-            Status = DisputeStatus.OPEN
-        };
-        mockUow.Setup(u => u.DisputeTickets.GetByIdAsync(ticket.Id, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(ticket);
-
-        var resolveHandler = new ResolveDisputeCommandHandler(mockUow.Object, mockNotif.Object);
-
-        // Act
-        var resolved = await resolveHandler.Handle(
-            new ResolveDisputeCommand(DisputeStatus.RESOLVED_FAVOR_BUYER, "Chấp nhận hoàn tiền", ticket.Id, Guid.NewGuid()),
-            CancellationToken.None);
-
-        // Assert
-        created.Id.Should().NotBeEmpty();
-        resolved.Should().BeTrue();
-        mockUow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
-    }
+    // Dispute delivery now uses durable outbox; coverage lives in DisputeWorkflowTests.
 
     [Fact]
     public async Task TradeDeadlineReminderService_ShouldSendDeduplicatedRemindersAndSkipDisputedTrades()

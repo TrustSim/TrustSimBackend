@@ -10,6 +10,18 @@ namespace TrustSimBackend.Domain.Entities.Dispute;
 /// </summary>
 public class DisputeTicket : AuditableEntity
 {
+    public string Category { get; set; } = "OTHER";
+    public Guid? AssignedToUserId { get; set; }
+    public UserAccount? AssignedToUser { get; set; }
+    public DateTime? ClaimedAt { get; set; }
+    public DateTime? ReviewDueAt { get; set; }
+    public bool IsPriority { get; set; }
+    public string? PriorityReason { get; set; }
+    public long Version { get; set; } = 1;
+    public Guid? ResolvedByUserId { get; set; }
+    public DateTime? ResolvedAt { get; set; }
+    public Guid? CreateRequestId { get; set; }
+    public string? CreateRequestHash { get; set; }
     
     /// <summary>
     /// Khóa ngoại trỏ về Giao dịch gốc

@@ -40,10 +40,12 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
             var sql = $"SELECT \"{idCol}\" FROM {qualifiedTable} WHERE \"{idCol}\" = @p0 FOR UPDATE";
             var param = new NpgsqlParameter("p0", NpgsqlDbType.Uuid) { Value = tradeId };
             var rows = await _dbContext.Database.SqlQueryRaw<Guid>(sql, param).ToListAsync(cancellationToken);
+            await _dbContext.EnsureTradeNotHeldAsync(tradeId, cancellationToken);
             return rows.Count > 0;
         }
 
         var exists = await _dbContext.TradeTransactions.AsNoTracking().AnyAsync(t => t.Id == tradeId, cancellationToken);
+        await _dbContext.EnsureTradeNotHeldAsync(tradeId, cancellationToken);
         return exists;
     }
 

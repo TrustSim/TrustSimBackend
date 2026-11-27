@@ -14,6 +14,8 @@ using TrustSimBackend.Domain.Entities.System;
 using TrustSimBackend.Domain.Entities.Trade;
 using TrustSimBackend.Domain.Repositories;
 using TrustSimBackend.Infrastructure.Persistence.Interceptors;
+using TrustSimBackend.Application.Common.Exceptions;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace TrustSimBackend.Infrastructure.Persistence;
 
@@ -76,6 +78,10 @@ public class TrustSimDbContext : IdentityDbContext<UserAccount, IdentityRole<Gui
     #region Dispute DbSets
     public DbSet<DisputeTicket> DisputeTickets => Set<DisputeTicket>();
     public DbSet<DisputeProof> DisputeProofs => Set<DisputeProof>();
+    public DbSet<DisputeEvent> DisputeEvents => Set<DisputeEvent>();
+    public DbSet<DisputeAsset> DisputeAssets => Set<DisputeAsset>();
+    public DbSet<TradeDisputeHold> TradeDisputeHolds => Set<TradeDisputeHold>();
+    public DbSet<DisputeOutboxMessage> DisputeOutboxMessages => Set<DisputeOutboxMessage>();
     #endregion
 
     #region System DbSets
@@ -149,8 +155,67 @@ public class TrustSimDbContext : IdentityDbContext<UserAccount, IdentityRole<Gui
 
     // Thực thi Interface IUnitOfWork
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        => Database.CurrentTransaction == null
+            ? await Database.CreateExecutionStrategy().ExecuteAsync(() => SaveGuardedAsync(cancellationToken))
+            : await SaveGuardedAsync(cancellationToken);
+
+    private async Task<int> SaveGuardedAsync(CancellationToken cancellationToken)
     {
-        // TODO: Xử lý bắn Domain Events trước khi gọi base.SaveChangesAsync()
-        return await base.SaveChangesAsync(cancellationToken);
+        if (ChangeTracker.Entries<DisputeEvent>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Dispute events are append-only.");
+        var ids = ChangeTracker.Entries<TradeTransaction>().Where(x => x.State == EntityState.Modified).Select(x => x.Entity.Id)
+            .Concat(ChangeTracker.Entries<SimTransfer>().Where(x => x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).Select(x => x.Entity.TradeTransactionId))
+            .Concat(ChangeTracker.Entries<Escrow>().Where(x => x.State is EntityState.Modified or EntityState.Deleted).Select(x => x.Entity.TradeTransactionId)).ToHashSet();
+        var auctionIds = ChangeTracker.Entries<TransferProof>().Where(x => x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Select(x => x.Entity.AuctionId).ToArray();
+        if (auctionIds.Length > 0)
+            foreach (var id in await TradeTransactions.Where(x => auctionIds.Contains(x.AuctionId)).Select(x => x.Id).ToListAsync(cancellationToken)) ids.Add(id);
+        var escrowIds = ChangeTracker.Entries<LedgerJournal>().Where(x => x.State == EntityState.Added && x.Entity.ReferenceType == "Escrow"
+                && x.Entity.ReferenceId.HasValue && x.Entity.TransactionType is Domain.Enums.LedgerTransactionType.ESCROW_RELEASE or Domain.Enums.LedgerTransactionType.ESCROW_REFUND)
+            .Select(x => x.Entity.ReferenceId!.Value).ToArray();
+        if (escrowIds.Length > 0)
+            foreach (var id in await Escrows.Where(x => escrowIds.Contains(x.Id)).Select(x => x.TradeTransactionId).ToListAsync(cancellationToken)) ids.Add(id);
+        await using var tx = ids.Count > 0 && Database.IsRelational() && Database.CurrentTransaction == null
+            ? await Database.BeginTransactionAsync(cancellationToken) : null;
+        try
+        {
+            foreach (var id in ids.OrderBy(x => x))
+            {
+                await LockDisputeTradeAsync(id, cancellationToken);
+                if (DisputeResumeTradeId != id) await EnsureTradeNotHeldAsync(id, cancellationToken);
+            }
+            var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess: tx == null, cancellationToken);
+            if (tx != null)
+            {
+                await tx.CommitAsync(cancellationToken);
+                ChangeTracker.AcceptAllChanges();
+            }
+            return result;
+        }
+        finally { DisputeResumeTradeId = null; }
+    }
+
+    internal Guid? DisputeResumeTradeId { get; set; }
+
+    public async Task LockDisputeTradeAsync(Guid tradeId, CancellationToken ct)
+    {
+        if (!Database.IsRelational()) return;
+        if (Database.CurrentTransaction == null) throw new InvalidOperationException("Trade lock requires a transaction.");
+        var entity = Model.FindEntityType(typeof(TradeTransaction))!;
+        var table = entity.GetTableName()!;
+        var schema = entity.GetSchema();
+        var column = entity.FindProperty(nameof(TradeTransaction.Id))!.GetColumnName(StoreObjectIdentifier.Table(table, schema));
+        static string Quote(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
+        var qualified = schema == null ? Quote(table) : Quote(schema) + "." + Quote(table);
+        var sql = $"SELECT {Quote(column!)} FROM {qualified} WHERE {Quote(column!)} = @p0 FOR UPDATE";
+        await Database.SqlQueryRaw<Guid>(sql,
+            new Npgsql.NpgsqlParameter("p0", tradeId)).ToListAsync(ct);
+    }
+
+    public async Task EnsureTradeNotHeldAsync(Guid tradeId, CancellationToken ct)
+    {
+        var hold = await TradeDisputeHolds.AsNoTracking().Where(x => x.TradeId == tradeId && x.ReleasedAtUtc == null)
+            .Select(x => new { x.TicketId, IsOnHold = true }).FirstOrDefaultAsync(ct);
+        if (hold != null) throw new DisputeStateConflictException("Giao dịch đang tạm dừng để xử lý phản ánh.", hold, "TRADE_ON_DISPUTE_HOLD");
     }
 }

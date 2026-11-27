@@ -202,6 +202,14 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
             return;
         }
 
+        // A queued deadline is advisory: always recheck hold and the current deadline under the trade lock.
+        if (await _context.TradeDisputeHolds.AnyAsync(h => h.TradeId == trade.Id && h.ReleasedAtUtc == null, cancellationToken)
+            || trade.TransferDeadline > DateTime.UtcNow)
+        {
+            if (tx != null) await tx.RollbackAsync(cancellationToken);
+            return;
+        }
+
         var hasProof = trade.SimTransfer?.TransferProofs
             .Any(p => p.ProofStatus == ProofStatus.PENDING || p.ProofStatus == ProofStatus.APPROVED) ?? false;
         if (hasProof)
@@ -363,6 +371,14 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
             || trade.TradeTransactionStatus != TradeTransactionStatus.PendingTransfer
             || trade.SimTransfer?.SimTransferStatus == SimTransferStatus.COMPLETED
             || trade.SimTransfer?.SimTransferStatus == SimTransferStatus.CANCELLED)
+        {
+            if (tx != null) await tx.RollbackAsync(cancellationToken);
+            return;
+        }
+
+        // A queued deadline is advisory: always recheck hold and the current deadline under the trade lock.
+        if (await _context.TradeDisputeHolds.AnyAsync(h => h.TradeId == trade.Id && h.ReleasedAtUtc == null, cancellationToken)
+            || trade.LiquidationDeadline > DateTime.UtcNow)
         {
             if (tx != null) await tx.RollbackAsync(cancellationToken);
             return;

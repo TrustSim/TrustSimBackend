@@ -498,3 +498,5 @@ TrustSimBackend.Infrastructure/Migrations/*
 !TrustSimBackend.Infrastructure/Migrations/*AddTransferProofReviewAssignmentAndAudit*
 docs/
 AGENTS.md
+
+!TrustSimBackend.Infrastructure/Migrations/*AddDisputeWorkflow*

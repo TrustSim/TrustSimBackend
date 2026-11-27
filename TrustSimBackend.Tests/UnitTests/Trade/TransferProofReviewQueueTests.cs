@@ -895,7 +895,7 @@ public class TransferProofReviewQueueTests
         return uow.Object;
     }
 
-    private static UserAccount CreateUser(Guid id, string username, string fullName, UserRole role)
+    internal static UserAccount CreateUser(Guid id, string username, string fullName, UserRole role)
     {
         return new UserAccount
         {
@@ -937,7 +937,7 @@ public class TransferProofReviewQueueTests
         return (proofId, tradeId, sellerId, buyerId, adminId, consultantId, auctionId);
     }
 
-    private static (Guid ProofId, Guid TradeId, Guid AuctionId) SeedTradeWithProof(
+    internal static (Guid ProofId, Guid TradeId, Guid AuctionId) SeedTradeWithProof(
         TrustSimDbContext ctx,
         Guid sellerId,
         Guid buyerId,
@@ -965,6 +965,7 @@ public class TransferProofReviewQueueTests
         {
             Id = auctionId,
             AuctionCode = auctionCode,
+            AuthorId = sellerId,
             SimNumberId = simId,
             CurrentPrice = 10_000_000m
         };

@@ -494,6 +494,9 @@ public class DoubleEntryLedgerService : ILedgerService
         Guid escrowId,
         CancellationToken cancellationToken = default)
     {
+        var escrow = await _unitOfWork.Escrows.GetByIdAsync(escrowId, cancellationToken);
+        if (escrow != null) await _unitOfWork.EnsureTradeNotOnDisputeHoldAsync(escrow.TradeTransactionId, cancellationToken);
+
         var netPayout = totalEscrowAmount - platformFeeAmount;
         var entries = new List<LedgerEntryParam>
         {
@@ -518,6 +521,9 @@ public class DoubleEntryLedgerService : ILedgerService
         Guid escrowId,
         CancellationToken cancellationToken = default)
     {
+        var escrow = await _unitOfWork.Escrows.GetByIdAsync(escrowId, cancellationToken);
+        if (escrow != null) await _unitOfWork.EnsureTradeNotOnDisputeHoldAsync(escrow.TradeTransactionId, cancellationToken);
+
         var entries = new List<LedgerEntryParam>
         {
             new(FinancialAccountType.PLATFORM_ESCROW, LedgerEntryType.DEBIT, totalEscrowAmount, null, "Giải phóng quỹ Escrow do giao dịch hủy"),

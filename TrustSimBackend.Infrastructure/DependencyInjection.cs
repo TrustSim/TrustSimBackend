@@ -79,10 +79,9 @@ public static class DependencyInjection
                     npgsql.UseVector();
 
                     // Cho phép EF Core retry tự động khi Neon compute cold-start (~300ms)
-                    npgsql.EnableRetryOnFailure(
-                        maxRetryCount: 3,
-                        maxRetryDelay: TimeSpan.FromSeconds(5),
-                        errorCodesToAdd: null);
+                    // Retry standalone queries; explicit financial transactions must roll back as a unit.
+                    // Dispute DB-only orchestration wraps the entire transaction in its execution strategy.
+                    npgsql.ExecutionStrategy(deps => new TrustSimExecutionStrategy(deps));
                 });
 
             // Đăng ký Interceptor ghi AuditLog và tự động hóa IAuditlog / ISoftDelete
@@ -137,6 +136,12 @@ public static class DependencyInjection
         services.AddScoped<IBidRepository, BidRepository>();
         services.AddScoped<ITradeTransactionRepository, TradeTransactionRepository>();
         services.AddScoped<ITransferProofReviewRepository, TransferProofReviewRepository>();
+        services.AddScoped<TrustSimBackend.Application.Features.Dispute.IDisputeWorkflow, DisputeWorkflowService>();
+        services.AddOptions<TrustSimBackend.Application.Features.Dispute.DisputeReviewSettings>()
+            .Bind(configuration.GetSection("DisputeReview"))
+            .Validate(x => x.SlaHours > 0 && x.AftercareDays > 0, "Dispute SLA/window must be positive.").ValidateOnStart();
+        services.AddScoped<DisputeOutboxProcessor>();
+        services.AddHostedService<DisputeMaintenanceWorker>();
         services.AddScoped<Workers.Trade.ITransferProofOutboxProcessor, Workers.Trade.TransferProofOutboxProcessor>();
         services.AddHostedService<Workers.Trade.TransferProofOutboxBackgroundWorker>();
         services.AddScoped<IDisputeTicketRepository, DisputeTicketRepository>();

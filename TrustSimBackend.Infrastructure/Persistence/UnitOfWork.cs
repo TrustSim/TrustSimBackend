@@ -54,6 +54,9 @@ public class UnitOfWork : IUnitOfWork, IAsyncDisposable, IDisposable
     public IChatConversationRepository ChatConversations => _serviceProvider.GetRequiredService<IChatConversationRepository>();
     public IChatMessageRepository ChatMessages => _serviceProvider.GetRequiredService<IChatMessageRepository>();
 
+    public Task EnsureTradeNotOnDisputeHoldAsync(Guid tradeId, CancellationToken cancellationToken = default)
+        => _context.EnsureTradeNotHeldAsync(tradeId, cancellationToken);
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
         return await _context.SaveChangesAsync(cancellationToken);

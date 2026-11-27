@@ -33,6 +33,7 @@ public class AuditLogQueryFilter : BaseQueryFilter<AuditLogSortBy>
 /// </summary>
 public class DisputeQueryFilter : BaseQueryFilter<DisputeTicketSortBy>
 {
+    public string? Category { get; set; }
     /// <summary>
     /// Trạng thái tranh chấp (OPEN, RESOLVED, REJECTED...).
     /// </summary>

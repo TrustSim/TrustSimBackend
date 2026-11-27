@@ -53,7 +53,8 @@ public class TradeDeadlineReminderService : ITradeDeadlineReminderService
                 && t.SimTransfer != null
                 && t.SimTransfer!.SimTransferStatus != SimTransferStatus.COMPLETED
                 && t.SimTransfer!.SimTransferStatus != SimTransferStatus.CANCELLED
-                && !disputedTradeIds.Contains(t.Id))
+                && !disputedTradeIds.Contains(t.Id)
+                && !_context.TradeDisputeHolds.Any(h => h.TradeId == t.Id && h.ReleasedAtUtc == null))
             .ToListAsync(cancellationToken);
 
         var sentCount = 0;
