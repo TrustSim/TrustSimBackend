@@ -22,6 +22,8 @@ public class IdentityVerificationConfiguration : IEntityTypeConfiguration<Identi
         builder.Property(x => x.FaceSelfieUrl).HasMaxLength(500);
         builder.Property(x => x.FaceSimilarityScore).HasDefaultValue(0.0f);
         builder.Property(x => x.OcrRawData).HasColumnType("text");
+        builder.Property(x => x.ReviewedDataJson).HasColumnType("text");
+        builder.Property(x => x.ReviewVersion).IsConcurrencyToken();
         builder.Property(x => x.VerificationMethod).HasMaxLength(50).HasDefaultValue("AUTOMATED_AWS_REKOGNITION");
 
         builder.Property(x => x.RejectionReason).HasMaxLength(500);

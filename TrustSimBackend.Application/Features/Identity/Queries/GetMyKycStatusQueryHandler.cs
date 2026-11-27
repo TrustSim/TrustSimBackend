@@ -1,3 +1,4 @@
+using TrustSimBackend.Application.Common.Interfaces;
 using MediatR;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Features.Identity.DTOs.Requests;
@@ -12,10 +13,12 @@ namespace TrustSimBackend.Application.Features.Identity.Queries;
 public class GetMyKycStatusQueryHandler : IRequestHandler<GetMyKycStatusQuery, IdentityVerificationDto>
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICloudStorageService _storage;
 
-    public GetMyKycStatusQueryHandler(IUnitOfWork unitOfWork)
+    public GetMyKycStatusQueryHandler(IUnitOfWork unitOfWork, ICloudStorageService storage)
     {
         _unitOfWork = unitOfWork;
+        _storage = storage;
     }
 
     public async Task<IdentityVerificationDto> Handle(GetMyKycStatusQuery request, CancellationToken cancellationToken)
@@ -29,14 +32,17 @@ public class GetMyKycStatusQueryHandler : IRequestHandler<GetMyKycStatusQuery, I
         return new IdentityVerificationDto
         {
             Id = verification.Id,
+            UserConfirmedAt = verification.UserConfirmedAt,
+            ReviewedData = EkycReviewedData.Read(verification.ReviewedDataJson),
+            ReviewExpiresAt = verification.ReviewExpiresAt,
             UserProfileId = verification.UserProfileId,
             UserAccountId = verification.UserProfile?.UserAccountId ?? Guid.Empty,
             UserName = verification.UserProfile?.UserAccount?.UserName ?? string.Empty,
             FullName = verification.UserProfile?.FullName ?? string.Empty,
             IdentityNumber = verification.UserProfile?.IdentityNumber ?? string.Empty,
-            FrontIdCardUrl = verification.FrontIdCardUrl,
-            BackIdCardUrl = verification.BackIdCardUrl,
-            FaceSelfieUrl = verification.FaceSelfieUrl,
+            FrontIdCardUrl = _storage.GetImageReadUrl(verification.FrontIdCardUrl),
+            BackIdCardUrl = _storage.GetImageReadUrl(verification.BackIdCardUrl),
+            FaceSelfieUrl = _storage.GetImageReadUrl(verification.FaceSelfieUrl),
             FaceSimilarityScore = verification.FaceSimilarityScore,
             VerificationMethod = verification.VerificationMethod,
             VerificationStatus = verification.VerificationStatus,

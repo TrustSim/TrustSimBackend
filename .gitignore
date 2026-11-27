@@ -502,3 +502,4 @@ AGENTS.md
 !TrustSimBackend.Infrastructure/Migrations/*AddDisputeWorkflow*
 !TrustSimBackend.Infrastructure/Migrations/*AddDisputeFinancialSettlement*
 !TrustSimBackend.Infrastructure/Migrations/*AddAuctionMatchAlerts*
+!TrustSimBackend.Infrastructure/Migrations/*AddEkycReviewSnapshot*

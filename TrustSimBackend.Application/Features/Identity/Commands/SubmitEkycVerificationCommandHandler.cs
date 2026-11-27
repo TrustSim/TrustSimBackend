@@ -58,6 +58,10 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
             throw new IdentityAlreadyVerifiedException();
         }
 
+        var previous = await _unitOfWork.IdentityVerifications.GetLatestByUserIdAsync(user.Id, cancellationToken);
+        if (previous?.UserConfirmedAt != null && previous.VerificationStatus == VerificationStatus.PENDING_VERIFICATION)
+            throw new BadRequestException("Hồ sơ đã gửi đang chờ duyệt. Vui lòng đợi kết quả đối soát.");
+
         // 2. Chuyển đổi File sang byte[] để phân tích AI
         using var frontMs = new MemoryStream();
         await request.FrontCardImage.CopyToAsync(frontMs, cancellationToken);
@@ -86,35 +90,11 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
         var ocrResult = await _rekognitionService.ExtractDocumentTextAsync(frontBytes, cancellationToken);
         if (!ocrResult.IsSuccess)
         {
-            throw new InvalidIdentityDocumentException($"Lỗi phân tích ảnh từ AI AWS ({ocrResult.RawJson}). Vui lòng thử lại.");
+            throw new InvalidIdentityDocumentException($"Không phân tích được giấy tờ. Vui lòng chụp lại rõ nét và thử lại.");
         }
         if (string.IsNullOrWhiteSpace(ocrResult.IdentityNumber))
         {
             throw new InvalidIdentityDocumentException("Không thể đọc được số CMND/CCCD từ hình ảnh cung cấp. Vui lòng chụp rõ nét hơn.");
-        }
-
-        // 5. Đối soát số CCCD với UserProfile nếu hồ sơ đã có số CCCD
-        if (!string.IsNullOrWhiteSpace(user.UserProfile.IdentityNumber) &&
-            !IdentityMatchingHelper.IsIdentityNumberMatch(ocrResult.IdentityNumber, user.UserProfile.IdentityNumber))
-        {
-            throw new IdentityNumberMismatchException(ocrResult.IdentityNumber, user.UserProfile.IdentityNumber);
-        }
-
-        // 6. Đối soát Họ và tên với UserProfile nếu cả 2 bên đều có thông tin
-        if (!string.IsNullOrWhiteSpace(user.UserProfile.FullName) &&
-            !string.IsNullOrWhiteSpace(ocrResult.FullName) &&
-            !IdentityMatchingHelper.IsFullNameMatch(ocrResult.FullName, user.UserProfile.FullName))
-        {
-            throw new IdentityNameMismatchException(ocrResult.FullName, user.UserProfile.FullName);
-        }
-
-        // 7. Kiểm tra tính duy nhất của số CCCD trên toàn hệ thống (chống clone nick)
-        var isDuplicate = await _unitOfWork.Users.ExistsByIdentityNumberAsync(
-            ocrResult.IdentityNumber, user.Id, cancellationToken);
-
-        if (isDuplicate)
-        {
-            throw new DuplicateIdentityNumberException(ocrResult.IdentityNumber);
         }
 
         // 8. Gọi AWS Rekognition CompareFaces (So khớp CCCD vs Selfie)
@@ -152,6 +132,8 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
         var backUrl = await backUploadTask;
 
         // 10. Động cơ Phân luồng Quyết định Hybrid
+        user.UserProfile.KycVersion = Guid.NewGuid();
+        _unitOfWork.Users.Update(user);
         var verification = new IdentityVerification
         {
             Id = Guid.NewGuid(),
@@ -161,6 +143,7 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
             FaceSelfieUrl = selfieUrl,
             FaceSimilarityScore = faceMatch.SimilarityScore,
             OcrRawData = ocrResult.RawJson,
+            ReviewExpiresAt = DateTime.UtcNow.AddMinutes(30),
             SubmittedAt = DateTime.UtcNow
         };
 
@@ -170,9 +153,9 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
         if (faceMatch.IsMatched && faceMatch.SimilarityScore >= _settings.AutoApproveSimilarityThreshold)
         {
             // Đạt chuẩn xuất sắc qua AI -> Chờ người dùng xác nhận ở API 2 để cập nhật vào hồ sơ
-            isAutoApproved = true;
+            isAutoApproved = false;
             verification.VerificationStatus = VerificationStatus.PENDING_VERIFICATION;
-            verification.VerificationMethod = "AUTOMATED_AWS_REKOGNITION";
+            verification.VerificationMethod = "MANUAL_ADMIN_REVIEW";
             returnMessage = "Phân tích AI eKYC thành công! Vui lòng kiểm tra lại thông tin và bấm Xác nhận để hoàn tất cập nhật hồ sơ.";
         }
         else if (faceMatch.SimilarityScore >= _settings.ManualReviewSimilarityThreshold)
@@ -200,7 +183,12 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
         }
 
         await _unitOfWork.IdentityVerifications.AddAsync(verification, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        try { await _unitOfWork.SaveChangesAsync(cancellationToken); }
+        catch
+        {
+            await CleanupTempUploadsAsync(frontUrl, backUrl, selfieUrl);
+            throw;
+        }
 
         _logger.LogInformation("[eKYC Pha 1] Phân tích AI hoàn tất cho User {UserId}: VerificationId={VerificationId}, Score={Sim}%",
             user.Id, verification.Id, faceMatch.SimilarityScore);
@@ -208,6 +196,8 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
         return new EkycVerificationResultDto
         {
             VerificationId = verification.Id,
+            ReviewVersion = verification.ReviewVersion,
+            ReviewExpiresAt = verification.ReviewExpiresAt,
             UserProfileId = user.UserProfile.Id,
             VerificationStatus = verification.VerificationStatus,
             IsAutoApproved = isAutoApproved,
@@ -216,9 +206,9 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
             ExtractedIdentityNumber = ocrResult.IdentityNumber ?? string.Empty,
             ExtractedDateOfBirth = ocrResult.DateOfBirth,
             ExtractedAddress = ocrResult.Address ?? string.Empty,
-            FrontCardUrl = frontUrl,
-            BackCardUrl = backUrl,
-            SelfieUrl = selfieUrl,
+            FrontCardUrl = _storageService.GetImageReadUrl(frontUrl),
+            BackCardUrl = _storageService.GetImageReadUrl(backUrl),
+            SelfieUrl = _storageService.GetImageReadUrl(selfieUrl),
             Message = returnMessage,
             SubmittedAt = verification.SubmittedAt
         };

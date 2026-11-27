@@ -3411,6 +3411,19 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("rejection_reason");
 
+                    b.Property<DateTime?>("ReviewExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("review_expires_at");
+
+                    b.Property<Guid>("ReviewVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_version");
+
+                    b.Property<string>("ReviewedDataJson")
+                        .HasColumnType("text")
+                        .HasColumnName("reviewed_data_json");
+
                     b.Property<DateTime>("SubmittedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("submitted_at");
@@ -3422,6 +3435,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<DateTime>("UpdatedDate")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_date");
+
+                    b.Property<DateTime?>("UserConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("user_confirmed_at");
 
                     b.Property<Guid>("UserProfileId")
                         .HasColumnType("uuid")
@@ -3745,6 +3762,11 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
+
+                    b.Property<Guid>("KycVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("kyc_version");
 
                     b.Property<string>("PhoneNumber")
                         .IsRequired()

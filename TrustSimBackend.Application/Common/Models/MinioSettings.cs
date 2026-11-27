@@ -31,6 +31,7 @@ public class MinioSettings
     /// Tên Bucket lưu trữ tệp (mặc định: pdf-files).
     /// </summary>
     public string Bucket { get; set; } = "pdf-files";
+    public string KycPrivateBucket { get; set; } = "trustsim-kyc-private";
 
     /// <summary>
     /// Tên Bucket chuyên biệt dùng để lưu trữ hình ảnh gửi trong Chat (mặc định: chat-images).

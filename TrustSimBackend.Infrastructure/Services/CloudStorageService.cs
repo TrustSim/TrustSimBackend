@@ -32,6 +32,23 @@ public class CloudStorageService : ICloudStorageService
         _minioSettings = minioOptions.Value;
     }
 
+    public string GetImageReadUrl(string reference)
+    {
+        if (!reference.StartsWith("kyc://", StringComparison.Ordinal)) return reference;
+        var uri = new Uri(reference);
+        if (uri.Host != _minioSettings.KycPrivateBucket || !uri.AbsolutePath.StartsWith("/kyc/", StringComparison.Ordinal))
+            throw new InvalidOperationException("Invalid KYC storage reference.");
+        // Sign against the browser-reachable endpoint; rewriting a signed host breaks S3 signatures.
+        using var signer = new AmazonS3Client(_minioSettings.AccessKey, _minioSettings.SecretKey,
+            new AmazonS3Config { ServiceURL = _minioSettings.PublicUrl, ForcePathStyle = true, AuthenticationRegion = "us-east-1", SignatureVersion = "4" });
+        return signer.GetPreSignedURL(new GetPreSignedUrlRequest
+        {
+            BucketName = uri.Host, Key = uri.AbsolutePath.TrimStart('/'),
+            Expires = DateTime.UtcNow.AddMinutes(5), Verb = HttpVerb.GET,
+            Protocol = new Uri(_minioSettings.PublicUrl).Scheme == "https" ? Protocol.HTTPS : Protocol.HTTP
+        });
+    }
+
     public async Task<string> UploadImageAsync(IFormFile file, string folder, CancellationToken cancellationToken = default)
     {
         if (file == null || file.Length == 0)
@@ -43,7 +60,9 @@ public class CloudStorageService : ICloudStorageService
         if (string.IsNullOrWhiteSpace(ext)) ext = ".jpg";
         var fileName = $"{Guid.NewGuid():N}{ext}";
         var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
-        var bucket = string.IsNullOrWhiteSpace(_minioSettings.Bucket) ? "pdf-files" : _minioSettings.Bucket;
+        var bucket = folder.StartsWith("kyc/", StringComparison.OrdinalIgnoreCase) || folder.Equals("kyc", StringComparison.OrdinalIgnoreCase)
+            ? _minioSettings.KycPrivateBucket
+            : string.IsNullOrWhiteSpace(_minioSettings.Bucket) ? "pdf-files" : _minioSettings.Bucket;
 
         await using var stream = file.OpenReadStream();
         return await UploadStreamToS3Async(stream, bucket, fileName, folder, contentType, expirationDays: null, cancellationToken);
@@ -56,7 +75,9 @@ public class CloudStorageService : ICloudStorageService
         string contentType = "image/jpeg",
         CancellationToken cancellationToken = default)
     {
-        var bucket = string.IsNullOrWhiteSpace(_minioSettings.Bucket) ? "pdf-files" : _minioSettings.Bucket;
+        var bucket = folder.StartsWith("kyc/", StringComparison.OrdinalIgnoreCase)
+            ? _minioSettings.KycPrivateBucket
+            : string.IsNullOrWhiteSpace(_minioSettings.Bucket) ? "pdf-files" : _minioSettings.Bucket;
         using var stream = new MemoryStream(imageBytes);
         return await UploadStreamToS3Async(stream, bucket, fileName, folder, contentType, expirationDays: null, cancellationToken);
     }
@@ -123,6 +144,8 @@ public class CloudStorageService : ICloudStorageService
 
             await _s3Client.PutObjectAsync(putRequest, cancellationToken);
 
+            if (bucket == _minioSettings.KycPrivateBucket)
+                return $"kyc://{bucket}/{objectKey}";
             var publicBase = _minioSettings.PublicUrl.TrimEnd('/');
             var publicUrl = $"{publicBase}/{bucket}/{objectKey}";
             _logger.LogInformation("[MinIO Storage] ✅ Đã tải tệp lên S3 Storage thành công: {Url}", publicUrl);
@@ -145,12 +168,16 @@ public class CloudStorageService : ICloudStorageService
         {
             if (_initializedBuckets.ContainsKey(cacheKey)) return;
 
+            if (bucket == _minioSettings.KycPrivateBucket && (bucket == _minioSettings.Bucket || bucket == _minioSettings.ChatImageBucket))
+                throw new InvalidOperationException("KYC storage must use a dedicated private bucket.");
             var exists = await AmazonS3Util.DoesS3BucketExistV2Async(_s3Client, bucket);
             if (!exists)
             {
                 await _s3Client.PutBucketAsync(new PutBucketRequest { BucketName = bucket }, cancellationToken);
                 _logger.LogInformation("[MinIO Storage] ✅ Đã tự động tạo Bucket '{Bucket}'", bucket);
 
+                if (bucket != _minioSettings.KycPrivateBucket)
+                {
                 var policy = $@"{{
   ""Version"": ""2012-10-17"",
   ""Statement"": [
@@ -168,7 +195,11 @@ public class CloudStorageService : ICloudStorageService
                     Policy = policy
                 }, cancellationToken);
                 _logger.LogInformation("[MinIO Storage] ✅ Đã cấu hình Public Read Policy cho Bucket '{Bucket}'", bucket);
+                }
             }
+
+            if (bucket == _minioSettings.KycPrivateBucket)
+                await _s3Client.DeleteBucketPolicyAsync(new DeleteBucketPolicyRequest { BucketName = bucket }, cancellationToken);
 
             if (expirationDays.HasValue && expirationDays.Value > 0)
             {
@@ -292,7 +323,9 @@ public class CloudStorageService : ICloudStorageService
             var defaultBucket = string.IsNullOrWhiteSpace(_minioSettings.Bucket) ? "pdf-files" : _minioSettings.Bucket;
             var chatBucket = string.IsNullOrWhiteSpace(_minioSettings.ChatImageBucket) ? "chat-images" : _minioSettings.ChatImageBucket;
 
-            var (targetBucket, objectKey) = ResolveBucketAndObjectKey(fileUrl, defaultBucket, chatBucket);
+            var (targetBucket, objectKey) = fileUrl.StartsWith($"kyc://{_minioSettings.KycPrivateBucket}/kyc/", StringComparison.Ordinal)
+                ? (_minioSettings.KycPrivateBucket, new Uri(fileUrl).AbsolutePath.TrimStart('/'))
+                : ResolveBucketAndObjectKey(fileUrl, defaultBucket, chatBucket);
             if (string.IsNullOrWhiteSpace(objectKey)) return false;
 
             var deleteRequest = new DeleteObjectRequest

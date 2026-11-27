@@ -8,6 +8,7 @@ namespace TrustSimBackend.Application.Features.Identity.DTOs.Responses;
 public class IdentityVerificationDetailDto
 {
     public Guid Id { get; set; }
+    public Guid ReviewVersion { get; set; }
     public Guid UserProfileId { get; set; }
     public Guid UserAccountId { get; set; }
     public string UserName { get; set; } = string.Empty;
@@ -24,6 +25,8 @@ public class IdentityVerificationDetailDto
     public string FaceSelfieUrl { get; set; } = string.Empty;
     public float FaceSimilarityScore { get; set; }
     public string? OcrRawData { get; set; }
+    public Requests.EkycReviewedData? ReviewedData { get; set; }
+    public DateTime? UserConfirmedAt { get; set; }
     public string VerificationMethod { get; set; } = string.Empty;
 
     // --- Trạng thái & Audit ---

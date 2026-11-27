@@ -8,6 +8,9 @@ namespace TrustSimBackend.Application.Features.Identity.DTOs.Responses;
 public class IdentityVerificationDto
 {
     public Guid Id { get; set; }
+    public Requests.EkycReviewedData? ReviewedData { get; set; }
+    public DateTime? UserConfirmedAt { get; set; }
+    public DateTime? ReviewExpiresAt { get; set; }
     public Guid UserProfileId { get; set; }
     public Guid UserAccountId { get; set; }
     public string UserName { get; set; } = string.Empty;

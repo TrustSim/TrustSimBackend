@@ -9,5 +9,8 @@ namespace TrustSimBackend.Application.Features.Identity.DTOs.Requests;
 /// </summary>
 public record ConfirmEkycCommand(
     Guid VerificationId,
-    Guid UserId = default
+    Guid UserId = default,
+    EkycReviewedData? ReviewedData = null,
+    Guid ExpectedVersion = default,
+    bool Accepted = false
 ) : IRequest<UserProfileDto>;
