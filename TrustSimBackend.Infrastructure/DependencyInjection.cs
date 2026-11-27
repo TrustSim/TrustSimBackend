@@ -137,6 +137,7 @@ public static class DependencyInjection
         services.AddScoped<ITradeTransactionRepository, TradeTransactionRepository>();
         services.AddScoped<ITransferProofReviewRepository, TransferProofReviewRepository>();
         services.AddScoped<TrustSimBackend.Application.Features.Dispute.IDisputeWorkflow, DisputeWorkflowService>();
+        services.AddScoped<TrustSimBackend.Application.Features.Dispute.IDisputeSettlementService, DisputeSettlementService>();
         services.AddOptions<TrustSimBackend.Application.Features.Dispute.DisputeReviewSettings>()
             .Bind(configuration.GetSection("DisputeReview"))
             .Validate(x => x.SlaHours > 0 && x.AftercareDays > 0, "Dispute SLA/window must be positive.").ValidateOnStart();

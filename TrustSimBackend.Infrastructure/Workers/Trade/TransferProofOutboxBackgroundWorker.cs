@@ -165,6 +165,9 @@ public sealed class TransferProofOutboxProcessor : ITransferProofOutboxProcessor
             await _unitOfWork.SaveChangesAsync(ct);
         }
 
+        // Dispute settlement has a separate durable notification with the adjudicated outcome and actual credit.
+        if (root.TryGetProperty("source", out var source) && source.GetString() == "DISPUTE_SETTLEMENT") return;
+
         // 3. Gửi thông báo hoàn tất idempotent (atomic DB key chống gửi trùng khi retry)
         var liqPdfUrl = trade.TransferContract?.LiquidationDocumentUrl;
         var completionMetadata = new

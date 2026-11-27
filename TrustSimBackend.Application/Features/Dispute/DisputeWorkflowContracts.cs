@@ -45,6 +45,7 @@ public class DisputeViewDto
     public string? PriorityReason { get; set; }
     public bool IsOverdue { get; set; }
     public DateTime? ResolvedAt { get; set; }
+    public DisputeResolutionDto? Resolution { get; set; }
     public string? AdminResolutionNotes { get; set; }
     public DateTime ServerTimeUtc { get; set; }
     public DisputeCapabilities Capabilities { get; set; } = new(false, false, false, false, false, false, false);

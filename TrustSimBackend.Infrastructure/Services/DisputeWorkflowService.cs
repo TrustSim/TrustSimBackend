@@ -159,6 +159,10 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
         var trade = t.TradeTransaction!;
         var staff = Internal(trade); var assigned = t.AssignedToUserId == Actor;
         var hold = await db.TradeDisputeHolds.AsNoTracking().Where(x => x.TicketId == t.Id).OrderByDescending(x => x.HeldAtUtc).FirstOrDefaultAsync(ct);
+        var settlement = await db.DisputeFinancialSettlements.AsNoTracking().SingleOrDefaultAsync(x => x.TicketId == t.Id, ct);
+        var financialStatus = settlement != null ? "COMPLETED" : Active(t) ? "PENDING_REVIEW"
+            : hold?.ReleasedAtUtc == null && hold != null
+                ? t.Status == DisputeStatus.REJECTED ? "AWAITING_TRADE_RESUME" : "PENDING_ADMIN_ACTION" : "NOT_APPLICABLE";
         return new() { Id = t.Id, TradeTransactionId = t.TradeTransactionId, TradeTransactionCode = trade.TradeTransactionCode,
             ComplainantId = t.ComplainantId, Reason = t.Reason, Category = t.Category, Status = t.Status.ToString(),
             Version = t.Version, CreatedDate = t.CreatedDate, UpdatedAt = t.UpdatedDate == default ? t.CreatedDate : t.UpdatedDate,
@@ -168,6 +172,8 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
             IsPriority = staff && t.IsPriority, PriorityReason = staff ? t.PriorityReason : null,
             IsOverdue = staff && Active(t) && t.ReviewDueAt < Now, ResolvedAt = t.ResolvedAt,
             AdminResolutionNotes = t.AdminResolutionNotes, ServerTimeUtc = Now, Hold = hold == null ? null : HoldDto(hold, t),
+            Resolution = new(!Active(t), t.Status.ToString(), t.AdminResolutionNotes, t.ResolvedAt, financialStatus,
+                settlement == null ? null : DisputeFinancialMapping.Map(settlement)),
             Capabilities = new(staff && t.Status == DisputeStatus.OPEN && t.AssignedToUserId == null,
                 staff && assigned && t.Status == DisputeStatus.INVESTIGATING,
                 staff && Admin && Active(t) && t.AssignedToUserId.HasValue,
@@ -332,7 +338,8 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
             TicketVersion = t.Version, OccurredAtUtc = Now, RequestId = requestId });
     }
     private void Outbox(DisputeTicket t, string action) => db.DisputeOutboxMessages.Add(new() {
-        Id = Guid.NewGuid(), TicketId = t.Id, Action = action, CreatedAtUtc = Now, AvailableAtUtc = Now });
+        Id = Guid.NewGuid(), TicketId = t.Id, Action = action, CreatedAtUtc = Now, AvailableAtUtc = Now,
+        PayloadJson = JsonSerializer.Serialize(new { outcome = t.Status.ToString(), summary = t.AdminResolutionNotes, resolvedAt = t.ResolvedAt }) });
     private async Task Attach(DisputeTicket t, List<Guid> ids, string? description, CancellationToken ct)
     {
         if (ids.Distinct().Count() != ids.Count || ids.Count > 10) throw new BadRequestException("Danh sách ảnh không hợp lệ.");

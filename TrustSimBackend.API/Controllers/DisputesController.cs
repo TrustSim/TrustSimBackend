@@ -9,7 +9,7 @@ using TrustSimBackend.Domain.Filters;
 namespace TrustSimBackend.API.Controllers;
 
 [Authorize]
-public class DisputesController(IDisputeWorkflow workflow) : BaseApiController
+public class DisputesController(IDisputeWorkflow workflow, IDisputeSettlementService settlements) : BaseApiController
 {
     private IActionResult Result<T>(T data, string message = "Thành công.")
     {
@@ -69,6 +69,17 @@ public class DisputesController(IDisputeWorkflow workflow) : BaseApiController
     [HttpPost("admin/holds/{id:guid}/resume")]
     [Authorize(Roles = "ADMIN,Admin")]
     public async Task<IActionResult> Resume(Guid id, [FromBody] DisputeMutationRequest request, CancellationToken ct) => Result(await workflow.ResumeAsync(id, request, ct));
+    [HttpGet("admin/reviews/{id:guid}/settlement")]
+    [Authorize(Roles = "ADMIN,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<DisputeSettlementPreviewDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SettlementPreview(Guid id, CancellationToken ct) => Result(await settlements.PreviewAsync(id, ct));
+    [HttpPost("admin/reviews/{id:guid}/settlement")]
+    [Authorize(Roles = "ADMIN,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<DisputeViewDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Settle(Guid id, [FromBody] DisputeSettlementRequest request, CancellationToken ct)
+        => Result(await settlements.SettleAsync(id, request, ct), "Đã xử lý ký quỹ vào ví TrustSim. Thông báo cho hai bên đang được gửi.");
     [HttpGet("export")]
     [Authorize(Roles = "ADMIN,Admin")]
     public async Task<IActionResult> Export([FromQuery] DisputeQueryFilter filter)

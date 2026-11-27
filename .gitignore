@@ -500,3 +500,4 @@ docs/
 AGENTS.md
 
 !TrustSimBackend.Infrastructure/Migrations/*AddDisputeWorkflow*
+!TrustSimBackend.Infrastructure/Migrations/*AddDisputeFinancialSettlement*

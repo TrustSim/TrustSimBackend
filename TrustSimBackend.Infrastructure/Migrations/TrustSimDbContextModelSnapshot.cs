@@ -1989,6 +1989,130 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.ToTable("dispute_events", (string)null);
                 });
 
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeFinancialSettlement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("EscrowAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("escrow_amount");
+
+                    b.Property<Guid>("EscrowId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("escrow_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("JournalCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("journal_code");
+
+                    b.Property<Guid>("LedgerJournalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ledger_journal_id");
+
+                    b.Property<decimal>("PlatformFeeAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("platform_fee_amount");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<decimal>("RecipientAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("recipient_amount");
+
+                    b.Property<Guid>("RecipientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_user_id");
+
+                    b.Property<Guid>("RecipientWalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_wallet_id");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<DateTime>("SettledAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settled_at_utc");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ticket_id");
+
+                    b.Property<Guid>("TradeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trade_id");
+
+                    b.Property<bool>("TransferCompletedConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("transfer_completed_confirmed");
+
+                    b.Property<bool>("TransferNotCompletedConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("transfer_not_completed_confirmed");
+
+                    b.HasKey("Id")
+                        .HasName("pk_dispute_financial_settlements");
+
+                    b.HasIndex("EscrowId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_dispute_financial_settlements_escrow_id");
+
+                    b.HasIndex("LedgerJournalId")
+                        .HasDatabaseName("ix_dispute_financial_settlements_ledger_journal_id");
+
+                    b.HasIndex("RecipientUserId")
+                        .HasDatabaseName("ix_dispute_financial_settlements_recipient_user_id");
+
+                    b.HasIndex("RecipientWalletId")
+                        .HasDatabaseName("ix_dispute_financial_settlements_recipient_wallet_id");
+
+                    b.HasIndex("TicketId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_dispute_financial_settlements_ticket_id");
+
+                    b.HasIndex("TradeId")
+                        .HasDatabaseName("ix_dispute_financial_settlements_trade_id");
+
+                    b.HasIndex("ActorUserId", "RequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_dispute_financial_settlements_actor_user_id_request_id");
+
+                    b.ToTable("dispute_financial_settlements", (string)null);
+                });
+
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeOutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5493,6 +5617,58 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_dispute_events_dispute_tickets_ticket_id");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeFinancialSettlement", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_user_account_actor_user_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Financial.Escrow", null)
+                        .WithMany()
+                        .HasForeignKey("EscrowId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_escrows_escrow_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Financial.LedgerJournal", null)
+                        .WithMany()
+                        .HasForeignKey("LedgerJournalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_ledger_journals_ledger_journa");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_user_account_recipient_user_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Financial.Wallet", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientWalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_wallets_recipient_wallet_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Dispute.DisputeTicket", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_dispute_tickets_ticket_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Trade.TradeTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("TradeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_trade_transactions_trade_id");
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeOutboxMessage", b =>
