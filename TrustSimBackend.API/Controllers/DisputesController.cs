@@ -36,8 +36,9 @@ public class DisputesController(IDisputeWorkflow workflow, IDisputeSettlementSer
     [HttpPost("{id:guid}/proofs")]
     public async Task<IActionResult> Proofs(Guid id, [FromBody] DisputeMutationRequest request, CancellationToken ct) => Result(await workflow.MutateAsync(id, "proofs", request, ct));
     [HttpPost("evidence-uploads")]
+    [Consumes("multipart/form-data")]
     [RequestSizeLimit(6 * 1024 * 1024)]
-    public async Task<IActionResult> Upload([FromForm] Guid tradeId, [FromForm] IFormFile file, CancellationToken ct) => Result(new { assetId = await workflow.UploadAsync(tradeId, file, ct) });
+    public async Task<IActionResult> Upload([FromForm] Guid tradeId, IFormFile file, CancellationToken ct) => Result(new { assetId = await workflow.UploadAsync(tradeId, file, ct) });
     [HttpGet("{id:guid}/proofs/{assetId:guid}/content")]
     public async Task<IActionResult> Content(Guid id, Guid assetId, CancellationToken ct)
     {
