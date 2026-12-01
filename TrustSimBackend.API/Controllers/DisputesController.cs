@@ -2,77 +2,89 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TrustSimBackend.API.Controllers.Common;
 using TrustSimBackend.Application.Common.Models;
+using TrustSimBackend.Application.Features.Dispute;
 using TrustSimBackend.Application.Features.Dispute.DTOs.Requests;
-using TrustSimBackend.Application.Features.Dispute.DTOs.Responses;
-using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Filters;
 
 namespace TrustSimBackend.API.Controllers;
 
-public class DisputesController : BaseApiController
+[Authorize]
+public class DisputesController(IDisputeWorkflow workflow, IDisputeSettlementService settlements) : BaseApiController
 {
-    /// <summary>
-    /// Lấy danh sách khiếu nại tranh chấp (phân trang, sắp xếp, lọc đa tiêu chí)
-    /// </summary>
+    private IActionResult Result<T>(T data, string message = "Thành công.")
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        return Ok(ApiResponse<T>.SuccessResult(data, message));
+    }
+    [HttpGet("eligibility")]
+    public async Task<IActionResult> Eligibility(Guid tradeId, CancellationToken ct) => Result(await workflow.EligibilityAsync(tradeId, ct));
     [HttpGet]
-    [Authorize]
-    [ProducesResponseType(typeof(ApiResponse<PagedResult<DisputeTicketDto>>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetDisputes([FromQuery] DisputeQueryFilter filter)
-    {
-        var query = new GetDisputesQuery(IsAdmin ? null : CurrentUserId, filter);
-        var result = await Mediator.Send(query);
-        return HandlePagedResult(result, "Lấy danh sách khiếu nại thành công.");
-    }
-
-    /// <summary>
-    /// Lấy chi tiết một khiếu nại tranh chấp theo ID
-    /// </summary>
+    public async Task<IActionResult> List([FromQuery] DisputeQueryFilter filter, CancellationToken ct) => Result(await workflow.ListAsync(filter, null, false, ct));
     [HttpGet("{id:guid}")]
-    [Authorize]
-    [ProducesResponseType(typeof(ApiResponse<DisputeTicketDto>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetById([FromRoute] Guid id)
-    {
-        var result = await Mediator.Send(new GetDisputeByIdQuery(id));
-        return Ok(ApiResponse<DisputeTicketDto>.SuccessResult(result, "Lấy thông tin khiếu nại thành công."));
-    }
-
-    /// <summary>
-    /// Tạo yêu cầu khiếu nại / mở tranh chấp giao dịch
-    /// </summary>
+    public async Task<IActionResult> Detail(Guid id, CancellationToken ct) => Result(await workflow.DetailAsync(id, false, ct));
     [HttpPost]
-    [Authorize]
-    [ProducesResponseType(typeof(ApiResponse<DisputeTicketDto>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Create([FromBody] CreateDisputeCommand command)
-    {
-        var result = await Mediator.Send(command with { ComplainantId = CurrentUserId });
-        return Ok(ApiResponse<DisputeTicketDto>.SuccessResult(result, "Mở khiếu nại tranh chấp thành công."));
-    }
-
-    /// <summary>
-    /// [Admin] Phán quyết và giải quyết khiếu nại tranh chấp
-    /// </summary>
+    public async Task<IActionResult> Create([FromBody] DisputeCreateRequest request, CancellationToken ct) => Result(await workflow.CreateAsync(request, ct), "Đã tiếp nhận phản ánh.");
     [HttpPost("{id:guid}/resolve")]
-    [Authorize(Roles = "ADMIN")]
-    [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Resolve([FromRoute] Guid id, [FromBody] ResolveDisputeCommand command)
+    [Authorize(Roles = "ADMIN,Admin,CONSULTANT,Consultant")]
+    public async Task<IActionResult> Resolve(Guid id, [FromBody] DisputeMutationRequest request, CancellationToken ct)
     {
-        var result = await Mediator.Send(command with { TicketId = id, AdminId = CurrentUserId });
-        return Ok(ApiResponse<bool>.SuccessResult(result, "Xử lý phán quyết khiếu nại thành công."));
+        await workflow.MutateAsync(id, "resolve", request, ct);
+        return Result(true, "Đã ghi kết luận. Việc xử lý giao dịch và tiền là bước riêng.");
     }
-
-    /// <summary>
-    /// [Admin] Xuất báo cáo khiếu nại và tranh chấp ra file Excel (.xlsx) theo bộ lọc
-    /// </summary>
+    [HttpGet("{id:guid}/events")]
+    public async Task<IActionResult> Events(Guid id, int pageIndex = 1, int pageSize = 20, CancellationToken ct = default) => Result(await workflow.EventsAsync(id, false, pageIndex, pageSize, ct));
+    [HttpPost("{id:guid}/proofs")]
+    public async Task<IActionResult> Proofs(Guid id, [FromBody] DisputeMutationRequest request, CancellationToken ct) => Result(await workflow.MutateAsync(id, "proofs", request, ct));
+    [HttpPost("evidence-uploads")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    public async Task<IActionResult> Upload([FromForm] Guid tradeId, [FromForm] IFormFile file, CancellationToken ct) => Result(new { assetId = await workflow.UploadAsync(tradeId, file, ct) });
+    [HttpGet("{id:guid}/proofs/{assetId:guid}/content")]
+    public async Task<IActionResult> Content(Guid id, Guid assetId, CancellationToken ct)
+    {
+        var file = await workflow.ContentAsync(id, assetId, ct);
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(file.Content, file.ContentType);
+    }
+    [HttpGet("admin/reviews")]
+    [Authorize(Roles = "ADMIN,Admin,CONSULTANT,Consultant")]
+    public async Task<IActionResult> Queue([FromQuery] DisputeQueryFilter filter, string? view = "UNASSIGNED", CancellationToken ct = default)
+        => Result(await workflow.ListAsync(filter, view == "HISTORY" ? null : view, true, ct));
+    [HttpGet("admin/reviews/{id:guid}")]
+    [Authorize(Roles = "ADMIN,Admin,CONSULTANT,Consultant")]
+    public async Task<IActionResult> StaffDetail(Guid id, CancellationToken ct) => Result(await workflow.DetailAsync(id, true, ct));
+    [HttpGet("admin/reviews/{id:guid}/events")]
+    [Authorize(Roles = "ADMIN,Admin,CONSULTANT,Consultant")]
+    public async Task<IActionResult> StaffEvents(Guid id, int pageIndex = 1, int pageSize = 20, CancellationToken ct = default) => Result(await workflow.EventsAsync(id, true, pageIndex, pageSize, ct));
+    [HttpPost("admin/reviews/{id:guid}/{operation:regex(^(claim|reassign|unassign|priority|notes)$)}")]
+    [Authorize(Roles = "ADMIN,Admin,CONSULTANT,Consultant")]
+    public async Task<IActionResult> Change(Guid id, string operation, [FromBody] DisputeMutationRequest request, CancellationToken ct) => Result(await workflow.MutateAsync(id, operation, request, ct));
+    public record OpenRequest(Guid OpenRequestId);
+    [HttpPost("admin/reviews/{id:guid}/open")]
+    [Authorize(Roles = "ADMIN,Admin,CONSULTANT,Consultant")]
+    public async Task<IActionResult> Open(Guid id, [FromBody] OpenRequest request, CancellationToken ct) => Result(await workflow.MutateAsync(id, "open", new(null, RequestId: request.OpenRequestId), ct));
+    [HttpGet("admin/holds")]
+    [Authorize(Roles = "ADMIN,Admin")]
+    public async Task<IActionResult> Holds(int pageIndex = 1, int pageSize = 20, CancellationToken ct = default) => Result(await workflow.HoldsAsync(pageIndex, pageSize, ct));
+    [HttpPost("admin/holds/{id:guid}/resume")]
+    [Authorize(Roles = "ADMIN,Admin")]
+    public async Task<IActionResult> Resume(Guid id, [FromBody] DisputeMutationRequest request, CancellationToken ct) => Result(await workflow.ResumeAsync(id, request, ct));
+    [HttpGet("admin/reviews/{id:guid}/settlement")]
+    [Authorize(Roles = "ADMIN,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<DisputeSettlementPreviewDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SettlementPreview(Guid id, CancellationToken ct) => Result(await settlements.PreviewAsync(id, ct));
+    [HttpPost("admin/reviews/{id:guid}/settlement")]
+    [Authorize(Roles = "ADMIN,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<DisputeViewDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Settle(Guid id, [FromBody] DisputeSettlementRequest request, CancellationToken ct)
+        => Result(await settlements.SettleAsync(id, request, ct), "Đã xử lý ký quỹ vào ví TrustSim. Thông báo cho hai bên đang được gửi.");
     [HttpGet("export")]
-    [Authorize(Roles = "ADMIN")]
-    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
-    public async Task<IActionResult> AdminExportDisputes([FromQuery] DisputeQueryFilter filter)
+    [Authorize(Roles = "ADMIN,Admin")]
+    public async Task<IActionResult> Export([FromQuery] DisputeQueryFilter filter)
     {
         var bytes = await Mediator.Send(new AdminExportDisputesQuery(filter));
-        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Disputes_{DateTime.UtcNow:yyyyMMddHHmmss}.xlsx");
+        return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Disputes.xlsx");
     }
 }
-

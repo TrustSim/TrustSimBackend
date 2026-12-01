@@ -1,11 +1,15 @@
+using System.Text.Json;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Services;
 using TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 using TrustSimBackend.Application.Features.Trade.DTOs.Responses;
 using TrustSimBackend.Application.Features.Trade.Helpers;
+using TrustSimBackend.Domain.Entities.Trade;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
 
@@ -13,6 +17,7 @@ namespace TrustSimBackend.Application.Features.Trade.Commands;
 
 /// <summary>
 /// Handler xử lý thu hồi (hủy) bộ bằng chứng đang PENDING để người dùng có thể tải lên bộ bằng chứng thay thế.
+/// Bảo vệ cạnh tranh bằng parent lock + CAS version và chỉ hủy delay job / gửi thông báo sau commit.
 /// </summary>
 public class WithdrawTransferProofCommandHandler : IRequestHandler<WithdrawTransferProofCommand, SimTransferDetailsDto>
 {
@@ -20,41 +25,198 @@ public class WithdrawTransferProofCommandHandler : IRequestHandler<WithdrawTrans
     private readonly IAuctionDelayQueueService _delayQueue;
     private readonly INotificationService? _notificationService;
     private readonly ILogger<WithdrawTransferProofCommandHandler> _logger;
+    private readonly TransferProofReviewSettings? _settings;
+    private readonly ISystemClock? _clock;
 
     public WithdrawTransferProofCommandHandler(
         IUnitOfWork unitOfWork,
         IAuctionDelayQueueService delayQueue,
         ILogger<WithdrawTransferProofCommandHandler> logger,
-        INotificationService? notificationService = null)
+        INotificationService? notificationService = null,
+        IOptions<TransferProofReviewSettings>? settings = null,
+        ISystemClock? clock = null)
     {
         _unitOfWork = unitOfWork;
         _delayQueue = delayQueue;
         _logger = logger;
         _notificationService = notificationService;
+        _settings = settings?.Value;
+        _clock = clock;
     }
 
     public async Task<SimTransferDetailsDto> Handle(WithdrawTransferProofCommand request, CancellationToken cancellationToken)
     {
-        var proof = await _unitOfWork.TradeTransactions.GetTransferProofByIdAsync(request.TransferProofId, cancellationToken);
-        if (proof == null)
+        var enforceStrict = request.ExpectedVersion.HasValue || (_settings?.EnforceStrictVersionAndAssignment ?? false);
+        var now = _clock?.UtcNow ?? DateTime.UtcNow;
+
+        if (enforceStrict)
+        {
+            if (!request.ExpectedVersion.HasValue || request.ExpectedVersion.Value < 1)
+            {
+                throw new BadRequestException("Thiếu hoặc sai phiên bản hồ sơ (expectedVersion bắt buộc phải >= 1).");
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.Reason) && request.Reason.Trim().Length > 500)
+            {
+                throw new BadRequestException("Lý do thu hồi hồ sơ không được vượt quá 500 ký tự.");
+            }
+        }
+
+        var initialProof = await _unitOfWork.TradeTransactions.GetTransferProofByIdAsync(request.TransferProofId, cancellationToken);
+        if (initialProof == null)
         {
             throw new NotFoundException($"Không tìm thấy bộ bằng chứng có ID '{request.TransferProofId}'.");
         }
 
-        var trade = await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(proof.AuctionId, cancellationToken);
-        if (trade == null)
+        var initialTrade = await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(initialProof.AuctionId, cancellationToken);
+        if (initialTrade == null)
         {
-            throw new NotFoundException($"Không tìm thấy giao dịch chuyển nhượng cho phiên đấu giá '{proof.AuctionId}'.");
+            throw new NotFoundException($"Không tìm thấy giao dịch chuyển nhượng cho phiên đấu giá '{initialProof.AuctionId}'.");
         }
 
-        var isAuthorizedSubmitter = proof.SubmittedByUserId == request.UserId
-            || (proof.ProofType == TransferProofType.SELLER_HANDOVER && trade.SellerId == request.UserId)
-            || (proof.ProofType == TransferProofType.BUYER_RECEIPT && trade.BuyerId == request.UserId);
+        // Xác thực chủ thể rút TRƯỚC khi reload/serialize bất kỳ conflict snapshot nào
+        var isAuthorizedSubmitter = initialProof.SubmittedByUserId == request.UserId
+            || (initialProof.ProofType == TransferProofType.SELLER_HANDOVER && initialTrade.SellerId == request.UserId)
+            || (initialProof.ProofType == TransferProofType.BUYER_RECEIPT && initialTrade.BuyerId == request.UserId);
 
         if (!isAuthorizedSubmitter)
         {
             throw new ForbiddenAccessException("Bạn không có quyền thu hồi bộ bằng chứng này.");
         }
+
+        var isSellerProof = initialProof.ProofType == TransferProofType.SELLER_HANDOVER;
+
+        if (enforceStrict)
+        {
+            var actor = _unitOfWork.Users != null
+                ? await _unitOfWork.Users.GetByIdAsync(request.UserId, cancellationToken)
+                : null;
+            var actorName = TransferProofReviewStateMapper.ResolveDisplayName(actor, request.UserId);
+            var auctionId = initialProof.AuctionId;
+            var tradeId = initialTrade.Id;
+            var proofId = initialProof.Id;
+
+            await _unitOfWork.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                // 1. Lấy khóa parent TRƯỚC khi đọc/ra quyết định
+                await _unitOfWork.TransferProofReviews.TryAcquireTradeLockAsync(tradeId, cancellationToken);
+
+                // 2. Xóa stale tracking và tải lại graph MỚI NHẤT bên trong transaction đã khóa
+                _unitOfWork.ClearChangeTracker();
+                var lockedTrade = await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(auctionId, cancellationToken)
+                    ?? throw new NotFoundException($"Không tìm thấy giao dịch chuyển nhượng cho phiên đấu giá '{auctionId}'.");
+                var freshProof = await _unitOfWork.TransferProofReviews.GetProofFreshNoTrackingAsync(proofId, cancellationToken)
+                    ?? throw new NotFoundException($"Không tìm thấy bộ bằng chứng có ID '{proofId}'.");
+
+                if (lockedTrade.SimTransfer == null)
+                {
+                    await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                    throw new BadRequestException("Tiến trình bàn giao SIM chưa được khởi tạo cho giao dịch này.");
+                }
+
+                // 3. Revalidate trạng thái terminal/stale SAU khóa -> trả 409 với snapshot REDACTED (không trả 400!)
+                if (lockedTrade.SimTransfer.SimTransferStatus == SimTransferStatus.COMPLETED
+                    || lockedTrade.SimTransfer.SimTransferStatus == SimTransferStatus.CANCELLED
+                    || freshProof.ProofStatus != ProofStatus.PENDING
+                    || freshProof.Version != request.ExpectedVersion!.Value)
+                {
+                    await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                    _unitOfWork.ClearChangeTracker();
+                    var redactedLatest = TransferProofReviewStateMapper.MapToRedactedWithdrawConflictDto(freshProof, _clock?.UtcNow ?? DateTime.UtcNow);
+                    throw new TransferProofStateConflictException(
+                        "Trạng thái hoặc phiên bản bộ bằng chứng đã thay đổi, không thể thu hồi.",
+                        redactedLatest);
+                }
+
+                var casResult = await _unitOfWork.TransferProofReviews.TryWithdrawAsync(
+                    proofId,
+                    request.ExpectedVersion!.Value,
+                    request.UserId,
+                    actorName,
+                    request.Reason,
+                    now,
+                    cancellationToken);
+
+                if (!casResult.Succeeded)
+                {
+                    await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                    _unitOfWork.ClearChangeTracker();
+
+                    var latestAfterFail = await _unitOfWork.TransferProofReviews.GetProofFreshNoTrackingAsync(proofId, cancellationToken)
+                        ?? throw new NotFoundException($"Không tìm thấy bộ bằng chứng có ID '{proofId}'.");
+
+                    var redactedLatest = TransferProofReviewStateMapper.MapToRedactedWithdrawConflictDto(latestAfterFail, _clock?.UtcNow ?? DateTime.UtcNow);
+                    throw new TransferProofStateConflictException(
+                        "Trạng thái hoặc phiên bản bộ bằng chứng đã thay đổi, không thể thu hồi.",
+                        redactedLatest);
+                }
+
+                if (isSellerProof)
+                {
+                    lockedTrade.SimTransfer.SimTransferStatus = SimTransferStatus.PENDING_SELLER_ACTION;
+                    lockedTrade.LiquidationDeadline = null;
+                }
+                else
+                {
+                    lockedTrade.SimTransfer.SimTransferStatus = SimTransferStatus.PENDING_BUYER_ACTION;
+                }
+
+                await _unitOfWork.TransferProofReviews.TryEnqueueOutboxMessageAsync(new TransferProofOutboxMessage
+                {
+                    DeduplicationKey = $"PROOF_WITHDRAWN:{proofId:N}:{casResult.NewVersion}",
+                    MessageType = "PROOF_WITHDRAWN_POST_COMMIT",
+                    TradeId = lockedTrade.Id,
+                    TransferProofId = proofId,
+                    PayloadJson = JsonSerializer.Serialize(new
+                    {
+                        tradeId = lockedTrade.Id,
+                        auctionId = lockedTrade.AuctionId,
+                        proofId,
+                        isSellerProof
+                    }),
+                    CreatedAtUtc = now
+                }, cancellationToken);
+
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                await _unitOfWork.CommitTransactionAsync(cancellationToken);
+            }
+            catch (TransferProofStateConflictException)
+            {
+                throw;
+            }
+            catch (NotFoundException)
+            {
+                throw;
+            }
+            catch (BadRequestException)
+            {
+                throw;
+            }
+            catch
+            {
+                await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                throw;
+            }
+
+            // Mọi side effect ngoài DB (hủy delay job LIQUIDATION_DEADLINE, gửi thông báo) do TransferProofOutboxBackgroundWorker thực thi bền vững!
+            _unitOfWork.ClearChangeTracker();
+            var freshTrade = await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(auctionId, cancellationToken) ?? initialTrade;
+
+            _logger.LogInformation(
+                "[SimTransfer] Người dùng {UserId} đã thu hồi bộ bằng chứng {ProofId} ({ProofType}) của giao dịch {TradeCode}",
+                request.UserId, proofId, initialProof.ProofType, freshTrade.TradeTransactionCode);
+
+            return SimTransferMappingHelper.BuildSimTransferDetailsDto(
+                freshTrade,
+                request.UserId,
+                isAdmin: false,
+                message: "Đã thu hồi bộ bằng chứng đang chờ thành công. Bạn có thể tải lên bộ bằng chứng mới.");
+        }
+
+        // Legacy non-strict path
+        var proof = initialProof;
+        var trade = initialTrade;
 
         if (trade.SimTransfer == null)
         {
@@ -76,11 +238,10 @@ public class WithdrawTransferProofCommandHandler : IRequestHandler<WithdrawTrans
             throw new BadRequestException($"Chỉ có thể thu hồi bộ bằng chứng đang chờ duyệt (PENDING). Trạng thái hiện tại: {proof.ProofStatus}.");
         }
 
-        var now = DateTime.UtcNow;
         proof.ProofStatus = ProofStatus.WITHDRAWN;
         proof.WithdrawnAt = now;
 
-        if (proof.ProofType == TransferProofType.SELLER_HANDOVER)
+        if (isSellerProof)
         {
             trade.SimTransfer.SimTransferStatus = SimTransferStatus.PENDING_SELLER_ACTION;
             trade.LiquidationDeadline = null;

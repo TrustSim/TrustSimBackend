@@ -108,6 +108,7 @@ public class SubmitMultipleTransferProofsCommandHandler :
         CancellationToken cancellationToken)
     {
         ValidateSubmitterPermission(trade, userId, proofType);
+        await _unitOfWork.EnsureTradeNotOnDisputeHoldAsync(trade.Id, cancellationToken);
 
         var cleanKey = string.IsNullOrWhiteSpace(idempotencyKey) ? null : idempotencyKey.Trim();
         if (cleanKey == null)

@@ -29,6 +29,16 @@ public class UpdateProfileCommandHandler : IRequestHandler<UpdateProfileCommand,
 
         var normalizedPhone = request.PhoneNumber.Trim();
         var normalizedIdentity = request.IdentityNumber.Trim();
+        if (user.UserProfile is { } existing)
+        {
+            var latest = await _unitOfWork.IdentityVerifications.GetLatestByUserIdAsync(user.Id, cancellationToken);
+            var protectedIdentity = existing.VerificationStatus == Domain.Enums.VerificationStatus.VERIFIED
+                || (latest?.UserConfirmedAt != null && latest.VerificationStatus == Domain.Enums.VerificationStatus.PENDING_VERIFICATION);
+            if (protectedIdentity && (request.FullName.Trim() != existing.FullName || normalizedIdentity != existing.IdentityNumber
+                || request.Address.Trim() != existing.Address
+                || (request.DateOfBirth.HasValue && request.DateOfBirth.Value.Date != existing.DateOfBirth?.Date)))
+                throw new BadRequestException("Thông tin định danh đã xác minh hoặc đang đối soát chỉ được thay đổi qua quy trình eKYC.");
+        }
 
         // 1. Kiểm tra SĐT có bị trùng với tài khoản khác không
         if (await _unitOfWork.Users.ExistsByPhoneNumberAsync(normalizedPhone, request.UserId, cancellationToken))

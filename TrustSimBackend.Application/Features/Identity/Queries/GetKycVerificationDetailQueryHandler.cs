@@ -1,3 +1,4 @@
+using TrustSimBackend.Application.Common.Interfaces;
 using MediatR;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Features.Identity.DTOs.Requests;
@@ -12,10 +13,12 @@ namespace TrustSimBackend.Application.Features.Identity.Queries;
 public class GetKycVerificationDetailQueryHandler : IRequestHandler<GetKycVerificationDetailQuery, IdentityVerificationDetailDto>
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly ICloudStorageService _storage;
 
-    public GetKycVerificationDetailQueryHandler(IUnitOfWork unitOfWork)
+    public GetKycVerificationDetailQueryHandler(IUnitOfWork unitOfWork, ICloudStorageService storage)
     {
         _unitOfWork = unitOfWork;
+        _storage = storage;
     }
 
     public async Task<IdentityVerificationDetailDto> Handle(GetKycVerificationDetailQuery request, CancellationToken cancellationToken)
@@ -29,6 +32,7 @@ public class GetKycVerificationDetailQueryHandler : IRequestHandler<GetKycVerifi
         return new IdentityVerificationDetailDto
         {
             Id = v.Id,
+            ReviewVersion = v.ReviewVersion,
             UserProfileId = v.UserProfileId,
             UserAccountId = v.UserProfile?.UserAccountId ?? Guid.Empty,
             UserName = v.UserProfile?.UserAccount?.UserName ?? string.Empty,
@@ -38,11 +42,13 @@ public class GetKycVerificationDetailQueryHandler : IRequestHandler<GetKycVerifi
             DateOfBirth = v.UserProfile?.DateOfBirth,
             Address = v.UserProfile?.Address ?? string.Empty,
             PhoneNumber = v.UserProfile?.PhoneNumber ?? string.Empty,
-            FrontIdCardUrl = v.FrontIdCardUrl,
-            BackIdCardUrl = v.BackIdCardUrl,
-            FaceSelfieUrl = v.FaceSelfieUrl,
+            FrontIdCardUrl = _storage.GetImageReadUrl(v.FrontIdCardUrl),
+            BackIdCardUrl = _storage.GetImageReadUrl(v.BackIdCardUrl),
+            FaceSelfieUrl = _storage.GetImageReadUrl(v.FaceSelfieUrl),
             FaceSimilarityScore = v.FaceSimilarityScore,
             OcrRawData = v.OcrRawData,
+            ReviewedData = EkycReviewedData.Read(v.ReviewedDataJson),
+            UserConfirmedAt = v.UserConfirmedAt,
             VerificationMethod = v.VerificationMethod,
             VerificationStatus = v.VerificationStatus,
             RejectionReason = v.RejectionReason,

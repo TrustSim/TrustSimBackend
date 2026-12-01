@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using Pgvector;
 using TrustSimBackend.Infrastructure.Persistence;
 
 #nullable disable
@@ -17,10 +18,797 @@ namespace TrustSimBackend.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.31")
+                .HasAnnotation("ProductVersion", "8.0.34")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "vector");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text")
+                        .HasColumnName("concurrency_stamp");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NormalizedName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("normalized_name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_role");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("RoleNameIndex");
+
+                    b.ToTable("role", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ClaimType")
+                        .HasColumnType("text")
+                        .HasColumnName("claim_type");
+
+                    b.Property<string>("ClaimValue")
+                        .HasColumnType("text")
+                        .HasColumnName("claim_value");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_role_claim");
+
+                    b.HasIndex("RoleId")
+                        .HasDatabaseName("ix_role_claim_role_id");
+
+                    b.ToTable("role_claim", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ClaimType")
+                        .HasColumnType("text")
+                        .HasColumnName("claim_type");
+
+                    b.Property<string>("ClaimValue")
+                        .HasColumnType("text")
+                        .HasColumnName("claim_value");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_user_claim");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_user_claim_user_id");
+
+                    b.ToTable("user_claim", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
+                {
+                    b.Property<string>("LoginProvider")
+                        .HasColumnType("text")
+                        .HasColumnName("login_provider");
+
+                    b.Property<string>("ProviderKey")
+                        .HasColumnType("text")
+                        .HasColumnName("provider_key");
+
+                    b.Property<string>("ProviderDisplayName")
+                        .HasColumnType("text")
+                        .HasColumnName("provider_display_name");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("LoginProvider", "ProviderKey")
+                        .HasName("pk_user_login");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_user_login_user_id");
+
+                    b.ToTable("user_login", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.HasKey("UserId", "RoleId")
+                        .HasName("pk_user_role");
+
+                    b.HasIndex("RoleId")
+                        .HasDatabaseName("ix_user_role_role_id");
+
+                    b.ToTable("user_role", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("LoginProvider")
+                        .HasColumnType("text")
+                        .HasColumnName("login_provider");
+
+                    b.Property<string>("Name")
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Value")
+                        .HasColumnType("text")
+                        .HasColumnName("value");
+
+                    b.HasKey("UserId", "LoginProvider", "Name")
+                        .HasName("pk_user_token");
+
+                    b.ToTable("user_token", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.AiConsultationMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateTime?>("DeletedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_date");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("MessageContent")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("message_content");
+
+                    b.Property<string>("RecommendedSimIds")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("recommended_sim_ids");
+
+                    b.Property<string>("ReferencedChunkIds")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("referenced_chunk_ids");
+
+                    b.Property<string>("SenderRole")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("sender_role");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<int>("TokensUsed")
+                        .HasColumnType("integer")
+                        .HasColumnName("tokens_used");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_consultation_messages");
+
+                    b.HasIndex("SessionId")
+                        .HasDatabaseName("ix_ai_consultation_messages_session_id");
+
+                    b.ToTable("ai_consultation_messages", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.AiConsultationSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateTime?>("DeletedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_date");
+
+                    b.Property<string>("FengShuiElement")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("feng_shui_element");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("SessionTitle")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("session_title");
+
+                    b.Property<decimal?>("TargetBudgetMax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("target_budget_max");
+
+                    b.Property<decimal?>("TargetBudgetMin")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("target_budget_min");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UserAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_account_id");
+
+                    b.Property<int?>("UserBirthYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("user_birth_year");
+
+                    b.Property<string>("UserCareer")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("user_career");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_consultation_sessions");
+
+                    b.HasIndex("UserAccountId")
+                        .HasDatabaseName("ix_ai_consultation_sessions_user_account_id");
+
+                    b.ToTable("ai_consultation_sessions", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.AiEvaluationResult", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateTime?>("DeletedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_date");
+
+                    b.Property<string>("EvalType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("eval_type");
+
+                    b.Property<string>("EvaluationNotes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("evaluation_notes");
+
+                    b.Property<double>("GroundednessScore")
+                        .HasColumnType("double precision")
+                        .HasColumnName("groundedness_score");
+
+                    b.Property<string>("HallucinationFlagsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("hallucination_flags_json");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<Guid?>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<double>("OverallScore")
+                        .HasColumnType("double precision")
+                        .HasColumnName("overall_score");
+
+                    b.Property<bool>("Passed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("passed");
+
+                    b.Property<double>("RelevanceScore")
+                        .HasColumnType("double precision")
+                        .HasColumnName("relevance_score");
+
+                    b.Property<double>("SafetyScore")
+                        .HasColumnType("double precision")
+                        .HasColumnName("safety_score");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<Guid>("TelemetryLogId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("telemetry_log_id");
+
+                    b.Property<string>("TestCaseCode")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("test_case_code");
+
+                    b.Property<double>("ToolAccuracyScore")
+                        .HasColumnType("double precision")
+                        .HasColumnName("tool_accuracy_score");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_evaluation_results");
+
+                    b.HasIndex("CreatedDate")
+                        .HasDatabaseName("ix_ai_evaluation_results_created_date");
+
+                    b.HasIndex("TelemetryLogId")
+                        .HasDatabaseName("ix_ai_evaluation_results_telemetry_log_id");
+
+                    b.HasIndex("EvalType", "Passed")
+                        .HasDatabaseName("ix_ai_evaluation_results_eval_type_passed");
+
+                    b.ToTable("ai_evaluation_results", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.AiTelemetryLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("CacheHit")
+                        .HasColumnType("boolean")
+                        .HasColumnName("cache_hit");
+
+                    b.Property<string>("CacheLayer")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("cache_layer");
+
+                    b.Property<int>("CompletionTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("completion_tokens");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateTime?>("DeletedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_date");
+
+                    b.Property<string>("DeniedToolName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("denied_tool_name");
+
+                    b.Property<string>("EngineSource")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("engine_source");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("error_message");
+
+                    b.Property<bool>("GuardrailBlocked")
+                        .HasColumnType("boolean")
+                        .HasColumnName("guardrail_blocked");
+
+                    b.Property<string>("GuardrailReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("guardrail_reason");
+
+                    b.Property<string>("Intent")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("intent");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<bool>("IsSuccess")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_success");
+
+                    b.Property<long>("LlmLatencyMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("llm_latency_ms");
+
+                    b.Property<Guid?>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<string>("ModelUsed")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("model_used");
+
+                    b.Property<string>("OperationType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("operation_type");
+
+                    b.Property<bool>("PermissionDenied")
+                        .HasColumnType("boolean")
+                        .HasColumnName("permission_denied");
+
+                    b.Property<int>("PromptTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("prompt_tokens");
+
+                    b.Property<long>("RagLatencyMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("rag_latency_ms");
+
+                    b.Property<string>("ReferencedChunkIdsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("referenced_chunk_ids_json");
+
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<int>("ToolCallCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("tool_call_count");
+
+                    b.Property<long>("ToolLatencyMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tool_latency_ms");
+
+                    b.Property<string>("ToolsInvokedJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("tools_invoked_json");
+
+                    b.Property<long>("TotalLatencyMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_latency_ms");
+
+                    b.Property<int>("TotalTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_tokens");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UserAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_account_id");
+
+                    b.Property<string>("UserPromptPreview")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("user_prompt_preview");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_telemetry_logs");
+
+                    b.HasIndex("CreatedDate")
+                        .HasDatabaseName("ix_ai_telemetry_logs_created_date");
+
+                    b.HasIndex("SessionId")
+                        .HasDatabaseName("ix_ai_telemetry_logs_session_id");
+
+                    b.HasIndex("UserAccountId")
+                        .HasDatabaseName("ix_ai_telemetry_logs_user_account_id");
+
+                    b.HasIndex("OperationType", "Intent")
+                        .HasDatabaseName("ix_ai_telemetry_logs_operation_type_intent");
+
+                    b.ToTable("ai_telemetry_logs", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.DocumentChunk", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("ChunkIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("chunk_index");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateTime?>("DeletedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_date");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<Vector>("Embedding")
+                        .HasColumnType("vector(2048)")
+                        .HasColumnName("embedding");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<string>("MetadataJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("metadata_json");
+
+                    b.Property<int>("TokenCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("token_count");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_chunks");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_document_chunks_document_id");
+
+                    b.ToTable("document_chunks", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.SimValuation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AiModelName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("ai_model_name");
+
+                    b.Property<bool>("AppliedToSim")
+                        .HasColumnType("boolean")
+                        .HasColumnName("applied_to_sim");
+
+                    b.Property<decimal>("BaselinePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("baseline_price");
+
+                    b.Property<float>("ConfidenceScore")
+                        .HasColumnType("real")
+                        .HasColumnName("confidence_score");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateTime?>("DeletedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_date");
+
+                    b.Property<string>("FengShuiAnalysis")
+                        .HasColumnType("text")
+                        .HasColumnName("feng_shui_analysis");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<float>("MarketMultiplier")
+                        .HasColumnType("real")
+                        .HasColumnName("market_multiplier");
+
+                    b.Property<decimal>("MaxPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("max_price");
+
+                    b.Property<decimal>("MinPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("min_price");
+
+                    b.Property<string>("ReferencedChunkIds")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("referenced_chunk_ids");
+
+                    b.Property<Guid>("SimNumberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sim_number_id");
+
+                    b.Property<decimal>("SuggestedPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("suggested_price");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid?>("UserAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_account_id");
+
+                    b.Property<string>("ValuationReasoning")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("valuation_reasoning");
+
+                    b.HasKey("Id")
+                        .HasName("pk_sim_valuations");
+
+                    b.HasIndex("SimNumberId")
+                        .HasDatabaseName("ix_sim_valuations_sim_number_id");
+
+                    b.HasIndex("UserAccountId")
+                        .HasDatabaseName("ix_sim_valuations_user_account_id");
+
+                    b.ToTable("sim_valuations", (string)null);
+                });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.Auction", b =>
                 {
@@ -34,10 +822,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("auction_code");
-
-                    b.Property<Guid>("AuctionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("auction_id");
 
                     b.Property<string>("AuctionStatus")
                         .IsRequired()
@@ -152,6 +936,221 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.ToTable("auctions", (string)null);
                 });
 
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertDelivery", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<Guid>("AuctionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("auction_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("delivered_at");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_token");
+
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until_utc");
+
+                    b.Property<Guid?>("MatchedPreferenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("matched_preference_id");
+
+                    b.Property<DateTime>("NextAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at_utc");
+
+                    b.Property<Guid?>("NotificationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("notification_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_auction_alert_deliveries");
+
+                    b.HasIndex("NotificationId")
+                        .HasDatabaseName("ix_auction_alert_deliveries_notification_id");
+
+                    b.HasIndex("Status", "NextAttemptAtUtc")
+                        .HasDatabaseName("ix_auction_alert_deliveries_status_next_attempt_at_utc");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_auction_alert_deliveries_user_id_created_at");
+
+                    b.HasIndex("AuctionId", "UserId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ix_auction_alert_deliveries_auction_id_user_id_kind");
+
+                    b.ToTable("auction_alert_deliveries", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<Guid>("AuctionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("auction_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("Cursor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cursor");
+
+                    b.Property<DateTime>("DueAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_at_utc");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_auction_alert_events");
+
+                    b.HasIndex("AuctionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_auction_alert_events_auction_id");
+
+                    b.HasIndex("Status", "DueAtUtc")
+                        .HasDatabaseName("ix_auction_alert_events_status_due_at_utc");
+
+                    b.ToTable("auction_alert_events", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertPreference", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int?>("AuctionType")
+                        .HasColumnType("integer")
+                        .HasColumnName("auction_type");
+
+                    b.Property<Guid?>("CarrierId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("carrier_id");
+
+                    b.Property<Guid?>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_enabled");
+
+                    b.Property<DateTime?>("LastSentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_sent_at");
+
+                    b.Property<decimal?>("MaxPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("max_price");
+
+                    b.Property<decimal?>("MinPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("min_price");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_auction_alert_preferences");
+
+                    b.HasIndex("CarrierId")
+                        .HasDatabaseName("ix_auction_alert_preferences_carrier_id");
+
+                    b.HasIndex("CategoryId")
+                        .HasDatabaseName("ix_auction_alert_preferences_category_id");
+
+                    b.HasIndex("IsEnabled", "CarrierId")
+                        .HasDatabaseName("ix_auction_alert_preferences_is_enabled_carrier_id");
+
+                    b.HasIndex("IsEnabled", "CategoryId")
+                        .HasDatabaseName("ix_auction_alert_preferences_is_enabled_category_id");
+
+                    b.HasIndex("UserId", "IsEnabled")
+                        .HasDatabaseName("ix_auction_alert_preferences_user_id_is_enabled");
+
+                    b.ToTable("auction_alert_preferences", (string)null);
+                });
+
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionDeposit", b =>
                 {
                     b.Property<Guid>("Id")
@@ -162,10 +1161,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<DateTime?>("AppliedtoEscrowedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("appliedto_escrowed_at");
-
-                    b.Property<Guid>("AuctionDepositId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("auction_deposit_id");
 
                     b.Property<Guid>("AuctionTransactionId")
                         .HasColumnType("uuid")
@@ -195,6 +1190,14 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")
                         .HasColumnName("deposit_status");
+
+                    b.Property<string>("DepositType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("INITIAL")
+                        .HasColumnName("deposit_type");
 
                     b.Property<DateTime?>("ForfeitedAt")
                         .HasColumnType("timestamp with time zone")
@@ -239,6 +1242,9 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.HasIndex("DepositStatus")
                         .HasDatabaseName("ix_auction_deposits_deposit_status");
 
+                    b.HasIndex("DepositType")
+                        .HasDatabaseName("ix_auction_deposits_deposit_type");
+
                     b.HasIndex("ParticipantId")
                         .HasDatabaseName("ix_auction_deposits_participant_id");
 
@@ -259,10 +1265,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<Guid>("AuctionId")
                         .HasColumnType("uuid")
                         .HasColumnName("auction_id");
-
-                    b.Property<Guid>("AuctionParticipantId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("auction_participant_id");
 
                     b.Property<DateTime?>("BlockedAt")
                         .HasColumnType("timestamp with time zone")
@@ -297,6 +1299,12 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
 
+                    b.Property<bool>("IsInRoom")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_in_room");
+
                     b.Property<DateTime>("JoinedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("joined_at");
@@ -313,6 +1321,12 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<int>("RejectedBidCount")
                         .HasColumnType("integer")
                         .HasColumnName("rejected_bid_count");
+
+                    b.Property<int>("SnipeExtensionCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("snipe_extension_count");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -359,14 +1373,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("auction_id");
 
-                    b.Property<Guid>("AuctionResultId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("auction_result_id");
-
                     b.Property<string>("AuctionResultStatus")
                         .IsRequired()
-                        .HasMaxLength(30)
-                        .HasColumnType("character varying(30)")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
                         .HasColumnName("auction_result_status");
 
                     b.Property<DateTime?>("CancelledAt")
@@ -399,9 +1409,67 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("final_price");
 
+                    b.Property<Guid?>("InitialWinnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("initial_winner_id");
+
+                    b.Property<decimal?>("InitialWinningPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("initial_winning_price");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
+
+                    b.Property<bool>("IsRunnerUpOffered")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_runner_up_offered");
+
+                    b.Property<bool?>("IsSellerApproved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_seller_approved");
+
+                    b.Property<DateTime?>("PaymentDeadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("payment_deadline");
+
+                    b.Property<decimal?>("PriceGapRatio")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("price_gap_ratio");
+
+                    b.Property<decimal?>("RunnerUpFinalPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("runner_up_final_price");
+
+                    b.Property<Guid?>("RunnerUpParticipantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("runner_up_participant_id");
+
+                    b.Property<DateTime?>("RunnerUpPaymentDeadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("runner_up_payment_deadline");
+
+                    b.Property<decimal?>("SellerCompensationAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("seller_compensation_amount");
+
+                    b.Property<DateTime?>("SellerDecisionDeadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("seller_decision_deadline");
+
+                    b.Property<DateTime?>("SettledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settled_at");
+
+                    b.Property<int?>("UniqueBiddersCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("unique_bidders_count");
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text")
@@ -411,7 +1479,15 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_date");
 
-                    b.Property<Guid>("WinnerId")
+                    b.Property<string>("WinType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasDefaultValue("NONE")
+                        .HasColumnName("win_type");
+
+                    b.Property<Guid?>("WinnerId")
                         .HasColumnType("uuid")
                         .HasColumnName("winner_id");
 
@@ -421,6 +1497,12 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.HasIndex("AuctionId")
                         .IsUnique()
                         .HasDatabaseName("ix_auction_results_auction_id");
+
+                    b.HasIndex("InitialWinnerId")
+                        .HasDatabaseName("ix_auction_results_initial_winner_id");
+
+                    b.HasIndex("RunnerUpParticipantId")
+                        .HasDatabaseName("ix_auction_results_runner_up_participant_id");
 
                     b.HasIndex("WinnerId")
                         .HasDatabaseName("ix_auction_results_winner_id");
@@ -438,10 +1520,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<Guid>("AuctionId")
                         .HasColumnType("uuid")
                         .HasColumnName("auction_id");
-
-                    b.Property<Guid>("AuctionRuleId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("auction_rule_id");
 
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text")
@@ -477,6 +1555,32 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<decimal>("MarginPercentage")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(0.10m)
+                        .HasColumnName("margin_percentage");
+
+                    b.Property<decimal>("MaxPriceGapRatioForRunnerUp")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(1.50m)
+                        .HasColumnName("max_price_gap_ratio_for_runner_up");
+
+                    b.Property<int>("MaxSnipeExtensionsPerParticipant")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(3)
+                        .HasColumnName("max_snipe_extensions_per_participant");
+
+                    b.Property<int>("MaxStepMultiplier")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(10)
+                        .HasColumnName("max_step_multiplier");
+
                     b.Property<int>("MaximumBidCountPerMinute")
                         .HasColumnType("integer")
                         .HasColumnName("maximum_bid_count_per_minute");
@@ -497,6 +1601,54 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<float>("MinimumBidIntervalSeconds")
                         .HasColumnType("real")
                         .HasColumnName("minimum_bid_interval_seconds");
+
+                    b.Property<int>("MinimumUniqueBiddersForRunnerUp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(2)
+                        .HasColumnName("minimum_unique_bidders_for_runner_up");
+
+                    b.Property<int>("PaymentGracePeriodHours")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(24)
+                        .HasColumnName("payment_grace_period_hours");
+
+                    b.Property<int>("PaymentGracePeriodMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("payment_grace_period_minutes");
+
+                    b.Property<bool>("RequireSellerApprovalForRunnerUp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("require_seller_approval_for_runner_up");
+
+                    b.Property<decimal>("SellerDepositAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("seller_deposit_amount");
+
+                    b.Property<decimal>("SellerDepositRate")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)")
+                        .HasDefaultValue(0.05m)
+                        .HasColumnName("seller_deposit_rate");
+
+                    b.Property<int>("SigningGracePeriodHours")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(24)
+                        .HasColumnName("signing_grace_period_hours");
+
+                    b.Property<int>("SigningGracePeriodMinutes")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1440)
+                        .HasColumnName("signing_grace_period_minutes");
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text")
@@ -531,10 +1683,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("bid_amount");
-
-                    b.Property<Guid>("BidId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("bid_id");
 
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text")
@@ -594,6 +1742,9 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.HasIndex("Status")
                         .HasDatabaseName("ix_bids_status");
 
+                    b.HasIndex("AuctionId", "BidAmount")
+                        .HasDatabaseName("ix_bids_auction_id_bid_amount");
+
                     b.ToTable("bids", (string)null);
                 });
 
@@ -627,10 +1778,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_date");
-
-                    b.Property<Guid>("FraudAssessmentId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("fraud_assessment_id");
 
                     b.Property<string>("FraudSignal")
                         .IsRequired()
@@ -683,6 +1830,575 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.ToTable("fraud_assessments", (string)null);
                 });
 
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Chat.ChatConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AssignedStaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_staff_id");
+
+                    b.Property<DateTime?>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claimed_at");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateTime?>("DeletedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_date");
+
+                    b.Property<Guid>("InitiatorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("initiator_user_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<DateTime?>("LastMessageAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_message_at");
+
+                    b.Property<string>("LastMessagePreview")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("last_message_preview");
+
+                    b.Property<Guid?>("LastMessageSenderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_message_sender_id");
+
+                    b.Property<int>("LockVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("lock_version");
+
+                    b.Property<Guid?>("ParticipantUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("participant_user_id");
+
+                    b.Property<string>("SupportStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("support_status");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("type");
+
+                    b.Property<int>("UnreadCountInitiator")
+                        .HasColumnType("integer")
+                        .HasColumnName("unread_count_initiator");
+
+                    b.Property<int>("UnreadCountTarget")
+                        .HasColumnType("integer")
+                        .HasColumnName("unread_count_target");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_chat_conversation");
+
+                    b.HasIndex("AssignedStaffId")
+                        .HasDatabaseName("ix_chat_conversation_assigned_staff_id");
+
+                    b.HasIndex("InitiatorUserId", "LastMessageAt")
+                        .HasDatabaseName("ix_chat_conversation_initiator_user_id_last_message_at");
+
+                    b.HasIndex("ParticipantUserId", "LastMessageAt")
+                        .HasDatabaseName("ix_chat_conversation_participant_user_id_last_message_at");
+
+                    b.HasIndex("Type", "InitiatorUserId", "ParticipantUserId")
+                        .HasDatabaseName("ix_chat_conversation_type_initiator_user_id_participant_user_id");
+
+                    b.HasIndex("Type", "SupportStatus", "AssignedStaffId", "LastMessageAt")
+                        .HasDatabaseName("ix_chat_conversation_type_support_status_assigned_staff_id_las");
+
+                    b.ToTable("chat_conversation", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Chat.ChatMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AttachmentFileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("attachment_file_name");
+
+                    b.Property<string>("AttachmentUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("attachment_url");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("content");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<DateTime?>("DeletedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_date");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_deleted");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_read");
+
+                    b.Property<string>("MessageType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("message_type");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_at");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sender_id");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_chat_message");
+
+                    b.HasIndex("SenderId")
+                        .HasDatabaseName("ix_chat_message_sender_id");
+
+                    b.HasIndex("ConversationId", "CreatedDate")
+                        .HasDatabaseName("ix_chat_message_conversation_id_created_date");
+
+                    b.HasIndex("ConversationId", "IsRead", "SenderId")
+                        .HasDatabaseName("ix_chat_message_conversation_id_is_read_sender_id");
+
+                    b.ToTable("chat_message", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeAsset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<byte[]>("Content")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("content");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("content_type");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("file_name");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid?>("TicketId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ticket_id");
+
+                    b.Property<Guid>("TradeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trade_id");
+
+                    b.Property<DateTime>("UploadedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("uploaded_at_utc");
+
+                    b.Property<Guid>("UploadedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("uploaded_by_user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_dispute_assets");
+
+                    b.HasIndex("TradeId")
+                        .HasDatabaseName("ix_dispute_assets_trade_id");
+
+                    b.HasIndex("TicketId", "ExpiresAtUtc")
+                        .HasDatabaseName("ix_dispute_assets_ticket_id_expires_at_utc");
+
+                    b.HasIndex("TicketId", "UploadedAtUtc")
+                        .HasDatabaseName("ix_dispute_assets_ticket_id_uploaded_at_utc");
+
+                    b.HasIndex("UploadedByUserId", "UploadedAtUtc")
+                        .HasDatabaseName("ix_dispute_assets_uploaded_by_user_id_uploaded_at_utc");
+
+                    b.ToTable("dispute_assets", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("ActorDisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("actor_display_name");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid?>("FromAssigneeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_assignee_id");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("from_status");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsInternal")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_internal");
+
+                    b.Property<DateTime?>("NewReviewDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("new_review_due_at");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at_utc");
+
+                    b.Property<DateTime?>("OldReviewDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("old_review_due_at");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ticket_id");
+
+                    b.Property<long>("TicketVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("ticket_version");
+
+                    b.Property<Guid?>("ToAssigneeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_assignee_id");
+
+                    b.Property<string>("ToStatus")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("to_status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_dispute_events");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("ix_dispute_events_actor_user_id");
+
+                    b.HasIndex("TicketId", "OccurredAtUtc", "Id")
+                        .HasDatabaseName("ix_dispute_events_ticket_id_occurred_at_utc_id");
+
+                    b.HasIndex("TicketId", "ActorUserId", "Action", "RequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_dispute_events_ticket_id_actor_user_id_action_request_id")
+                        .HasFilter("request_id IS NOT NULL");
+
+                    b.ToTable("dispute_events", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeFinancialSettlement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<decimal>("EscrowAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("escrow_amount");
+
+                    b.Property<Guid>("EscrowId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("escrow_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("JournalCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("journal_code");
+
+                    b.Property<Guid>("LedgerJournalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ledger_journal_id");
+
+                    b.Property<decimal>("PlatformFeeAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("platform_fee_amount");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<decimal>("RecipientAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("recipient_amount");
+
+                    b.Property<Guid>("RecipientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_user_id");
+
+                    b.Property<Guid>("RecipientWalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_wallet_id");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<DateTime>("SettledAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("settled_at_utc");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ticket_id");
+
+                    b.Property<Guid>("TradeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trade_id");
+
+                    b.Property<bool>("TransferCompletedConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("transfer_completed_confirmed");
+
+                    b.Property<bool>("TransferNotCompletedConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("transfer_not_completed_confirmed");
+
+                    b.HasKey("Id")
+                        .HasName("pk_dispute_financial_settlements");
+
+                    b.HasIndex("EscrowId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_dispute_financial_settlements_escrow_id");
+
+                    b.HasIndex("LedgerJournalId")
+                        .HasDatabaseName("ix_dispute_financial_settlements_ledger_journal_id");
+
+                    b.HasIndex("RecipientUserId")
+                        .HasDatabaseName("ix_dispute_financial_settlements_recipient_user_id");
+
+                    b.HasIndex("RecipientWalletId")
+                        .HasDatabaseName("ix_dispute_financial_settlements_recipient_wallet_id");
+
+                    b.HasIndex("TicketId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_dispute_financial_settlements_ticket_id");
+
+                    b.HasIndex("TradeId")
+                        .HasDatabaseName("ix_dispute_financial_settlements_trade_id");
+
+                    b.HasIndex("ActorUserId", "RequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_dispute_financial_settlements_actor_user_id_request_id");
+
+                    b.ToTable("dispute_financial_settlements", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeOutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("action");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTime>("AvailableAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("available_at_utc");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_token");
+
+                    b.Property<DateTime?>("LeaseUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until_utc");
+
+                    b.Property<bool>("ManualRecoveryRequired")
+                        .HasColumnType("boolean")
+                        .HasColumnName("manual_recovery_required");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("payload_json");
+
+                    b.Property<DateTime?>("ProcessedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at_utc");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ticket_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_dispute_outbox_messages");
+
+                    b.HasIndex("TicketId")
+                        .HasDatabaseName("ix_dispute_outbox_messages_ticket_id");
+
+                    b.HasIndex("ProcessedAtUtc", "ManualRecoveryRequired", "AvailableAtUtc")
+                        .HasDatabaseName("ix_dispute_outbox_messages_processed_at_utc_manual_recovery_re");
+
+                    b.ToTable("dispute_outbox_messages", (string)null);
+                });
+
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeProof", b =>
                 {
                     b.Property<Guid>("Id")
@@ -694,10 +2410,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
-
-                    b.Property<Guid>("DisputeProofId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("dispute_proof_id");
 
                     b.Property<Guid>("DisputeTicketId")
                         .HasColumnType("uuid")
@@ -730,13 +2442,38 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnName("id");
 
                     b.Property<string>("AdminResolutionNotes")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
                         .HasColumnName("admin_resolution_notes");
+
+                    b.Property<Guid?>("AssignedToUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_to_user_id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasDefaultValue("OTHER")
+                        .HasColumnName("category");
+
+                    b.Property<DateTime?>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claimed_at");
 
                     b.Property<Guid>("ComplainantId")
                         .HasColumnType("uuid")
                         .HasColumnName("complainant_id");
+
+                    b.Property<string>("CreateRequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("create_request_hash");
+
+                    b.Property<Guid?>("CreateRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("create_request_id");
 
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text")
@@ -746,23 +2483,40 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_date");
 
-                    b.Property<Guid>("DisputeTicketId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("dispute_ticket_id");
-
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
-                    b.Property<string>("Reason")
-                        .IsRequired()
+                    b.Property<bool>("IsPriority")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_priority");
+
+                    b.Property<string>("PriorityReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
+                        .HasColumnName("priority_reason");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
                         .HasColumnName("reason");
+
+                    b.Property<DateTime?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
 
                     b.Property<Guid?>("ResolvedByAdminId")
                         .HasColumnType("uuid")
                         .HasColumnName("resolved_by_admin_id");
+
+                    b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by_user_id");
+
+                    b.Property<DateTime?>("ReviewDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("review_due_at");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -782,8 +2536,18 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_date");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("pk_dispute_tickets");
+
+                    b.HasIndex("AssignedToUserId")
+                        .HasDatabaseName("ix_dispute_tickets_assigned_to_user_id");
 
                     b.HasIndex("ComplainantId")
                         .HasDatabaseName("ix_dispute_tickets_complainant_id");
@@ -795,9 +2559,85 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasDatabaseName("ix_dispute_tickets_status");
 
                     b.HasIndex("TradeTransactionId")
-                        .HasDatabaseName("ix_dispute_tickets_trade_transaction_id");
+                        .IsUnique()
+                        .HasDatabaseName("ix_dispute_active_trade")
+                        .HasFilter("status IN ('OPEN', 'INVESTIGATING')");
+
+                    b.HasIndex("ComplainantId", "CreateRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_dispute_tickets_complainant_id_create_request_id")
+                        .HasFilter("create_request_id IS NOT NULL");
+
+                    b.HasIndex("Status", "AssignedToUserId", "ReviewDueAt")
+                        .HasDatabaseName("ix_dispute_tickets_status_assigned_to_user_id_review_due_at");
+
+                    b.HasIndex("Status", "IsPriority", "CreatedDate", "Id")
+                        .HasDatabaseName("ix_dispute_tickets_status_is_priority_created_date_id");
 
                     b.ToTable("dispute_tickets", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.TradeDisputeHold", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("HeldAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("held_at_utc");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<double?>("LiquidationSecondsRemaining")
+                        .HasColumnType("double precision")
+                        .HasColumnName("liquidation_seconds_remaining");
+
+                    b.Property<string>("ReleaseReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("release_reason");
+
+                    b.Property<DateTime?>("ReleasedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("released_at_utc");
+
+                    b.Property<Guid?>("ReleasedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("released_by_user_id");
+
+                    b.Property<Guid>("TicketId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ticket_id");
+
+                    b.Property<Guid>("TradeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trade_id");
+
+                    b.Property<double?>("TransferSecondsRemaining")
+                        .HasColumnType("double precision")
+                        .HasColumnName("transfer_seconds_remaining");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_trade_dispute_holds");
+
+                    b.HasIndex("TicketId")
+                        .HasDatabaseName("ix_trade_dispute_holds_ticket_id");
+
+                    b.HasIndex("TradeId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_trade_dispute_holds_trade_id")
+                        .HasFilter("released_at_utc IS NULL");
+
+                    b.ToTable("trade_dispute_holds", (string)null);
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.AuctionTransaction", b =>
@@ -812,9 +2652,9 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("amount");
 
-                    b.Property<Guid>("AuctionTransactionId")
+                    b.Property<Guid?>("AuctionId")
                         .HasColumnType("uuid")
-                        .HasColumnName("auction_transaction_id");
+                        .HasColumnName("auction_id");
 
                     b.Property<string>("AuctionTransactionType")
                         .IsRequired()
@@ -860,6 +2700,15 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<string>("JournalCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("journal_code");
+
+                    b.Property<Guid?>("LedgerJournalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ledger_journal_id");
+
                     b.Property<string>("TransactionStatus")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -881,8 +2730,14 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_auction_transactions");
 
+                    b.HasIndex("AuctionId")
+                        .HasDatabaseName("ix_auction_transactions_auction_id");
+
                     b.HasIndex("EscrowId")
                         .HasDatabaseName("ix_auction_transactions_escrow_id");
+
+                    b.HasIndex("LedgerJournalId")
+                        .HasDatabaseName("ix_auction_transactions_ledger_journal_id");
 
                     b.HasIndex("TransactionStatus")
                         .HasDatabaseName("ix_auction_transactions_transaction_status");
@@ -916,10 +2771,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("escrow_amount");
-
-                    b.Property<Guid>("EscrowId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("escrow_id");
 
                     b.Property<string>("EscrowStatus")
                         .IsRequired()
@@ -981,6 +2832,320 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.ToTable("escrows", (string)null);
                 });
 
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.LedgerEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AccountType")
+                        .HasColumnType("integer")
+                        .HasColumnName("account_type");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("EntryHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("entry_hash");
+
+                    b.Property<string>("EntryType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("entry_type");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("JournalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("journal_id");
+
+                    b.Property<string>("PrevHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("prev_hash");
+
+                    b.Property<long>("SequenceNumber")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sequence_number");
+
+                    b.Property<string>("Signature")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("signature");
+
+                    b.Property<Guid?>("WalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wallet_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ledger_entries");
+
+                    b.HasIndex("AccountType")
+                        .HasDatabaseName("ix_ledger_entries_account_type");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_ledger_entries_created_at");
+
+                    b.HasIndex("EntryHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ledger_entries_entry_hash");
+
+                    b.HasIndex("JournalId")
+                        .HasDatabaseName("ix_ledger_entries_journal_id");
+
+                    b.HasIndex("SequenceNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ledger_entries_sequence_number");
+
+                    b.HasIndex("WalletId")
+                        .HasDatabaseName("ix_ledger_entries_wallet_id");
+
+                    b.ToTable("ledger_entries", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.LedgerJournal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("JournalCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("journal_code");
+
+                    b.Property<DateTime>("PostedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("posted_at");
+
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reference_id");
+
+                    b.Property<string>("ReferenceType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reference_type");
+
+                    b.Property<string>("SignedHash")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("signed_hash");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<decimal>("TotalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("total_amount");
+
+                    b.Property<string>("TransactionType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("transaction_type");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ledger_journals");
+
+                    b.HasIndex("IdempotencyKey")
+                        .HasDatabaseName("ix_ledger_journals_idempotency_key");
+
+                    b.HasIndex("JournalCode")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ledger_journals_journal_code");
+
+                    b.HasIndex("PostedAt")
+                        .HasDatabaseName("ix_ledger_journals_posted_at");
+
+                    b.HasIndex("TransactionType")
+                        .HasDatabaseName("ix_ledger_journals_transaction_type");
+
+                    b.ToTable("ledger_journals", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.PaymentIntent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("currency");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("ExternalTransactionId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("external_transaction_id");
+
+                    b.Property<string>("FailedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("failed_reason");
+
+                    b.Property<string>("GatewayProvider")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("gateway_provider");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("IntentCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("intent_code");
+
+                    b.Property<string>("IntentType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("intent_type");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("PaymentDetails")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("payment_details");
+
+                    b.Property<string>("QrCodeUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("qr_code_url");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("SucceededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("succeeded_at");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<Guid>("WalletId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("wallet_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payment_intents");
+
+                    b.HasIndex("IdempotencyKey")
+                        .HasDatabaseName("ix_payment_intents_idempotency_key");
+
+                    b.HasIndex("IntentCode")
+                        .IsUnique()
+                        .HasDatabaseName("ix_payment_intents_intent_code");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_payment_intents_status");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_payment_intents_user_id");
+
+                    b.HasIndex("WalletId")
+                        .HasDatabaseName("ix_payment_intents_wallet_id");
+
+                    b.ToTable("payment_intents", (string)null);
+                });
+
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.Wallet", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1002,6 +3167,14 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedDate")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_date");
+
+                    b.Property<DateTime?>("FrozenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("frozen_at");
+
+                    b.Property<string>("FrozenReason")
+                        .HasColumnType("text")
+                        .HasColumnName("frozen_reason");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -1030,10 +3203,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<Guid>("UserAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("user_account_id");
-
-                    b.Property<Guid>("WalletId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("wallet_id");
 
                     b.Property<string>("WalletStatus")
                         .IsRequired()
@@ -1166,10 +3335,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("wallet_id");
 
-                    b.Property<Guid>("WalletTransactionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("wallet_transaction_id");
-
                     b.Property<string>("WalletTransactionType")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -1233,10 +3398,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("front_id_card_url");
 
-                    b.Property<Guid>("IdentityVerificationId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("identity_verification_id");
-
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
@@ -1250,6 +3411,19 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("rejection_reason");
 
+                    b.Property<DateTime?>("ReviewExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("review_expires_at");
+
+                    b.Property<Guid>("ReviewVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("review_version");
+
+                    b.Property<string>("ReviewedDataJson")
+                        .HasColumnType("text")
+                        .HasColumnName("reviewed_data_json");
+
                     b.Property<DateTime>("SubmittedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("submitted_at");
@@ -1261,6 +3435,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<DateTime>("UpdatedDate")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_date");
+
+                    b.Property<DateTime?>("UserConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("user_confirmed_at");
 
                     b.Property<Guid>("UserProfileId")
                         .HasColumnType("uuid")
@@ -1314,6 +3492,11 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("created_by_ip");
+
+                    b.Property<string>("DeviceInfo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("device_info");
 
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
@@ -1376,6 +3559,9 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.HasIndex("UserAccountId")
                         .HasDatabaseName("ix_refresh_tokens_user_account_id");
 
+                    b.HasIndex("UserAccountId", "IsRevoked", "ExpiresAt")
+                        .HasDatabaseName("ix_refresh_tokens_user_revoked_expires");
+
                     b.ToTable("refresh_tokens", (string)null);
                 });
 
@@ -1385,6 +3571,15 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<int>("AccessFailedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("access_failed_count");
+
+                    b.Property<string>("ConcurrencyStamp")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text")
+                        .HasColumnName("concurrency_stamp");
 
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text")
@@ -1402,24 +3597,69 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_date");
 
-                    b.Property<bool>("IsActive")
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("email");
+
+                    b.Property<bool>("EmailConfirmed")
                         .HasColumnType("boolean")
+                        .HasColumnName("email_confirmed");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
                         .HasColumnName("is_active");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
 
-                    b.Property<string>("PassWordHash")
-                        .IsRequired()
+                    b.Property<bool>("LockoutEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("lockout_enabled");
+
+                    b.Property<DateTimeOffset?>("LockoutEnd")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lockout_end");
+
+                    b.Property<string>("NormalizedEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("normalized_email");
+
+                    b.Property<string>("NormalizedUserName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("normalized_user_name");
+
+                    b.Property<string>("PasswordHash")
                         .HasColumnType("text")
-                        .HasColumnName("pass_word_hash");
+                        .HasColumnName("password_hash");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasColumnType("text")
+                        .HasColumnName("phone_number");
+
+                    b.Property<bool>("PhoneNumberConfirmed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("phone_number_confirmed");
 
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("role");
+
+                    b.Property<string>("SecurityStamp")
+                        .HasColumnType("text")
+                        .HasColumnName("security_stamp");
+
+                    b.Property<bool>("TwoFactorEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("two_factor_enabled");
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text")
@@ -1429,16 +3669,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_date");
 
-                    b.Property<Guid>("UserAccountId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_account_id");
-
-                    b.Property<string>("UserEmail")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("user_email");
-
                     b.Property<string>("UserName")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1446,17 +3676,16 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnName("user_name");
 
                     b.HasKey("Id")
-                        .HasName("pk_user_accounts");
+                        .HasName("pk_user_account");
 
-                    b.HasIndex("UserEmail")
+                    b.HasIndex("NormalizedEmail")
+                        .HasDatabaseName("EmailIndex");
+
+                    b.HasIndex("NormalizedUserName")
                         .IsUnique()
-                        .HasDatabaseName("ix_user_accounts_user_email");
+                        .HasDatabaseName("UserNameIndex");
 
-                    b.HasIndex("UserName")
-                        .IsUnique()
-                        .HasDatabaseName("ix_user_accounts_user_name");
-
-                    b.ToTable("user_accounts", (string)null);
+                    b.ToTable("user_account", (string)null);
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Identity.UserProfile", b =>
@@ -1468,13 +3697,18 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.Property<string>("Address")
                         .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
+                        .HasDefaultValue("")
                         .HasColumnName("address");
 
                     b.Property<string>("AvatarImg")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasDefaultValue("")
                         .HasColumnName("avatar_img");
 
                     b.Property<string>("CreatedBy")
@@ -1485,7 +3719,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_date");
 
-                    b.Property<DateTime>("DateOfBirth")
+                    b.Property<DateTime?>("DateOfBirth")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("date_of_birth");
 
@@ -1499,20 +3733,26 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.Property<string>("Email")
                         .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasDefaultValue("")
                         .HasColumnName("email");
 
                     b.Property<string>("FullName")
                         .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
+                        .HasDefaultValue("")
                         .HasColumnName("full_name");
 
                     b.Property<string>("IdentityNumber")
                         .IsRequired()
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("")
                         .HasColumnName("identity_number");
 
                     b.Property<bool>("IsActive")
@@ -1523,10 +3763,17 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
 
+                    b.Property<Guid>("KycVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("kyc_version");
+
                     b.Property<string>("PhoneNumber")
                         .IsRequired()
-                        .HasMaxLength(11)
-                        .HasColumnType("character varying(11)")
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("")
                         .HasColumnName("phone_number");
 
                     b.Property<string>("UpdatedBy")
@@ -1541,10 +3788,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("user_account_id");
 
-                    b.Property<Guid>("UserProfileId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_profile_id");
-
                     b.Property<string>("VerificationStatus")
                         .IsRequired()
                         .HasColumnType("text")
@@ -1555,11 +3798,13 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.HasIndex("IdentityNumber")
                         .IsUnique()
-                        .HasDatabaseName("ix_user_profiles_identity_number");
+                        .HasDatabaseName("ix_user_profiles_identity_number")
+                        .HasFilter("identity_number IS NOT NULL AND identity_number <> ''");
 
                     b.HasIndex("PhoneNumber")
                         .IsUnique()
-                        .HasDatabaseName("ix_user_profiles_phone_number");
+                        .HasDatabaseName("ix_user_profiles_phone_number")
+                        .HasFilter("phone_number IS NOT NULL AND phone_number <> ''");
 
                     b.HasIndex("UserAccountId")
                         .IsUnique()
@@ -1585,8 +3830,8 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.Property<string>("EncryptedPrivateKey")
                         .IsRequired()
-                        .HasMaxLength(250)
-                        .HasColumnType("character varying(250)")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
                         .HasColumnName("encrypted_private_key");
 
                     b.Property<bool>("IsActive")
@@ -1599,14 +3844,14 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.Property<string>("KeyHash")
                         .IsRequired()
-                        .HasMaxLength(250)
-                        .HasColumnType("character varying(250)")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
                         .HasColumnName("key_hash");
 
                     b.Property<string>("PublicKey")
                         .IsRequired()
-                        .HasMaxLength(250)
-                        .HasColumnType("character varying(250)")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
                         .HasColumnName("public_key");
 
                     b.Property<string>("UpdatedBy")
@@ -1620,10 +3865,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<Guid>("UserAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("user_account_id");
-
-                    b.Property<Guid>("UserSecurityProfileId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_security_profile_id");
 
                     b.Property<string>("UserSecurityProfileStatus")
                         .IsRequired()
@@ -1652,6 +3893,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<float>("BasePriceFactor")
+                        .HasColumnType("real")
+                        .HasColumnName("base_price_factor");
+
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text")
                         .HasColumnName("created_by");
@@ -1673,10 +3918,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
-
-                    b.Property<Guid>("FormatRhythmId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("format_rhythm_id");
 
                     b.Property<string>("FormatRhythmName")
                         .IsRequired()
@@ -1746,9 +3987,9 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
 
-                    b.Property<Guid>("PhonePrefixId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("phone_prefix_id");
+                    b.Property<float>("PrefixReputationScore")
+                        .HasColumnType("real")
+                        .HasColumnName("prefix_reputation_score");
 
                     b.Property<string>("PrefixValue")
                         .IsRequired()
@@ -1830,10 +4071,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("logo_img");
 
-                    b.Property<Guid>("SimCarrierId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("sim_carrier_id");
-
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text")
                         .HasColumnName("updated_by");
@@ -1901,10 +4138,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
 
-                    b.Property<Guid>("SimCategoryId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("sim_category_id");
-
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text")
                         .HasColumnName("updated_by");
@@ -1958,10 +4191,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("sim_category_id");
 
-                    b.Property<Guid>("SimCategoryMappingId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("sim_category_mapping_id");
-
                     b.Property<Guid>("SimNumberId")
                         .HasColumnType("uuid")
                         .HasColumnName("sim_number_id");
@@ -2010,7 +4239,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_date");
 
-                    b.Property<Guid>("FormatRhythmId")
+                    b.Property<Guid?>("FormatRhythmId")
                         .HasColumnType("uuid")
                         .HasColumnName("format_rhythm_id");
 
@@ -2032,9 +4261,12 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("phone_prefix_id");
 
-                    b.Property<Guid>("SimNumberId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("sim_number_id");
+                    b.Property<decimal>("Price")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("price");
 
                     b.Property<string>("SimStatus")
                         .IsRequired()
@@ -2104,10 +4336,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("sim_number_id");
 
-                    b.Property<Guid>("SimOwnershipId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("sim_ownership_id");
-
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text")
                         .HasColumnName("updated_by");
@@ -2167,10 +4395,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("sim_ownership_id");
 
-                    b.Property<Guid>("SimVerificationId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("sim_verification_id");
-
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text")
                         .HasColumnName("updated_by");
@@ -2178,6 +4402,11 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<DateTime>("UpdatedDate")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_date");
+
+                    b.Property<string>("VerificationMethod")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("verification_method");
 
                     b.Property<string>("VerificationStatus")
                         .IsRequired()
@@ -2214,10 +4443,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<Guid>("ActorId")
                         .HasColumnType("uuid")
                         .HasColumnName("actor_id");
-
-                    b.Property<Guid>("AuditLogId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("audit_log_id");
 
                     b.Property<string>("AuditLogName")
                         .IsRequired()
@@ -2293,6 +4518,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTime?>("CrawledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("crawled_at");
+
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text")
                         .HasColumnName("created_by");
@@ -2309,15 +4538,21 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deleted_date");
 
-                    b.Property<Guid>("DocumentId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("document_id");
-
                     b.Property<string>("DocumentName")
                         .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
                         .HasColumnName("document_name");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("document_type");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasColumnType("text")
+                        .HasColumnName("error_message");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -2329,9 +4564,23 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.Property<string>("LinkUrl")
                         .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
                         .HasColumnName("link_url");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("status");
+
+                    b.Property<int>("TotalChunks")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_chunks");
+
+                    b.Property<int>("TotalTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_tokens");
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text")
@@ -2346,6 +4595,12 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.HasIndex("DocumentName")
                         .HasDatabaseName("ix_documents_document_name");
+
+                    b.HasIndex("DocumentType")
+                        .HasDatabaseName("ix_documents_document_type");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_documents_status");
 
                     b.ToTable("documents", (string)null);
                 });
@@ -2396,9 +4651,29 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_read");
 
-                    b.Property<Guid>("NotificationId")
+                    b.Property<string>("MetadataJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("metadata_json");
+
+                    b.Property<string>("NotificationType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("notification_type");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("read_at");
+
+                    b.Property<Guid?>("ReferenceId")
                         .HasColumnType("uuid")
-                        .HasColumnName("notification_id");
+                        .HasColumnName("reference_id");
+
+                    b.Property<string>("ReferenceType")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("reference_type");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -2428,11 +4703,17 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.HasIndex("IsRead")
                         .HasDatabaseName("ix_notifications_is_read");
 
+                    b.HasIndex("NotificationType")
+                        .HasDatabaseName("ix_notifications_notification_type");
+
                     b.HasIndex("UserAccountId")
                         .HasDatabaseName("ix_notifications_user_account_id");
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_notifications_user_id");
+
+                    b.HasIndex("ReferenceType", "ReferenceId")
+                        .HasDatabaseName("ix_notifications_reference_type_reference_id");
 
                     b.ToTable("notifications", (string)null);
                 });
@@ -2440,30 +4721,49 @@ namespace TrustSimBackend.Infrastructure.Migrations
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.DigitalSignature", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid>("ContracId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("contrac_id");
+                    b.Property<string>("AuditMetadataJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("audit_metadata_json");
+
+                    b.Property<string>("AuthMethod")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("auth_method");
 
                     b.Property<string>("CryptographicSignature")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
                         .HasColumnName("cryptographic_signature");
 
-                    b.Property<Guid>("DigitalSignatureId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("digital_signature_id");
+                    b.Property<string>("IpAddress")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("ip_address");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<string>("OtpCodeHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("otp_code_hash");
+
+                    b.Property<DateTime>("OtpVerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("otp_verified_at");
+
                     b.Property<string>("PublicKey")
                         .IsRequired()
-                        .HasColumnType("text")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
                         .HasColumnName("public_key");
 
                     b.Property<string>("SignatureRole")
@@ -2476,6 +4776,16 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("signed_at");
 
+                    b.Property<Guid>("TransferContractId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_contract_id");
+
+                    b.Property<string>("UserAgent")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("user_agent");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")
                         .HasColumnName("user_id");
@@ -2483,11 +4793,12 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_digital_signatures");
 
-                    b.HasIndex("ContracId")
-                        .HasDatabaseName("ix_digital_signatures_contrac_id");
-
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_digital_signatures_user_id");
+
+                    b.HasIndex("TransferContractId", "SignatureRole")
+                        .IsUnique()
+                        .HasDatabaseName("ix_digital_signatures_transfer_contract_id_signature_role");
 
                     b.ToTable("digital_signatures", (string)null);
                 });
@@ -2519,10 +4830,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
-
-                    b.Property<Guid>("SimTransferId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("sim_transfer_id");
 
                     b.Property<string>("SimTransferStatus")
                         .IsRequired()
@@ -2583,7 +4890,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("cancelled_reason");
 
-                    b.Property<DateTime>("CompletedAt")
+                    b.Property<DateTime?>("CompletedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("completed_at");
 
@@ -2595,7 +4902,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_date");
 
-                    b.Property<DateTime>("EscrowDeadline")
+                    b.Property<DateTime?>("EscrowDeadline")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("escrow_deadline");
 
@@ -2603,11 +4910,15 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<DateTime?>("LiquidationDeadline")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("liquidation_deadline");
+
                     b.Property<Guid>("SellerId")
                         .HasColumnType("uuid")
                         .HasColumnName("seller_id");
 
-                    b.Property<DateTime>("SigningDeadline")
+                    b.Property<DateTime?>("SigningDeadline")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("signing_deadline");
 
@@ -2621,17 +4932,13 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("trade_transaction_code");
 
-                    b.Property<Guid>("TradeTransactionId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("trade_transaction_id");
-
                     b.Property<string>("TradeTransactionStatus")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("trade_transaction_status");
 
-                    b.Property<DateTime>("TransferDeadline")
+                    b.Property<DateTime?>("TransferDeadline")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("transfer_deadline");
 
@@ -2672,12 +4979,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.TransferContract", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
                     b.Property<string>("BlockchainTxHash")
-                        .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("blockchain_tx_hash");
@@ -2697,13 +5002,11 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnName("created_date");
 
                     b.Property<string>("DocumentHash")
-                        .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("document_hash");
 
                     b.Property<string>("DocumentUrl")
-                        .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("document_url");
@@ -2712,13 +5015,50 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<bool>("IsAutoEnforced")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_auto_enforced");
+
+                    b.Property<string>("LiquidationDocumentHash")
+                        .HasColumnType("text")
+                        .HasColumnName("liquidation_document_hash");
+
+                    b.Property<string>("LiquidationDocumentUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("liquidation_document_url");
+
+                    b.Property<DateTime?>("LiquidationSealedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("liquidation_sealed_at");
+
+                    b.Property<string>("PadesSignatureHash")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("pades_signature_hash");
+
+                    b.Property<string>("PadesSignatureSerial")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("pades_signature_serial");
+
+                    b.Property<DateTime?>("SealedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sealed_at");
+
                     b.Property<Guid>("TradeTransactionId")
                         .HasColumnType("uuid")
                         .HasColumnName("trade_transaction_id");
 
-                    b.Property<Guid>("TransferContractId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("transfer_contract_id");
+                    b.Property<string>("TsaAuthority")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("tsa_authority");
+
+                    b.Property<DateTime?>("TsaTimestamp")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("tsa_timestamp");
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text")
@@ -2727,6 +5067,14 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<DateTime>("UpdatedDate")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_date");
+
+                    b.Property<string>("WinningNoticeHash")
+                        .HasColumnType("text")
+                        .HasColumnName("winning_notice_hash");
+
+                    b.Property<string>("WinningNoticeUrl")
+                        .HasColumnType("text")
+                        .HasColumnName("winning_notice_url");
 
                     b.HasKey("Id")
                         .HasName("pk_transfer_contracts");
@@ -2748,6 +5096,18 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("AssignedToUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_to_user_id");
+
+                    b.Property<Guid>("AuctionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("auction_id");
+
+                    b.Property<DateTime?>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("claimed_at");
+
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text")
                         .HasColumnName("created_by");
@@ -2761,6 +5121,162 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsPriority")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_priority");
+
+                    b.Property<string>("PriorityReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("priority_reason");
+
+                    b.Property<DateTime?>("PrioritySetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("priority_set_at");
+
+                    b.Property<Guid?>("PrioritySetByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("priority_set_by_user_id");
+
+                    b.Property<string>("ProofStatus")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("proof_status");
+
+                    b.Property<string>("ProofType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("proof_type");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<DateTime?>("ReviewDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("review_due_at");
+
+                    b.Property<Guid?>("SimTransferId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sim_transfer_id");
+
+                    b.Property<Guid>("SubmittedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by_user_id");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTime>("UpdatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_date");
+
+                    b.Property<DateTime?>("VerifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("verified_at");
+
+                    b.Property<Guid?>("VerifiedByAdminId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("verified_by_admin_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L)
+                        .HasColumnName("version");
+
+                    b.Property<DateTime?>("WithdrawnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("withdrawn_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transfer_proofs");
+
+                    b.HasIndex("AssignedToUserId")
+                        .HasDatabaseName("ix_transfer_proofs_assigned_to_user_id");
+
+                    b.HasIndex("AuctionId")
+                        .HasDatabaseName("ix_transfer_proofs_auction_id");
+
+                    b.HasIndex("PrioritySetByUserId")
+                        .HasDatabaseName("ix_transfer_proofs_priority_set_by_user_id");
+
+                    b.HasIndex("SimTransferId")
+                        .HasDatabaseName("ix_transfer_proofs_sim_transfer_id");
+
+                    b.HasIndex("SubmittedByUserId")
+                        .HasDatabaseName("ix_transfer_proofs_submitted_by_user_id");
+
+                    b.HasIndex("VerifiedByAdminId")
+                        .HasDatabaseName("ix_transfer_proofs_verified_by_admin_id");
+
+                    b.HasIndex("AuctionId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_transfer_proofs_auction_id_idempotency_key")
+                        .HasFilter("idempotency_key IS NOT NULL");
+
+                    b.HasIndex("AuctionId", "ProofType")
+                        .IsUnique()
+                        .HasDatabaseName("ix_transfer_proofs_auction_id_proof_type")
+                        .HasFilter("proof_status = 'PENDING'");
+
+                    b.HasIndex("AuctionId", "ProofType", "ProofStatus")
+                        .HasDatabaseName("ix_transfer_proofs_auction_id_proof_type_proof_status");
+
+                    b.HasIndex("ProofStatus", "AssignedToUserId", "ReviewDueAt")
+                        .HasDatabaseName("ix_transfer_proofs_proof_status_assigned_to_user_id_review_due");
+
+                    b.HasIndex("ProofStatus", "IsPriority", "CreatedDate", "Id")
+                        .HasDatabaseName("ix_transfer_proofs_proof_status_is_priority_created_date_id");
+
+                    b.ToTable("transfer_proofs", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.TransferProofImage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("ContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("content_type");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("text")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("CreatedDate")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_date");
+
+                    b.Property<string>("FileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("file_name");
+
+                    b.Property<long?>("FileSizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("file_size_bytes");
+
                     b.Property<string>("ImageUrl")
                         .IsRequired()
                         .HasMaxLength(500)
@@ -2771,15 +5287,9 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
-                    b.Property<string>("ProofStatus")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("proof_status");
-
-                    b.Property<Guid>("SimTransferId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("sim_transfer_id");
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
 
                     b.Property<Guid>("TransferProofId")
                         .HasColumnType("uuid")
@@ -2793,17 +5303,324 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_date");
 
-                    b.Property<DateTime>("VerifiedAt")
+                    b.HasKey("Id")
+                        .HasName("pk_transfer_proof_images");
+
+                    b.HasIndex("TransferProofId")
+                        .HasDatabaseName("ix_transfer_proof_images_transfer_proof_id");
+
+                    b.ToTable("transfer_proof_images", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.TransferProofOutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
-                        .HasColumnName("verified_at");
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<string>("DeduplicationKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("deduplication_key");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("LockedBy")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("locked_by");
+
+                    b.Property<DateTime?>("LockedUntilUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_until_utc");
+
+                    b.Property<string>("MessageType")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("message_type");
+
+                    b.Property<DateTime?>("NextAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at_utc");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("payload_json");
+
+                    b.Property<DateTime?>("ProcessedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at_utc");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TradeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trade_id");
+
+                    b.Property<Guid?>("TransferProofId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_proof_id");
 
                     b.HasKey("Id")
-                        .HasName("pk_transfer_proofs");
+                        .HasName("pk_transfer_proof_outbox_messages");
 
-                    b.HasIndex("SimTransferId")
-                        .HasDatabaseName("ix_transfer_proofs_sim_transfer_id");
+                    b.HasIndex("DeduplicationKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_transfer_proof_outbox_messages_deduplication_key");
 
-                    b.ToTable("transfer_proofs", (string)null);
+                    b.HasIndex("Status", "LockedUntilUtc")
+                        .HasDatabaseName("ix_transfer_proof_outbox_messages_status_locked_until_utc");
+
+                    b.HasIndex("Status", "NextAttemptAtUtc", "CreatedAtUtc")
+                        .HasDatabaseName("ix_transfer_proof_outbox_messages_status_next_attempt_at_utc_c");
+
+                    b.ToTable("transfer_proof_outbox_messages", (string)null);
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.TransferProofReviewEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("ActorDisplayNameSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("actor_display_name_snapshot");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid?>("FromAssigneeUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_assignee_user_id");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("from_status");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("MetadataJson")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("metadata_json");
+
+                    b.Property<DateTime?>("NewReviewDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("new_review_due_at");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at_utc");
+
+                    b.Property<DateTime?>("OldReviewDueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("old_review_due_at");
+
+                    b.Property<Guid?>("OpenRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("open_request_id");
+
+                    b.Property<long>("ProofVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("proof_version");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("ToAssigneeUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_assignee_user_id");
+
+                    b.Property<string>("ToStatus")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("to_status");
+
+                    b.Property<Guid>("TransferProofId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transfer_proof_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transfer_proof_review_events");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("ix_transfer_proof_review_events_actor_user_id");
+
+                    b.HasIndex("TransferProofId", "ActorUserId", "OpenRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_transfer_proof_review_events_transfer_proof_id_actor_user_i")
+                        .HasFilter("open_request_id IS NOT NULL");
+
+                    b.HasIndex("TransferProofId", "OccurredAtUtc", "Id")
+                        .HasDatabaseName("ix_transfer_proof_review_events_transfer_proof_id_occurred_at_");
+
+                    b.ToTable("transfer_proof_review_events", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_claim_role_role_id");
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserClaim<System.Guid>", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_claim_user_account_user_id");
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_login_user_account_user_id");
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserRole<System.Guid>", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_role_role_role_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_role_user_account_user_id");
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_token_user_account_user_id");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.AiConsultationMessage", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Ai.AiConsultationSession", "Session")
+                        .WithMany("Messages")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_consultation_messages_ai_consultation_sessions_session_id");
+
+                    b.Navigation("Session");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.AiConsultationSession", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "UserAccount")
+                        .WithMany()
+                        .HasForeignKey("UserAccountId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_ai_consultation_sessions_user_account_user_account_id");
+
+                    b.Navigation("UserAccount");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.AiEvaluationResult", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Ai.AiTelemetryLog", "TelemetryLog")
+                        .WithMany("EvaluationResults")
+                        .HasForeignKey("TelemetryLogId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_evaluation_results_ai_telemetry_logs_telemetry_log_id");
+
+                    b.Navigation("TelemetryLog");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.DocumentChunk", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.System.Document", "Document")
+                        .WithMany("Chunks")
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_chunks_documents_document_id");
+
+                    b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.SimValuation", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Sim.SimNumber", "SimNumber")
+                        .WithMany("SimValuations")
+                        .HasForeignKey("SimNumberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_sim_valuations_sim_numbers_sim_number_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "UserAccount")
+                        .WithMany()
+                        .HasForeignKey("UserAccountId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_sim_valuations_user_account_user_account_id");
+
+                    b.Navigation("SimNumber");
+
+                    b.Navigation("UserAccount");
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.Auction", b =>
@@ -2813,7 +5630,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasForeignKey("AuthorId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_auctions_user_accounts_author_id");
+                        .HasConstraintName("fk_auctions_user_account_author_id");
 
                     b.HasOne("TrustSimBackend.Domain.Entities.Sim.SimNumber", "SimNumber")
                         .WithMany()
@@ -2825,6 +5642,61 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Navigation("Author");
 
                     b.Navigation("SimNumber");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertDelivery", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Auctions.Auction", null)
+                        .WithMany()
+                        .HasForeignKey("AuctionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_auction_alert_deliveries_auctions_auction_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.System.Notification", null)
+                        .WithMany()
+                        .HasForeignKey("NotificationId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_auction_alert_deliveries_notifications_notification_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_auction_alert_deliveries_user_account_user_id");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertEvent", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Auctions.Auction", null)
+                        .WithMany()
+                        .HasForeignKey("AuctionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_auction_alert_events_auctions_auction_id");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionAlertPreference", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Sim.SimCarrier", null)
+                        .WithMany()
+                        .HasForeignKey("CarrierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_auction_alert_preferences_sim_carriers_carrier_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Sim.SimCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_auction_alert_preferences_sim_categories_category_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_auction_alert_preferences_user_account_user_id");
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionDeposit", b =>
@@ -2862,7 +5734,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasForeignKey("UserAccountId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_auction_participants_user_accounts_user_account_id");
+                        .HasConstraintName("fk_auction_participants_user_account_user_account_id");
 
                     b.Navigation("Auction");
 
@@ -2878,14 +5750,29 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_auction_results_auctions_auction_id");
 
+                    b.HasOne("TrustSimBackend.Domain.Entities.Auctions.AuctionParticipant", "InitialWinner")
+                        .WithMany()
+                        .HasForeignKey("InitialWinnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_auction_results_auction_participants_initial_winner_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Auctions.AuctionParticipant", "RunnerUpParticipant")
+                        .WithMany()
+                        .HasForeignKey("RunnerUpParticipantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_auction_results_auction_participants_runner_up_participant_");
+
                     b.HasOne("TrustSimBackend.Domain.Entities.Auctions.AuctionParticipant", "Winner")
                         .WithMany()
                         .HasForeignKey("WinnerId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_auction_results_auction_participants_winner_id");
 
                     b.Navigation("Auction");
+
+                    b.Navigation("InitialWinner");
+
+                    b.Navigation("RunnerUpParticipant");
 
                     b.Navigation("Winner");
                 });
@@ -2935,6 +5822,157 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Navigation("AuctionParticipant");
                 });
 
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Chat.ChatConversation", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "AssignedStaff")
+                        .WithMany()
+                        .HasForeignKey("AssignedStaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_chat_conversation_user_account_assigned_staff_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "InitiatorUser")
+                        .WithMany()
+                        .HasForeignKey("InitiatorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_chat_conversation_user_account_initiator_user_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "ParticipantUser")
+                        .WithMany()
+                        .HasForeignKey("ParticipantUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_chat_conversation_user_account_participant_user_id");
+
+                    b.Navigation("AssignedStaff");
+
+                    b.Navigation("InitiatorUser");
+
+                    b.Navigation("ParticipantUser");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Chat.ChatMessage", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Chat.ChatConversation", "Conversation")
+                        .WithMany("Messages")
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_chat_message_chat_conversation_conversation_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "Sender")
+                        .WithMany()
+                        .HasForeignKey("SenderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_chat_message_user_account_sender_id");
+
+                    b.Navigation("Conversation");
+
+                    b.Navigation("Sender");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeAsset", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Dispute.DisputeTicket", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_dispute_assets_dispute_tickets_ticket_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Trade.TradeTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("TradeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_assets_trade_transactions_trade_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_assets_user_account_uploaded_by_user_id");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeEvent", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_events_user_account_actor_user_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Dispute.DisputeTicket", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_events_dispute_tickets_ticket_id");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeFinancialSettlement", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_user_account_actor_user_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Financial.Escrow", null)
+                        .WithMany()
+                        .HasForeignKey("EscrowId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_escrows_escrow_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Financial.LedgerJournal", null)
+                        .WithMany()
+                        .HasForeignKey("LedgerJournalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_ledger_journals_ledger_journa");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_user_account_recipient_user_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Financial.Wallet", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientWalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_wallets_recipient_wallet_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Dispute.DisputeTicket", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_dispute_tickets_ticket_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Trade.TradeTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("TradeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_financial_settlements_trade_transactions_trade_id");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeOutboxMessage", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Dispute.DisputeTicket", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_dispute_outbox_messages_dispute_tickets_ticket_id");
+                });
+
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeProof", b =>
                 {
                     b.HasOne("TrustSimBackend.Domain.Entities.Dispute.DisputeTicket", "DisputeTicket")
@@ -2949,18 +5987,24 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeTicket", b =>
                 {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "AssignedToUser")
+                        .WithMany()
+                        .HasForeignKey("AssignedToUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_dispute_tickets_user_account_assigned_to_user_id");
+
                     b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "Complainant")
                         .WithMany()
                         .HasForeignKey("ComplainantId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_dispute_tickets_user_accounts_complainant_id");
+                        .HasConstraintName("fk_dispute_tickets_user_account_complainant_id");
 
                     b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "ResolvedByAdmin")
                         .WithMany()
                         .HasForeignKey("ResolvedByAdminId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_dispute_tickets_user_accounts_resolved_by_admin_id");
+                        .HasConstraintName("fk_dispute_tickets_user_account_resolved_by_admin_id");
 
                     b.HasOne("TrustSimBackend.Domain.Entities.Trade.TradeTransaction", "TradeTransaction")
                         .WithMany("DisputeTickets")
@@ -2969,6 +6013,8 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_dispute_tickets_trade_transactions_trade_transaction_id");
 
+                    b.Navigation("AssignedToUser");
+
                     b.Navigation("Complainant");
 
                     b.Navigation("ResolvedByAdmin");
@@ -2976,13 +6022,42 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Navigation("TradeTransaction");
                 });
 
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.TradeDisputeHold", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Dispute.DisputeTicket", null)
+                        .WithMany()
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_trade_dispute_holds_dispute_tickets_ticket_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Trade.TradeTransaction", null)
+                        .WithMany()
+                        .HasForeignKey("TradeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_trade_dispute_holds_trade_transactions_trade_id");
+                });
+
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.AuctionTransaction", b =>
                 {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Auctions.Auction", "Auction")
+                        .WithMany()
+                        .HasForeignKey("AuctionId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_auction_transactions_auctions_auction_id");
+
                     b.HasOne("TrustSimBackend.Domain.Entities.Financial.Escrow", "Escrow")
                         .WithMany("AuctionTransactions")
                         .HasForeignKey("EscrowId")
                         .OnDelete(DeleteBehavior.SetNull)
                         .HasConstraintName("fk_auction_transactions_escrows_escrow_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Financial.LedgerJournal", "LedgerJournal")
+                        .WithMany()
+                        .HasForeignKey("LedgerJournalId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_auction_transactions_ledger_journals_ledger_journal_id");
 
                     b.HasOne("TrustSimBackend.Domain.Entities.Financial.Wallet", "Wallet")
                         .WithMany("AuctionTransactions")
@@ -2991,7 +6066,11 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_auction_transactions_wallets_wallet_id");
 
+                    b.Navigation("Auction");
+
                     b.Navigation("Escrow");
+
+                    b.Navigation("LedgerJournal");
 
                     b.Navigation("Wallet");
                 });
@@ -3016,6 +6095,47 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Navigation("TradeTransaction");
                 });
 
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.LedgerEntry", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Financial.LedgerJournal", "Journal")
+                        .WithMany("Entries")
+                        .HasForeignKey("JournalId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ledger_entries_ledger_journals_journal_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Financial.Wallet", "Wallet")
+                        .WithMany()
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_ledger_entries_wallets_wallet_id");
+
+                    b.Navigation("Journal");
+
+                    b.Navigation("Wallet");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.PaymentIntent", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "UserAccount")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payment_intents_user_account_user_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Financial.Wallet", "Wallet")
+                        .WithMany()
+                        .HasForeignKey("WalletId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payment_intents_wallets_wallet_id");
+
+                    b.Navigation("UserAccount");
+
+                    b.Navigation("Wallet");
+                });
+
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.Wallet", b =>
                 {
                     b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "UserAccount")
@@ -3023,7 +6143,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasForeignKey("TrustSimBackend.Domain.Entities.Financial.Wallet", "UserAccountId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_wallets_user_accounts_user_account_id");
+                        .HasConstraintName("fk_wallets_user_account_user_account_id");
 
                     b.Navigation("UserAccount");
                 });
@@ -3053,7 +6173,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("VerifiedByUserId")
                         .OnDelete(DeleteBehavior.SetNull)
-                        .HasConstraintName("fk_identity_verifications_user_accounts_verified_by_user_id");
+                        .HasConstraintName("fk_identity_verifications_user_account_verified_by_user_id");
 
                     b.Navigation("UserProfile");
 
@@ -3067,7 +6187,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasForeignKey("UserAccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("fk_refresh_tokens_user_accounts_user_account_id");
+                        .HasConstraintName("fk_refresh_tokens_user_account_user_account_id");
 
                     b.Navigation("UserAccount");
                 });
@@ -3079,7 +6199,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasForeignKey("TrustSimBackend.Domain.Entities.Identity.UserProfile", "UserAccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("fk_user_profiles_user_accounts_user_account_id");
+                        .HasConstraintName("fk_user_profiles_user_account_user_account_id");
 
                     b.Navigation("UserAccount");
                 });
@@ -3091,7 +6211,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasForeignKey("TrustSimBackend.Domain.Entities.Identity.UserSecurityProfile", "UserAccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("fk_user_security_profiles_user_accounts_user_account_id");
+                        .HasConstraintName("fk_user_security_profiles_user_account_user_account_id");
 
                     b.Navigation("UserAccount");
                 });
@@ -3135,7 +6255,6 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .WithMany("SimNumbers")
                         .HasForeignKey("FormatRhythmId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_sim_numbers_format_rhythms_format_rhythm_id");
 
                     b.HasOne("TrustSimBackend.Domain.Entities.Sim.PhonePrefix", "PhonePrefix")
@@ -3164,7 +6283,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasForeignKey("UserAccountId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_sim_ownerships_user_accounts_user_account_id");
+                        .HasConstraintName("fk_sim_ownerships_user_account_user_account_id");
 
                     b.Navigation("SimNumber");
 
@@ -3190,7 +6309,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasForeignKey("ActorId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_audit_logs_user_accounts_actor_id");
+                        .HasConstraintName("fk_audit_logs_user_account_actor_id");
 
                     b.Navigation("UserAccount");
                 });
@@ -3200,35 +6319,35 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", null)
                         .WithMany("Notifications")
                         .HasForeignKey("UserAccountId")
-                        .HasConstraintName("fk_notifications_user_accounts_user_account_id");
+                        .HasConstraintName("fk_notifications_user_account_user_account_id");
 
                     b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("fk_notifications_user_accounts_user_id");
+                        .HasConstraintName("fk_notifications_user_account_user_id");
 
                     b.Navigation("User");
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.DigitalSignature", b =>
                 {
-                    b.HasOne("TrustSimBackend.Domain.Entities.Trade.TransferContract", "Contract")
-                        .WithMany()
-                        .HasForeignKey("ContracId")
+                    b.HasOne("TrustSimBackend.Domain.Entities.Trade.TransferContract", "TransferContract")
+                        .WithMany("DigitalSignatures")
+                        .HasForeignKey("TransferContractId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
-                        .HasConstraintName("fk_digital_signatures_transfer_contracts_contrac_id");
+                        .HasConstraintName("fk_digital_signatures_transfer_contracts_transfer_contract_id");
 
                     b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "User")
                         .WithMany("DigitalSignatures")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_digital_signatures_user_accounts_user_id");
+                        .HasConstraintName("fk_digital_signatures_user_account_user_id");
 
-                    b.Navigation("Contract");
+                    b.Navigation("TransferContract");
 
                     b.Navigation("User");
                 });
@@ -3259,14 +6378,14 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasForeignKey("BuyerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_trade_transactions_user_accounts_buyer_id");
+                        .HasConstraintName("fk_trade_transactions_user_account_buyer_id");
 
                     b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "Seller")
                         .WithMany("SellerTradeTransactions")
                         .HasForeignKey("SellerId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_trade_transactions_user_accounts_seller_id");
+                        .HasConstraintName("fk_trade_transactions_user_account_seller_id");
 
                     b.HasOne("TrustSimBackend.Domain.Entities.Sim.SimNumber", "SimNumber")
                         .WithMany("TradeTransactions")
@@ -3298,14 +6417,98 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.TransferProof", b =>
                 {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "AssignedToUser")
+                        .WithMany()
+                        .HasForeignKey("AssignedToUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_transfer_proofs_user_account_assigned_to_user_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Auctions.Auction", "Auction")
+                        .WithMany("TransferProofs")
+                        .HasForeignKey("AuctionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transfer_proofs_auctions_auction_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "PrioritySetByUser")
+                        .WithMany()
+                        .HasForeignKey("PrioritySetByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_transfer_proofs_user_account_priority_set_by_user_id");
+
                     b.HasOne("TrustSimBackend.Domain.Entities.Trade.SimTransfer", "SimTransfer")
                         .WithMany("TransferProofs")
                         .HasForeignKey("SimTransferId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
                         .HasConstraintName("fk_transfer_proofs_sim_transfers_sim_transfer_id");
 
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "SubmittedByUser")
+                        .WithMany()
+                        .HasForeignKey("SubmittedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transfer_proofs_user_account_submitted_by_user_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "VerifiedByAdmin")
+                        .WithMany()
+                        .HasForeignKey("VerifiedByAdminId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_transfer_proofs_user_account_verified_by_admin_id");
+
+                    b.Navigation("AssignedToUser");
+
+                    b.Navigation("Auction");
+
+                    b.Navigation("PrioritySetByUser");
+
                     b.Navigation("SimTransfer");
+
+                    b.Navigation("SubmittedByUser");
+
+                    b.Navigation("VerifiedByAdmin");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.TransferProofImage", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Trade.TransferProof", "TransferProof")
+                        .WithMany("Images")
+                        .HasForeignKey("TransferProofId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_transfer_proof_images_transfer_proofs_transfer_proof_id");
+
+                    b.Navigation("TransferProof");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.TransferProofReviewEvent", b =>
+                {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "ActorUser")
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transfer_proof_review_events_user_account_actor_user_id");
+
+                    b.HasOne("TrustSimBackend.Domain.Entities.Trade.TransferProof", "TransferProof")
+                        .WithMany("ReviewEvents")
+                        .HasForeignKey("TransferProofId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transfer_proof_review_events_transfer_proofs_transfer_proof");
+
+                    b.Navigation("ActorUser");
+
+                    b.Navigation("TransferProof");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.AiConsultationSession", b =>
+                {
+                    b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Ai.AiTelemetryLog", b =>
+                {
+                    b.Navigation("EvaluationResults");
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.Auction", b =>
@@ -3317,6 +6520,8 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Navigation("Participants");
 
                     b.Navigation("TradeTransaction");
+
+                    b.Navigation("TransferProofs");
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.AuctionDeposit", b =>
@@ -3333,6 +6538,11 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Navigation("FraudAssessments");
                 });
 
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Chat.ChatConversation", b =>
+                {
+                    b.Navigation("Messages");
+                });
+
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Dispute.DisputeTicket", b =>
                 {
                     b.Navigation("Proofs");
@@ -3346,6 +6556,11 @@ namespace TrustSimBackend.Infrastructure.Migrations
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.Escrow", b =>
                 {
                     b.Navigation("AuctionTransactions");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.LedgerJournal", b =>
+                {
+                    b.Navigation("Entries");
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Financial.Wallet", b =>
@@ -3411,12 +6626,19 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.Navigation("SimOwnerships");
 
+                    b.Navigation("SimValuations");
+
                     b.Navigation("TradeTransactions");
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Sim.SimOwnership", b =>
                 {
                     b.Navigation("SimVerifications");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.System.Document", b =>
+                {
+                    b.Navigation("Chunks");
                 });
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.SimTransfer", b =>
@@ -3433,6 +6655,18 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Navigation("SimTransfer");
 
                     b.Navigation("TransferContract");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.TransferContract", b =>
+                {
+                    b.Navigation("DigitalSignatures");
+                });
+
+            modelBuilder.Entity("TrustSimBackend.Domain.Entities.Trade.TransferProof", b =>
+                {
+                    b.Navigation("Images");
+
+                    b.Navigation("ReviewEvents");
                 });
 #pragma warning restore 612, 618
         }

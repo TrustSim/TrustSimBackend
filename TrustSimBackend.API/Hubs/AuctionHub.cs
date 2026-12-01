@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.Authorization;
+using System.Security.Claims;
 
 namespace TrustSimBackend.API.Hubs;
 
@@ -57,10 +59,10 @@ public class AuctionHub : Hub<IAuctionHubClient>
     /// <summary>
     /// Tham gia phòng nhận thông báo cá nhân theo userId.
     /// </summary>
+    [Authorize]
     public async Task JoinPersonalNotificationFeed(string userId)
     {
-        if (string.IsNullOrWhiteSpace(userId)) return;
-        var groupName = $"user_{userId.Trim().ToLower()}";
+        var groupName = PersonalGroupForCaller(userId);
         await Groups.AddToGroupAsync(Context.ConnectionId, groupName);
         _logger.LogInformation("[AuctionHub] Client {ConnectionId} tham gia hòm thư cá nhân {GroupName}", Context.ConnectionId, groupName);
     }
@@ -68,12 +70,21 @@ public class AuctionHub : Hub<IAuctionHubClient>
     /// <summary>
     /// Rời phòng nhận thông báo cá nhân.
     /// </summary>
+    [Authorize]
     public async Task LeavePersonalNotificationFeed(string userId)
     {
-        if (string.IsNullOrWhiteSpace(userId)) return;
-        var groupName = $"user_{userId.Trim().ToLower()}";
+        var groupName = PersonalGroupForCaller(userId);
         await Groups.RemoveFromGroupAsync(Context.ConnectionId, groupName);
         _logger.LogInformation("[AuctionHub] Client {ConnectionId} rời hòm thư cá nhân {GroupName}", Context.ConnectionId, groupName);
+    }
+
+    private string PersonalGroupForCaller(string userId)
+    {
+        var subject = Context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? Context.User?.FindFirst("sub")?.Value;
+        if (Context.User?.Identity?.IsAuthenticated != true || !Guid.TryParse(subject, out var caller)
+            || !Guid.TryParse(userId, out var requested) || caller != requested)
+            throw new HubException("Chỉ được truy cập hòm thư thông báo của chính mình.");
+        return $"user_{caller:D}";
     }
 
     public override async Task OnConnectedAsync()

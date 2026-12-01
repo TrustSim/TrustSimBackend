@@ -25,6 +25,24 @@ public interface INotificationService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Gửi thông báo với khóa idempotency bền vững và tính nguyên tử ở CSDL (khóa chính xác định từ idempotencyKey).
+    /// Trả về true nếu đây là lần ghi nhận đầu tiên và đã phát thông báo; trả về false nếu khóa đã tồn tại (bỏ qua phát trùng).
+    /// Kênh ngoài (SignalR, email) chạy best-effort sau khi chèn CSDL thành công.
+    /// </summary>
+    Task<bool> TrySendIdempotentNotificationAsync(
+        string idempotencyKey,
+        Guid userId,
+        NotificationType type,
+        string title,
+        string content,
+        string? actionUrl = null,
+        string? referenceType = null,
+        Guid? referenceId = null,
+        object? metadata = null,
+        bool sendEmail = false,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Gửi thông báo đến toàn bộ tài khoản đang hoạt động thuộc các vai trò chỉ định (ví dụ: ADMIN, CONSULTANT).
     /// </summary>
     Task<int> SendNotificationToRolesAsync(

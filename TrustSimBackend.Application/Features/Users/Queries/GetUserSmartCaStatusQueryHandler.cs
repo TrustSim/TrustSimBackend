@@ -62,6 +62,7 @@ public class GetUserSmartCaStatusQueryHandler : IRequestHandler<GetUserSmartCaSt
                 ex,
                 "[SmartCA Status] Lỗi khi tra cứu chứng thư số cho CCCD '{CitizenId}' của người dùng {UserId}: {Message}",
                 citizenId, request.UserId, ex.Message);
+            throw;
         }
 
         var activeCert = certs?.FirstOrDefault(c =>

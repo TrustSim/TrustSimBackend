@@ -10,6 +10,7 @@ namespace TrustSimBackend.Domain.Entities.Identity;
 /// </summary>
 public class UserProfile : FullAuditableEntity
 {
+    public Guid KycVersion { get; set; } = Guid.NewGuid();
 
     // --- Foreign Key ---
     /// <summary>ID của tài khoản đăng nhập liên kết 1-1 với hồ sơ này.</summary>

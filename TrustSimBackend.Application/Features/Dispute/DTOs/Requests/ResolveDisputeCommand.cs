@@ -7,5 +7,6 @@ public record ResolveDisputeCommand(
     DisputeStatus ResolutionStatus,
     string ResolutionNotes,
     Guid TicketId = default,
-    Guid AdminId = default
+    Guid AdminId = default,
+    long? ExpectedVersion = null
 ) : IRequest<bool>;

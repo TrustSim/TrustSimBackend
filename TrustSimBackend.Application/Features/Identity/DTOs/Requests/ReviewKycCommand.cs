@@ -10,6 +10,8 @@ public record ReviewKycCommand(
     VerificationStatus Status,
     string? RejectionReason = null,
     Guid VerificationId = default,
-    Guid? AdminUserId = default
+    Guid? AdminUserId = default,
+    Guid ExpectedVersion = default,
+    bool EvidenceChecked = false
 ) : IRequest<bool>;
 

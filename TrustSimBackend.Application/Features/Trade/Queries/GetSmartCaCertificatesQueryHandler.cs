@@ -38,9 +38,10 @@ public class GetSmartCaCertificatesQueryHandler : IRequestHandler<GetSmartCaCert
         }
 
         var user = isBuyer ? trade.Buyer : trade.Seller;
-        var citizenId = !string.IsNullOrWhiteSpace(request.CitizenId)
-            ? request.CitizenId.Trim()
-            : user?.UserProfile?.IdentityNumber?.Trim();
+        var citizenId = user?.UserProfile?.IdentityNumber?.Trim();
+        if (!string.IsNullOrWhiteSpace(request.CitizenId) &&
+            !string.Equals(request.CitizenId.Trim(), citizenId, StringComparison.Ordinal))
+            throw new ForbiddenAccessException("CCCD tra cứu phải trùng thông tin định danh đã xác thực.");
 
         if (string.IsNullOrWhiteSpace(citizenId))
         {

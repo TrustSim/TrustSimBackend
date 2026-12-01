@@ -4,8 +4,10 @@ using System.Text;
 using System.Text.RegularExpressions;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 using TrustSimBackend.Domain.Entities.Trade;
 using TrustSimBackend.Domain.Enums;
@@ -20,22 +22,28 @@ public class InitiateSmartCaContractSignCommandHandler : IRequestHandler<Initiat
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISmartCaService _smartCaService;
+    private readonly ISmartCaSessionStore _sessionStore;
     private readonly IPdfContractService? _pdfContractService;
     private readonly IMediator? _mediator;
+    private readonly TradeDeadlineSettings _deadlineSettings;
     private readonly ILogger<InitiateSmartCaContractSignCommandHandler> _logger;
 
     public InitiateSmartCaContractSignCommandHandler(
         IUnitOfWork unitOfWork,
         ISmartCaService smartCaService,
+        ISmartCaSessionStore sessionStore,
         ILogger<InitiateSmartCaContractSignCommandHandler> logger,
         IPdfContractService? pdfContractService = null,
-        IMediator? mediator = null)
+        IMediator? mediator = null,
+        IOptions<TradeDeadlineSettings>? deadlineSettingsOptions = null)
     {
         _unitOfWork = unitOfWork;
         _smartCaService = smartCaService;
+        _sessionStore = sessionStore;
         _logger = logger;
         _pdfContractService = pdfContractService;
         _mediator = mediator;
+        _deadlineSettings = deadlineSettingsOptions?.Value ?? new TradeDeadlineSettings();
     }
 
     public async Task<InitiateSmartCaContractSignResultDto> Handle(
@@ -79,9 +87,10 @@ public class InitiateSmartCaContractSignCommandHandler : IRequestHandler<Initiat
             throw new BadRequestException("Bạn đã ký xác nhận hợp đồng này rồi.");
         }
 
-        var citizenId = !string.IsNullOrWhiteSpace(request.CitizenId)
-            ? request.CitizenId.Trim()
-            : user?.UserProfile?.IdentityNumber?.Trim();
+        var citizenId = user?.UserProfile?.IdentityNumber?.Trim();
+        if (!string.IsNullOrWhiteSpace(request.CitizenId) &&
+            !string.Equals(request.CitizenId.Trim(), citizenId, StringComparison.Ordinal))
+            throw new ForbiddenAccessException("CCCD ký số phải trùng thông tin định danh đã xác thực.");
 
         if (string.IsNullOrWhiteSpace(citizenId))
         {
@@ -91,13 +100,22 @@ public class InitiateSmartCaContractSignCommandHandler : IRequestHandler<Initiat
         // 1. Lấy chứng thư số của người dùng từ VNPT SmartCA
         var certs = await _smartCaService.GetUserCertificatesAsync(citizenId, request.SerialNumber, cancellationToken);
         var selectedCert = certs?.FirstOrDefault(c =>
-            string.IsNullOrWhiteSpace(request.SerialNumber) ||
-            string.Equals(c.SerialNumber, request.SerialNumber.Trim(), StringComparison.OrdinalIgnoreCase))
-            ?? certs?.FirstOrDefault();
+            (string.IsNullOrWhiteSpace(request.SerialNumber) ||
+             string.Equals(c.SerialNumber, request.SerialNumber.Trim(), StringComparison.OrdinalIgnoreCase)) &&
+            (string.Equals(c.CertStatus, "ACTIVE", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(c.CertStatus, "OPERATIONAL", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(c.CertStatus, "Đang hoạt động", StringComparison.OrdinalIgnoreCase)) &&
+            (!c.ValidFrom.HasValue || c.ValidFrom.Value <= DateTime.UtcNow) &&
+            (!c.ValidTo.HasValue || c.ValidTo.Value > DateTime.UtcNow));
 
         if (selectedCert == null || string.IsNullOrWhiteSpace(selectedCert.SerialNumber))
         {
             throw new ForbiddenAccessException($"Không tìm thấy chứng thư số VNPT SmartCA hợp lệ cho CCCD '{citizenId}'.");
+        }
+
+        if (string.IsNullOrWhiteSpace(selectedCert.CertDataBase64))
+        {
+            throw new ForbiddenAccessException("Chứng thư số VNPT SmartCA không có dữ liệu X.509 để xác minh chữ ký.");
         }
 
         // 2. Kiểm tra an toàn đối soát tên (Name Cross-Check) giữa thông tin eKYC tài khoản và chứng thư số SmartCA
@@ -114,21 +132,42 @@ public class InitiateSmartCaContractSignCommandHandler : IRequestHandler<Initiat
             }
         }
 
-        // 3. Tạo mảng byte PDF hợp đồng và băm SHA-256 (Hex) để gửi sang VNPT SmartCA (sign_type = "hash")
-        byte[] pdfBytesToHash;
-        if (_pdfContractService != null)
+        // 3. Lấy hoặc khởi tạo bản chụp PDF hợp đồng gốc duy nhất theo cơ chế nguyên tử (SET NX)
+        // để đảm bảo Bên Mua và Bên Bán dù khởi tạo đồng thời vẫn luôn ký cùng một mảng byte PDF & mã SHA-256.
+        var canonicalSnapshot = await _sessionStore.GetContractSnapshotAsync(trade.Id, cancellationToken);
+        if (canonicalSnapshot == null || canonicalSnapshot.RawPdfBytes.Length == 0)
         {
+            if (_pdfContractService == null)
+            {
+                throw new BadRequestException("Dịch vụ tạo PDF hợp đồng chưa được cấu hình.");
+            }
+
             var rawBytes = await _pdfContractService.GenerateRawPdfBytesAsync(trade.Id, isAutoEnforced: false, cancellationToken);
-            pdfBytesToHash = rawBytes != null && rawBytes.Length > 0
-                ? rawBytes
-                : Encoding.UTF8.GetBytes($"CONTRACT_PDF:{trade.Id}:{trade.TradeTransactionCode}:{role}:{selectedCert.SerialNumber}");
-        }
-        else
-        {
-            pdfBytesToHash = Encoding.UTF8.GetBytes($"CONTRACT_PDF:{trade.Id}:{trade.TradeTransactionCode}:{role}:{selectedCert.SerialNumber}");
+            if (rawBytes == null || rawBytes.Length == 0)
+                throw new BadRequestException("Không thể tạo PDF hợp đồng để ký số.");
+
+            var candidateHex = Convert.ToHexString(SHA256.HashData(rawBytes)).ToLowerInvariant();
+            var snapshotNow = DateTime.UtcNow;
+            var snapshotTtl = TimeSpan.FromHours(Math.Max(24, _deadlineSettings.SigningDeadlineHours + 24));
+            var candidateSnapshot = new SmartCaContractPdfSnapshot(
+                TradeId: trade.Id,
+                RawPdfBytes: rawBytes,
+                Sha256Hex: candidateHex,
+                CreatedAtUtc: snapshotNow,
+                ExpiresAtUtc: snapshotNow.Add(snapshotTtl));
+
+            canonicalSnapshot = await _sessionStore.GetOrCreateContractSnapshotAsync(
+                candidateSnapshot,
+                snapshotTtl,
+                cancellationToken);
         }
 
-        var dataToBeSignedHex = Convert.ToHexString(SHA256.HashData(pdfBytesToHash)).ToLowerInvariant();
+        var dataToBeSignedHex = Convert.ToHexString(SHA256.HashData(canonicalSnapshot.RawPdfBytes)).ToLowerInvariant();
+        if (!string.Equals(dataToBeSignedHex, canonicalSnapshot.Sha256Hex, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new BadRequestException("Bản chụp PDF hợp đồng gốc bị sai lệch tính toàn vẹn.");
+        }
+
         var docId = $"HD-{trade.TradeTransactionCode}-{role}";
         var transactionId = $"TS_SCA_{Guid.NewGuid():N}";
 
@@ -149,21 +188,27 @@ public class InitiateSmartCaContractSignCommandHandler : IRequestHandler<Initiat
             ? initResult.TranCode
             : initResult.TransactionId;
 
+        var now = DateTime.UtcNow;
+        var expiredInSeconds = Math.Clamp(initResult.ExpiredIn ?? 300, 30, 3600);
+        var sessionTtl = TimeSpan.FromSeconds(expiredInSeconds);
+
         var pendingSession = new SmartCaPendingContractSession(
             TradeId: trade.Id,
             UserId: request.UserId,
             Role: role,
             CitizenId: citizenId,
             SerialNumber: selectedCert.SerialNumber,
+            CertificateDataBase64: selectedCert.CertDataBase64,
             TransactionId: initResult.TransactionId,
             TranCode: tranCode,
             DocId: docId,
             DataToBeSignedHex: dataToBeSignedHex,
             IpAddress: request.IpAddress ?? "unknown",
             UserAgent: request.UserAgent ?? "unknown",
-            CreatedAt: DateTime.UtcNow);
+            CreatedAt: now,
+            ExpiresAtUtc: now.Add(sessionTtl));
 
-        SmartCaPendingSessionStore.Save(pendingSession);
+        await _sessionStore.SaveAsync(pendingSession, sessionTtl, cancellationToken);
 
         _logger.LogInformation(
             "[SmartCA Sign] Đã khởi tạo giao dịch ký số hợp đồng {TradeCode} cho {Role} (CCCD: {CitizenId}, Serial: {Serial}, TranCode: {TranCode})",

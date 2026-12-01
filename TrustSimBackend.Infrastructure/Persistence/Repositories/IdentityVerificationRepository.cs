@@ -92,6 +92,7 @@ public class IdentityVerificationRepository : IIdentityVerificationRepository
             .Include(v => v.UserProfile)
                 .ThenInclude(u => u!.UserAccount)
             .Include(v => v.VerifiedByUser)
+            .Where(v => v.VerificationStatus != VerificationStatus.PENDING_VERIFICATION || v.UserConfirmedAt != null)
             .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(filter.Keyword))

@@ -7,6 +7,8 @@ namespace TrustSimBackend.Application.Common.Interfaces;
 /// </summary>
 public interface ICloudStorageService
 {
+    /// <summary>Resolve a stored reference only after the caller has authorized its owner/reviewer.</summary>
+    string GetImageReadUrl(string reference);
     /// <summary>
     /// Tải lên tệp hình ảnh và trả về URL truy cập an toàn.
     /// </summary>

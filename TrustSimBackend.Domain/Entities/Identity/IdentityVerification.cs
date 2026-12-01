@@ -33,6 +33,10 @@ public class IdentityVerification : AuditableEntity
 
     /// <summary>Dữ liệu JSON thô nhận dạng được từ AWS Rekognition OCR.</summary>
     public string? OcrRawData { get; set; }
+    public string? ReviewedDataJson { get; set; }
+    public DateTime? UserConfirmedAt { get; set; }
+    public DateTime? ReviewExpiresAt { get; set; }
+    public Guid ReviewVersion { get; set; } = Guid.NewGuid();
 
     /// <summary>Phương thức xác minh: AUTOMATED_AWS_REKOGNITION hoặc MANUAL_ADMIN_REVIEW.</summary>
     public string VerificationMethod { get; set; } = "AUTOMATED_AWS_REKOGNITION";

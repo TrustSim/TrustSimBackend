@@ -11,6 +11,7 @@ using TrustSimBackend.Domain.Filters;
 
 namespace TrustSimBackend.API.Controllers;
 
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class UsersController : BaseApiController
 {
     /// <summary>
@@ -36,9 +37,7 @@ public class UsersController : BaseApiController
     }
 
     /// <summary>
-    /// Người dùng gửi ý định xác nhận kết quả phân tích AI eKYC ở Pha 1 là chính xác (Pha 2).
-    /// Endpoint chỉ nhận Intent Key (VerificationId) mà không nhận bất kỳ thông tin cá nhân nào,
-    /// triệt tiêu hoàn toàn lỗ hổng gian lận hoặc tự ý chỉnh sửa dữ liệu client-side.
+    /// Lưu bản khai báo đã được người dùng xem lại, tách biệt với OCR gốc và chờ chuyên viên duyệt.
     /// </summary>
     [HttpPost("kyc/confirm-ekyc")]
     [Authorize]
@@ -47,9 +46,9 @@ public class UsersController : BaseApiController
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ConfirmEkyc([FromBody] ConfirmEkycRequest request)
     {
-        var command = new ConfirmEkycCommand(request.VerificationId, CurrentUserId);
+        var command = new ConfirmEkycCommand(request.VerificationId, CurrentUserId, request.ReviewedData, request.ExpectedVersion, request.Accepted);
         var result = await Mediator.Send(command);
-        return Ok(ApiResponse<UserProfileDto>.SuccessResult(result, "Xác nhận và cập nhật hồ sơ eKYC thành công!"));
+        return Ok(ApiResponse<UserProfileDto>.SuccessResult(result, "Hồ sơ đã được gửi để đối soát. Vui lòng theo dõi trạng thái xác minh."));
     }
 
     /// <summary>

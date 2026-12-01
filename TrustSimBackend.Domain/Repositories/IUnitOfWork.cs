@@ -5,6 +5,8 @@ namespace TrustSimBackend.Domain.Repositories;
 /// </summary>
 public interface IUnitOfWork
 {
+    Task EnsureTradeNotOnDisputeHoldAsync(Guid tradeId, CancellationToken cancellationToken = default);
+
     // Repositories
     IUserAccountRepository Users { get; }
     IIdentityVerificationRepository IdentityVerifications { get; }
@@ -23,6 +25,7 @@ public interface IUnitOfWork
     IAuctionRepository Auctions { get; }
     IBidRepository Bids { get; }
     ITradeTransactionRepository TradeTransactions { get; }
+    ITransferProofReviewRepository TransferProofReviews { get; }
     IDisputeTicketRepository DisputeTickets { get; }
     INotificationRepository Notifications { get; }
     IDocumentRepository Documents { get; }

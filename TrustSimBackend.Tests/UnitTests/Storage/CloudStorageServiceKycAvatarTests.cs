@@ -88,8 +88,13 @@ public class CloudStorageServiceKycAvatarTests
         var selfieUrl = await selfieUrlTask;
 
         // Assert
-        frontUrl.Should().StartWith("http://localhost:9000/pdf-files/kyc/front/");
-        selfieUrl.Should().StartWith("http://localhost:9000/pdf-files/kyc/selfie/");
+        frontUrl.Should().StartWith("kyc://trustsim-kyc-private/kyc/front/");
+        selfieUrl.Should().StartWith("kyc://trustsim-kyc-private/kyc/selfie/");
+        _s3Mock.Verify(s => s.PutBucketPolicyAsync(It.Is<PutBucketPolicyRequest>(p => p.BucketName == "trustsim-kyc-private"), It.IsAny<CancellationToken>()), Times.Never);
+        var signed = _storageService.GetImageReadUrl(frontUrl);
+        signed.Should().StartWith("http://localhost:9000/trustsim-kyc-private/kyc/front/");
+        signed.Should().Contain("X-Amz-Signature=");
+        signed.Should().Contain("X-Amz-Expires=300");
 
         // Clean up
         var deleteFront = await _storageService.DeleteFileAsync(frontUrl);
@@ -97,5 +102,13 @@ public class CloudStorageServiceKycAvatarTests
 
         deleteFront.Should().BeTrue();
         deleteSelfie.Should().BeTrue();
+        _s3Mock.Verify(s => s.DeleteObjectAsync(It.Is<DeleteObjectRequest>(p => p.BucketName == "trustsim-kyc-private" && p.Key == "kyc/front/cccd_front.jpg"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public void ReadUrl_RejectsForeignBucket()
+    {
+        Action act = () => _storageService.GetImageReadUrl("kyc://another-bucket/kyc/front/photo.jpg");
+        act.Should().Throw<InvalidOperationException>();
     }
 }

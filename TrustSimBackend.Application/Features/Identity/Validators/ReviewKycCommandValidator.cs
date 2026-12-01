@@ -18,7 +18,7 @@ public class ReviewKycCommandValidator : AbstractValidator<ReviewKycCommand>
 
         RuleFor(v => v.RejectionReason)
             .NotEmpty().WithMessage("Lý do từ chối không được để trống khi trạng thái là REJECTED.")
-            .MaximumLength(1000).WithMessage("Lý do từ chối không vượt quá 1000 ký tự.")
+            .MaximumLength(500).WithMessage("Lý do từ chối không vượt quá 500 ký tự.")
             .When(v => v.Status == VerificationStatus.REJECTED);
     }
 }

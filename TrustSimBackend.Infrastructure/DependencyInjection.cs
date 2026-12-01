@@ -49,6 +49,14 @@ public static class DependencyInjection
         services.Configure<SmartCaSettings>(configuration.GetSection(SmartCaSettings.SectionName));
         services.Configure<SoftHsmSettings>(configuration.GetSection(SoftHsmSettings.SectionName));
         services.AddHttpClient();
+        services.AddOptions<TrustSimBackend.Application.Features.Auction.Alerts.AuctionAlertSettings>()
+            .Bind(configuration.GetSection("AuctionAlerts"))
+            .Validate(x => x.MaxPreferences is > 0 and <= 100 && x.DailyLimit > 0 && x.MinGapHours is >= 0 and <= 24
+                && x.MinRemainingMinutes >= 0 && x.BatchSize is > 0 and <= 500 && x.BatchesPerTick is > 0 and <= 100, "Invalid auction alert settings.").ValidateOnStart();
+        services.AddScoped<TrustSimBackend.Application.Features.Auction.Alerts.IAuctionAlertService, AuctionAlertService>();
+        services.AddScoped<AuctionAlertProcessor>();
+        services.AddHostedService<AuctionAlertWorker>();
+        services.AddHostedService<AuctionAlertRealtimeWorker>();
 
         // ─── 1.1. Cấu hình Redis ConnectionMultiplexer Singleton ───────────────────
         var redisConn = configuration.GetConnectionString("Redis") ?? configuration["Redis:ConnectionString"];
@@ -79,10 +87,9 @@ public static class DependencyInjection
                     npgsql.UseVector();
 
                     // Cho phép EF Core retry tự động khi Neon compute cold-start (~300ms)
-                    npgsql.EnableRetryOnFailure(
-                        maxRetryCount: 3,
-                        maxRetryDelay: TimeSpan.FromSeconds(5),
-                        errorCodesToAdd: null);
+                    // Retry standalone queries; explicit financial transactions must roll back as a unit.
+                    // Dispute DB-only orchestration wraps the entire transaction in its execution strategy.
+                    npgsql.ExecutionStrategy(deps => new TrustSimExecutionStrategy(deps));
                 });
 
             // Đăng ký Interceptor ghi AuditLog và tự động hóa IAuditlog / ISoftDelete
@@ -136,6 +143,16 @@ public static class DependencyInjection
         services.AddScoped<IAuctionRepository, AuctionRepository>();
         services.AddScoped<IBidRepository, BidRepository>();
         services.AddScoped<ITradeTransactionRepository, TradeTransactionRepository>();
+        services.AddScoped<ITransferProofReviewRepository, TransferProofReviewRepository>();
+        services.AddScoped<TrustSimBackend.Application.Features.Dispute.IDisputeWorkflow, DisputeWorkflowService>();
+        services.AddScoped<TrustSimBackend.Application.Features.Dispute.IDisputeSettlementService, DisputeSettlementService>();
+        services.AddOptions<TrustSimBackend.Application.Features.Dispute.DisputeReviewSettings>()
+            .Bind(configuration.GetSection("DisputeReview"))
+            .Validate(x => x.SlaHours > 0 && x.AftercareDays > 0, "Dispute SLA/window must be positive.").ValidateOnStart();
+        services.AddScoped<DisputeOutboxProcessor>();
+        services.AddHostedService<DisputeMaintenanceWorker>();
+        services.AddScoped<Workers.Trade.ITransferProofOutboxProcessor, Workers.Trade.TransferProofOutboxProcessor>();
+        services.AddHostedService<Workers.Trade.TransferProofOutboxBackgroundWorker>();
         services.AddScoped<IDisputeTicketRepository, DisputeTicketRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
@@ -162,6 +179,8 @@ public static class DependencyInjection
 
         // ─── 5. Infrastructure Services ──────────────────────────────
         services.AddHttpContextAccessor();
+        services.AddSingleton<ISystemClock, SystemClock>();
+        services.Configure<TransferProofReviewSettings>(configuration.GetSection(TransferProofReviewSettings.SectionName));
         services.AddScoped<ITelcoVerificationService, MockTelcoVerificationService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IPasswordHasher, PasswordHasher>();
@@ -239,6 +258,8 @@ public static class DependencyInjection
         services.AddScoped<IContractSigningQueueService, ContractSigningQueueService>();
         services.AddHostedService<PdfSigningBackgroundWorker>();
 
+        services.AddSingleton<ISmartCaSessionStore, RedisSmartCaSessionStore>();
+        services.AddSingleton<ISmartCaSignatureVerifier, SmartCaSignatureVerifier>();
         services.AddHttpClient<ISmartCaService, SmartCaService>((sp, client) =>
         {
             var settings = sp.GetRequiredService<IOptions<SmartCaSettings>>().Value;

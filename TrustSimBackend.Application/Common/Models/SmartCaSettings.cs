@@ -68,9 +68,9 @@ public class SmartCaSettings
     }
 
     /// <summary>
-    /// Bật chế độ mô phỏng Sandbox thông minh trong môi trường Dev/Test khi test bằng CCCD nội bộ.
+    /// Bật chế độ mô phỏng Sandbox (mặc định: false). Chỉ được phép kích hoạt rõ ràng trong môi trường Development/Testing.
     /// </summary>
-    public bool EnableSandboxSimulation { get; set; } = true;
+    public bool EnableSandboxSimulation { get; set; } = false;
 
     /// <summary>
     /// Lấy URL Gateway thực tế dựa theo cấu hình Environment hoặc BaseUrl.

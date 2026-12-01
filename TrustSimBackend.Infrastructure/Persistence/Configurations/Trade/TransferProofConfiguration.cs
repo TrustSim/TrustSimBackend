@@ -13,6 +13,9 @@ public class TransferProofConfiguration : IEntityTypeConfiguration<TransferProof
         builder.Property(x => x.Description).HasMaxLength(500);
         builder.Property(x => x.RejectionReason).HasMaxLength(500);
         builder.Property(x => x.IdempotencyKey).HasMaxLength(200);
+        builder.Property(x => x.PriorityReason).HasMaxLength(500);
+        builder.Property(x => x.IsPriority).HasDefaultValue(false);
+        builder.Property(x => x.Version).HasDefaultValue(1L).IsConcurrencyToken();
 
         builder.Property(x => x.ProofStatus)
                .IsRequired()
@@ -46,9 +49,23 @@ public class TransferProofConfiguration : IEntityTypeConfiguration<TransferProof
                .IsRequired(false)
                .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(x => x.AssignedToUser)
+               .WithMany()
+               .HasForeignKey(x => x.AssignedToUserId)
+               .IsRequired(false)
+               .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne(x => x.PrioritySetByUser)
+               .WithMany()
+               .HasForeignKey(x => x.PrioritySetByUserId)
+               .IsRequired(false)
+               .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasIndex(x => x.AuctionId);
         builder.HasIndex(x => x.SimTransferId);
         builder.HasIndex(x => new { x.AuctionId, x.ProofType, x.ProofStatus });
+        builder.HasIndex(x => new { x.ProofStatus, x.AssignedToUserId, x.ReviewDueAt });
+        builder.HasIndex(x => new { x.ProofStatus, x.IsPriority, x.CreatedDate, x.Id });
 
         // Mỗi phiên đấu giá và loại bằng chứng chỉ được phép có tối đa 1 hồ sơ PENDING tại một thời điểm
         builder.HasIndex(x => new { x.AuctionId, x.ProofType })

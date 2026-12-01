@@ -66,7 +66,16 @@ public static class SimTransferMappingHelper
             VerifiedAt: proof.VerifiedAt,
             WithdrawnAt: proof.WithdrawnAt,
             CreatedDate: proof.CreatedDate,
-            Images: images);
+            Images: images,
+            Version: proof.Version,
+            UpdatedAt: proof.UpdatedDate != default ? proof.UpdatedDate : proof.CreatedDate,
+            AssignedToUserId: proof.AssignedToUserId,
+            AssignedToDisplayName: proof.AssignedToUserId.HasValue
+                ? TransferProofReviewStateMapper.ResolveDisplayName(proof.AssignedToUser, proof.AssignedToUserId)
+                : null,
+            ClaimedAt: proof.ClaimedAt,
+            ReviewDueAt: proof.ReviewDueAt,
+            IsPriority: proof.IsPriority);
     }
 
     public static SimTransferDetailsDto BuildSimTransferDetailsDto(

@@ -41,8 +41,37 @@ public class TransferProof : AuditableEntity
 
     public virtual UserAccount? VerifiedByAdmin { get; set; }
 
+    /// <summary>
+    /// Nhân viên đang nhận xử lý (khóa mềm) bộ bằng chứng này.
+    /// </summary>
+    public Guid? AssignedToUserId { get; set; }
+
+    public virtual UserAccount? AssignedToUser { get; set; }
+
+    public DateTime? ClaimedAt { get; set; }
+
+    public DateTime? ReviewDueAt { get; set; }
+
+    public bool IsPriority { get; set; } = false;
+
+    public string? PriorityReason { get; set; }
+
+    public DateTime? PrioritySetAt { get; set; }
+
+    public Guid? PrioritySetByUserId { get; set; }
+
+    public virtual UserAccount? PrioritySetByUser { get; set; }
+
+    /// <summary>
+    /// Optimistic concurrency token tăng đúng 1 mỗi transition hợp lệ.
+    /// </summary>
+    public long Version { get; set; } = 1;
+
     private readonly List<TransferProofImage> _images = new();
     public IReadOnlyCollection<TransferProofImage> Images => _images.AsReadOnly();
+
+    private readonly List<TransferProofReviewEvent> _reviewEvents = new();
+    public IReadOnlyCollection<TransferProofReviewEvent> ReviewEvents => _reviewEvents.AsReadOnly();
 
     /// <summary>
     /// Thêm một hình ảnh bằng chứng vào bộ hồ sơ (chống trùng lặp theo Id và instance).

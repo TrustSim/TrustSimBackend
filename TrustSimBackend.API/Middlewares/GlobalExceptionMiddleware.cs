@@ -27,6 +27,7 @@ public class GlobalExceptionMiddleware
             );
         },
         [typeof(BadRequestException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
+        [typeof(AuctionAlertConflictException)] = ex => (StatusCodes.Status409Conflict, ex.Message, null),
         [typeof(NotFoundException)] = ex => (StatusCodes.Status404NotFound, ex.Message, null),
         [typeof(ForbiddenAccessException)] = ex => (StatusCodes.Status403Forbidden, ex.Message, null),
         [typeof(UnauthorizedException)] = ex => (StatusCodes.Status401Unauthorized, ex.Message, null),
@@ -35,7 +36,7 @@ public class GlobalExceptionMiddleware
         [typeof(ArgumentNullException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
         [typeof(ArgumentException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
         [typeof(InvalidOperationException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
-        [typeof(DbUpdateConcurrencyException)] = ex => (StatusCodes.Status409Conflict, "Giao dịch tài chính đang được xử lý đồng thời bởi một luồng khác. Vui lòng thử lại sau giây lát.", null),
+        [typeof(DbUpdateConcurrencyException)] = ex => (StatusCodes.Status409Conflict, "Dữ liệu đã thay đổi bởi một yêu cầu khác. Vui lòng tải lại và thử lại.", null),
 
         // ─── Các Exception Nghiệp vụ eKYC / Identity Verification ──────────────
         [typeof(IdentityAlreadyVerifiedException)] = ex => (StatusCodes.Status409Conflict, ex.Message, null),
@@ -75,7 +76,7 @@ public class GlobalExceptionMiddleware
                 var details = string.Join(" | ", vEx.Errors.SelectMany(x => x.Value.Select(err => $"{x.Key}: {err}")));
                 _logger.LogWarning("[GlobalExceptionMiddleware] Lỗi ValidationException chi tiết: {Errors}", details);
             }
-            else if (_exceptionHandlers.ContainsKey(ex.GetType()) || _exceptionHandlers.Keys.Any(k => k.IsAssignableFrom(ex.GetType())))
+            else if (ex is TransferProofStateConflictException || _exceptionHandlers.ContainsKey(ex.GetType()) || _exceptionHandlers.Keys.Any(k => k.IsAssignableFrom(ex.GetType())))
             {
                 _logger.LogWarning("[GlobalExceptionMiddleware] Lỗi quy tắc nghiệp vụ ({Type}): {Message}", ex.GetType().Name, ex.Message);
             }
@@ -91,6 +92,30 @@ public class GlobalExceptionMiddleware
     private static async Task HandleExceptionAsync(HttpContext context, Exception exception)
     {
         context.Response.ContentType = "application/json";
+
+        if (exception is TransferProofStateConflictException conflictEx)
+        {
+            context.Response.StatusCode = StatusCodes.Status409Conflict;
+            var conflictResponse = new ApiResponse<object>
+            {
+                Success = false,
+                Message = conflictEx.Message,
+                Data = new
+                {
+                    code = conflictEx.ErrorCode,
+                    latest = conflictEx.Latest
+                },
+                Errors = new List<string> { conflictEx.ErrorCode }
+            };
+
+            var conflictJson = JsonSerializer.Serialize(conflictResponse, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            });
+
+            await context.Response.WriteAsync(conflictJson);
+            return;
+        }
 
         var exceptionType = exception.GetType();
         int statusCode;

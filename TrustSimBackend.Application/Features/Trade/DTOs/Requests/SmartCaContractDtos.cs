@@ -1,9 +1,7 @@
-using System.Collections.Concurrent;
 using System.Text.Json.Serialization;
 using MediatR;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Features.Trade.DTOs.Responses;
-using TrustSimBackend.Domain.Enums;
 
 namespace TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 
@@ -62,6 +60,13 @@ public record InitiateSmartCaContractSignResultDto(
 }
 
 /// <summary>
+/// Truy vấn phiên ký số VNPT SmartCA đang chờ xác nhận của người dùng cho hợp đồng (khôi phục sau reload/restart client).
+/// </summary>
+public record GetPendingSmartCaSignQuery(
+    Guid TradeId,
+    Guid UserId) : IRequest<InitiateSmartCaContractSignResultDto?>;
+
+/// <summary>
 /// Command kiểm tra trạng thái hoặc xử lý Webhook Callback hoàn tất ký số hợp đồng từ VNPT SmartCA.
 /// </summary>
 public record CompleteSmartCaContractSignCommand(
@@ -73,7 +78,8 @@ public record CompleteSmartCaContractSignCommand(
     string? WebhookDocId = null,
     int? WebhookStatusCode = null,
     string? IpAddress = null,
-    string? UserAgent = null) : IRequest<SignContractResultDto>;
+    string? UserAgent = null,
+    string? WebhookSpId = null) : IRequest<SignContractResultDto>;
 
 /// <summary>
 /// Payload Webhook do VNPT SmartCA gọi về SP sau khi người dùng xác nhận ký trên App (Mục 3.5 Tài liệu SmartCA v4.0).
@@ -109,45 +115,4 @@ public class SmartCaWebhookSignedFileItem
 
     [JsonPropertyName("timestamp_signature")]
     public string? TimestampSignature { get; set; }
-}
-
-/// <summary>
-/// Bộ nhớ tạm đồng bộ phiên giao dịch ký hợp đồng SmartCA đang chờ người dùng xác nhận trên App.
-/// </summary>
-public sealed record SmartCaPendingContractSession(
-    Guid TradeId,
-    Guid UserId,
-    SignatureRole Role,
-    string CitizenId,
-    string SerialNumber,
-    string TransactionId,
-    string TranCode,
-    string DocId,
-    string DataToBeSignedHex,
-    string IpAddress,
-    string UserAgent,
-    DateTime CreatedAt);
-
-public static class SmartCaPendingSessionStore
-{
-    private static readonly ConcurrentDictionary<string, SmartCaPendingContractSession> ByKey = new(StringComparer.OrdinalIgnoreCase);
-
-    public static void Save(SmartCaPendingContractSession session)
-    {
-        if (!string.IsNullOrWhiteSpace(session.TranCode))
-        {
-            ByKey[session.TranCode] = session;
-        }
-
-        if (!string.IsNullOrWhiteSpace(session.TransactionId))
-        {
-            ByKey[session.TransactionId] = session;
-        }
-    }
-
-    public static SmartCaPendingContractSession? TryGet(string key)
-    {
-        if (string.IsNullOrWhiteSpace(key)) return null;
-        return ByKey.TryGetValue(key.Trim(), out var session) ? session : null;
-    }
 }

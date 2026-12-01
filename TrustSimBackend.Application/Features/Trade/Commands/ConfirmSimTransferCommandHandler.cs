@@ -1,9 +1,12 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Services;
 using TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 using TrustSimBackend.Application.Features.Trade.DTOs.Responses;
@@ -18,6 +21,8 @@ namespace TrustSimBackend.Application.Features.Trade.Commands;
 
 /// <summary>
 /// Handler xử lý Bên Mua xác nhận đã nhận SIM có sóng, kích hoạt sang tên chính chủ và giải ngân tiền Escrow.
+/// Khi bật strict workflow, tham gia chung parent lock protocol và CHẶN hoàn tất nếu còn bộ bằng chứng PENDING
+/// (tránh bypass khóa mềm / version / audit của hàng đợi duyệt).
 /// </summary>
 public class ConfirmSimTransferCommandHandler : IRequestHandler<ConfirmSimTransferCommand, SimTransferDetailsDto>
 {
@@ -29,6 +34,8 @@ public class ConfirmSimTransferCommandHandler : IRequestHandler<ConfirmSimTransf
     private readonly ICloudStorageService _cloudStorageService;
     private readonly IAuctionDelayQueueService _delayQueue;
     private readonly ILogger<ConfirmSimTransferCommandHandler> _logger;
+    private readonly TransferProofReviewSettings? _settings;
+    private readonly ISystemClock? _clock;
 
     public ConfirmSimTransferCommandHandler(
         IUnitOfWork unitOfWork,
@@ -38,7 +45,9 @@ public class ConfirmSimTransferCommandHandler : IRequestHandler<ConfirmSimTransf
         IPdfSigningService pdfSigningService,
         ICloudStorageService cloudStorageService,
         IAuctionDelayQueueService delayQueue,
-        ILogger<ConfirmSimTransferCommandHandler> logger)
+        ILogger<ConfirmSimTransferCommandHandler> logger,
+        IOptions<TransferProofReviewSettings>? settings = null,
+        ISystemClock? clock = null)
     {
         _unitOfWork = unitOfWork;
         _ledgerService = ledgerService;
@@ -48,20 +57,223 @@ public class ConfirmSimTransferCommandHandler : IRequestHandler<ConfirmSimTransf
         _cloudStorageService = cloudStorageService;
         _delayQueue = delayQueue;
         _logger = logger;
+        _settings = settings?.Value;
+        _clock = clock;
     }
 
     public async Task<SimTransferDetailsDto> Handle(ConfirmSimTransferCommand request, CancellationToken cancellationToken)
     {
-        var trade = await _unitOfWork.TradeTransactions.GetByIdAsync(request.TradeId, cancellationToken);
-        if (trade == null)
+        var enforceStrict = _settings?.EnforceStrictVersionAndAssignment ?? false;
+        var now = _clock?.UtcNow ?? DateTime.UtcNow;
+
+        var initialTrade = await _unitOfWork.TradeTransactions.GetByIdAsync(request.TradeId, cancellationToken);
+        if (initialTrade == null)
         {
             throw new NotFoundException($"Không tìm thấy giao dịch chuyển nhượng có ID '{request.TradeId}'.");
         }
 
-        if (trade.BuyerId != request.UserId)
+        if (initialTrade.BuyerId != request.UserId)
         {
             throw new ForbiddenAccessException("Chỉ có Người Mua mới có quyền bấm xác nhận nhận SIM.");
         }
+
+        if (enforceStrict)
+        {
+            await _unitOfWork.BeginTransactionAsync(cancellationToken);
+            try
+            {
+                // 1. Lấy khóa parent TRƯỚC khi đọc/ra quyết định
+                await _unitOfWork.TransferProofReviews.TryAcquireTradeLockAsync(initialTrade.Id, cancellationToken);
+                _unitOfWork.ClearChangeTracker();
+
+                var lockedTrade = await _unitOfWork.TradeTransactions.GetByIdAsync(request.TradeId, cancellationToken)
+                    ?? throw new NotFoundException($"Không tìm thấy giao dịch chuyển nhượng có ID '{request.TradeId}'.");
+
+                if (lockedTrade.SimTransfer == null)
+                {
+                    await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                    throw new BadRequestException("Tiến trình bàn giao SIM chưa được khởi tạo cho giao dịch này.");
+                }
+
+                var lockedProofs = SimTransferMappingHelper.GetMergedProofs(lockedTrade);
+                if (lockedTrade.SimTransfer.SimTransferStatus == SimTransferStatus.COMPLETED
+                    || lockedTrade.SimTransfer.SimTransferStatus == SimTransferStatus.CANCELLED)
+                {
+                    await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                    var refProof = lockedProofs.FirstOrDefault();
+                    var redacted = refProof != null
+                        ? TransferProofReviewStateMapper.MapToRedactedWithdrawConflictDto(refProof, now)
+                        : new TransferProofWithdrawConflictStateDto(Guid.Empty, lockedTrade.SimTransfer.SimTransferStatus.ToString(), 1, now, now);
+                    throw new TransferProofStateConflictException(
+                        lockedTrade.SimTransfer.SimTransferStatus == SimTransferStatus.COMPLETED
+                            ? "Giao dịch chuyển nhượng SIM này đã hoàn tất trước đó."
+                            : "Giao dịch chuyển nhượng SIM này đã bị hủy bỏ.",
+                        redacted);
+                }
+
+                // 2. Giữ quy tắc bắt buộc seller proof đã được duyệt
+                var hasApprovedSeller = lockedProofs
+                    .Any(p => p.ProofType == TransferProofType.SELLER_HANDOVER && p.ProofStatus == ProofStatus.APPROVED);
+                if (!hasApprovedSeller)
+                {
+                    await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                    throw new BadRequestException("Bằng chứng chuyển nhượng của Người Bán phải được Ban Quản Trị sàn phê duyệt thành công trước khi Người Mua xác nhận nhận SIM.");
+                }
+
+                // 3. ĐÓNG ĐƯỜNG BYPASS: KHÔNG tự duyệt các bộ bằng chứng PENDING bỏ qua soft-lock/version/audit!
+                var pendingProof = lockedProofs.FirstOrDefault(p => p.ProofStatus == ProofStatus.PENDING);
+                if (pendingProof != null)
+                {
+                    await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                    var redacted = TransferProofReviewStateMapper.MapToRedactedWithdrawConflictDto(pendingProof, now);
+                    throw new TransferProofStateConflictException(
+                        "Không thể xác nhận hoàn tất trực tiếp khi đang có bộ bằng chứng chờ Ban Quản Trị duyệt. Vui lòng chờ kết quả duyệt hoặc thu hồi hồ sơ trước.",
+                        redacted);
+                }
+
+                // 4. Hoàn tất giao dịch trong cùng transaction và đẩy side effects vào durable outbox
+                lockedTrade.SimTransfer.SimTransferStatus = SimTransferStatus.COMPLETED;
+                lockedTrade.TradeTransactionStatus = TradeTransactionStatus.Completed;
+                lockedTrade.CompletedAt = now;
+
+                if (lockedTrade.TransferContract == null)
+                {
+                    lockedTrade.TransferContract = new TransferContract
+                    {
+                        Id = Guid.NewGuid(),
+                        TradeTransactionId = lockedTrade.Id,
+                        ContractStatus = ContractStatus.COMPLETED,
+                        DocumentUrl = string.Empty,
+                        DocumentHash = string.Empty
+                    };
+                }
+                else
+                {
+                    lockedTrade.TransferContract.ContractStatus = ContractStatus.COMPLETED;
+                }
+
+                var strictActiveOwnerships = (await _unitOfWork.SimOwnerships.GetActiveOwnershipsBySimNumberIdAsync(lockedTrade.SimNumberId, cancellationToken))?.ToList() ?? new List<SimOwnership>();
+                foreach (var oldOwnership in strictActiveOwnerships.Where(o => o.UserAccountId != lockedTrade.BuyerId))
+                {
+                    oldOwnership.OwnershipStatus = OwnershipStatus.ENDED;
+                    _unitOfWork.SimOwnerships.Update(oldOwnership);
+                }
+
+                if (!strictActiveOwnerships.Any(o => o.UserAccountId == lockedTrade.BuyerId))
+                {
+                    var newBuyerOwnership = new SimOwnership
+                    {
+                        Id = Guid.NewGuid(),
+                        SimNumberId = lockedTrade.SimNumberId,
+                        UserAccountId = lockedTrade.BuyerId,
+                        OwnershipStatus = OwnershipStatus.ACTIVE,
+                        AcquistionType = AcquistionType.AUCTION_TRANSFER
+                    };
+                    await _unitOfWork.SimOwnerships.AddAsync(newBuyerOwnership, cancellationToken);
+                    await _unitOfWork.SimVerifications.AddAsync(new SimVerification
+                    {
+                        Id = Guid.NewGuid(),
+                        SimOwnershipId = newBuyerOwnership.Id,
+                        VerificationStatus = VerificationStatus.VERIFIED,
+                        VerificationMethod = "BUYER_CONFIRMED_RECEIPT",
+                        RequestedAt = now,
+                        VerifiedAt = now
+                    }, cancellationToken);
+                }
+
+                if (lockedTrade.SimNumber != null)
+                {
+                    lockedTrade.SimNumber.SimStatus = SimStatus.TRANSFERRED;
+                    _unitOfWork.SimNumbers.Update(lockedTrade.SimNumber);
+                }
+
+                var strictEscrowAmount = lockedTrade.Escrow?.EscrowAmount ?? 0m;
+                var strictPlatformFee = Math.Round(strictEscrowAmount * SimTransferMappingHelper.DefaultPlatformFeePercent, 2);
+                var strictNetPayout = strictEscrowAmount - strictPlatformFee;
+
+                var strictSellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(lockedTrade.SellerId, cancellationToken)
+                    ?? throw new NotFoundException($"Không tìm thấy ví tiền của người bán ID '{lockedTrade.SellerId}'.");
+                if (strictSellerWallet.WalletStatus == WalletStatus.LOCKED)
+                {
+                    throw new BadRequestException("Ví tiền người bán đang bị khóa kỷ luật, không thể nhận tiền giải ngân.");
+                }
+
+                if (lockedTrade.Escrow != null && (lockedTrade.Escrow.EscrowStatus == EscrowStatus.HELD || lockedTrade.Escrow.EscrowStatus == EscrowStatus.FROZEN) && strictEscrowAmount > 0)
+                {
+                    var journal = await _ledgerService.PostEscrowReleaseAsync(strictSellerWallet.Id, strictEscrowAmount, strictPlatformFee, lockedTrade.Escrow.Id, cancellationToken);
+                    lockedTrade.Escrow.EscrowStatus = EscrowStatus.RELEASED;
+                    lockedTrade.Escrow.ReleasedAt = now;
+                    await _unitOfWork.AuctionTransactions.AddAsync(new AuctionTransaction
+                    {
+                        Id = Guid.NewGuid(),
+                        WalletId = strictSellerWallet.Id,
+                        AuctionId = lockedTrade.AuctionId,
+                        EscrowId = lockedTrade.Escrow.Id,
+                        AuctionTransactionType = AuctionTransactionType.SELLER_PAYOUT,
+                        TransactionStatus = TransactionStatus.COMPLETED,
+                        Amount = strictNetPayout,
+                        BalanceBefore = strictSellerWallet.AvailableBalance - strictNetPayout,
+                        BalanceAfter = strictSellerWallet.AvailableBalance,
+                        LedgerJournalId = journal.Id,
+                        JournalCode = journal.JournalCode,
+                        CreatedAt = now,
+                        CompletedAt = now
+                    }, cancellationToken);
+                }
+
+                strictSellerWallet.WalletStatus = WalletStatus.ACTIVE;
+                strictSellerWallet.FrozenAt = null;
+                strictSellerWallet.FrozenReason = null;
+                _unitOfWork.Wallets.Update(strictSellerWallet);
+
+                await _unitOfWork.TransferProofReviews.TryEnqueueOutboxMessageAsync(new TransferProofOutboxMessage
+                {
+                    DeduplicationKey = $"TRADE_COMPLETE_SIDE_EFFECTS:{lockedTrade.Id:N}",
+                    MessageType = "TRADE_COMPLETE_POST_COMMIT",
+                    TradeId = lockedTrade.Id,
+                    PayloadJson = JsonSerializer.Serialize(new
+                    {
+                        tradeId = lockedTrade.Id,
+                        auctionId = lockedTrade.AuctionId,
+                        escrowAmount = strictEscrowAmount,
+                        platformFeeAmount = strictPlatformFee,
+                        netSellerPayout = strictNetPayout
+                    }),
+                    CreatedAtUtc = now
+                }, cancellationToken);
+
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                await _unitOfWork.CommitTransactionAsync(cancellationToken);
+
+                _unitOfWork.ClearChangeTracker();
+                var fresh = await _unitOfWork.TradeTransactions.GetByIdAsync(request.TradeId, cancellationToken) ?? lockedTrade;
+                return SimTransferMappingHelper.BuildSimTransferDetailsDto(
+                    fresh,
+                    request.UserId,
+                    isAdmin: false,
+                    message: $"Chúc mừng! Đã hoàn tất chuyển quyền sở hữu SIM và giải ngân thành công {strictNetPayout:N0} VNĐ về ví người bán. Biên bản thanh lý đang được hệ thống xử lý hậu kỳ.");
+            }
+            catch (TransferProofStateConflictException)
+            {
+                throw;
+            }
+            catch (NotFoundException)
+            {
+                throw;
+            }
+            catch (BadRequestException)
+            {
+                throw;
+            }
+            catch
+            {
+                await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                throw;
+            }
+        }
+
+        // Legacy non-strict path
+        var trade = initialTrade;
 
         if (trade.SimTransfer == null)
         {
@@ -86,8 +298,6 @@ public class ConfirmSimTransferCommandHandler : IRequestHandler<ConfirmSimTransf
         {
             throw new BadRequestException("Bằng chứng chuyển nhượng của Người Bán phải được Ban Quản Trị sàn phê duyệt thành công trước khi Người Mua xác nhận nhận SIM.");
         }
-
-        var now = DateTime.UtcNow;
 
         // 1. Cập nhật trạng thái chuyển nhượng và giao dịch
         trade.SimTransfer.SimTransferStatus = SimTransferStatus.COMPLETED;

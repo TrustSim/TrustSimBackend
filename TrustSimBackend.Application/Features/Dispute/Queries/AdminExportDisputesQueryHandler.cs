@@ -11,15 +11,19 @@ public class AdminExportDisputesQueryHandler : IRequestHandler<AdminExportDisput
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly IExcelService _excelService;
+    private readonly ICurrentUserService _currentUser;
 
-    public AdminExportDisputesQueryHandler(IUnitOfWork unitOfWork, IExcelService excelService)
+    public AdminExportDisputesQueryHandler(IUnitOfWork unitOfWork, IExcelService excelService, ICurrentUserService currentUser)
     {
         _unitOfWork = unitOfWork;
         _excelService = excelService;
+        _currentUser = currentUser;
     }
 
     public async Task<byte[]> Handle(AdminExportDisputesQuery request, CancellationToken cancellationToken)
     {
+        if (!_currentUser.IsAuthenticated || !string.Equals(_currentUser.Role, "ADMIN", StringComparison.OrdinalIgnoreCase))
+            throw new TrustSimBackend.Application.Common.Exceptions.ForbiddenAccessException("Chỉ quản trị viên được xuất hồ sơ.");
         var filter = request.Filter ?? new DisputeQueryFilter();
         filter.PageIndex = 1;
         filter.PageSize = 100000;

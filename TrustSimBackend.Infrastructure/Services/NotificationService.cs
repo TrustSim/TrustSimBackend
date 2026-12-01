@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -93,7 +94,88 @@ public class NotificationService : INotificationService
         await _unitOfWork.Notifications.AddAsync(notification, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // 2. Push WebSocket Realtime tới phòng cá nhân user_{userId}
+        await DispatchExternalChannelsBestEffortAsync(notification, userId, title, content, resolvedUrl, sendEmail, cancellationToken);
+        return notification;
+    }
+
+    public async Task<bool> TrySendIdempotentNotificationAsync(
+        string idempotencyKey,
+        Guid userId,
+        NotificationType type,
+        string title,
+        string content,
+        string? actionUrl = null,
+        string? referenceType = null,
+        Guid? referenceId = null,
+        object? metadata = null,
+        bool sendEmail = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            throw new ArgumentException("Khóa idempotency thông báo không được rỗng.", nameof(idempotencyKey));
+        }
+
+        var resolvedUrl = actionUrl;
+        if (referenceType == "TradeTransaction" && referenceId.HasValue)
+        {
+            resolvedUrl = await ResolveTradeActionUrlAsync(userId, type, referenceId.Value, resolvedUrl, cancellationToken);
+        }
+
+        var safeTitle = TruncateWithEllipsis(title, MaxTitleLength) ?? string.Empty;
+        var safeContent = TruncateWithEllipsis(content, MaxContentLength) ?? string.Empty;
+        var safeActionUrl = TruncateWithEllipsis(resolvedUrl, MaxActionUrlLength);
+        var safeReferenceType = TruncateWithEllipsis(referenceType, MaxReferenceTypeLength);
+        var metadataJson = SerializeMetadataWithinLimit(metadata, MaxMetadataJsonLength);
+
+        var notification = new Notification
+        {
+            Id = ComputeDeterministicNotificationId(idempotencyKey),
+            UserId = userId,
+            Title = safeTitle,
+            Content = safeContent,
+            NotificationType = type,
+            ReferenceType = safeReferenceType,
+            ReferenceId = referenceId,
+            MetadataJson = metadataJson,
+            ActionUrl = safeActionUrl,
+            IsRead = false,
+            CreatedDate = DateTime.UtcNow
+        };
+
+        // 1. Chèn nguyên tử vào CSDL theo khóa chính xác định (ON CONFLICT DO NOTHING trên PostgreSQL)
+        var inserted = await _unitOfWork.Notifications.TryInsertIdempotentAsync(notification, cancellationToken);
+        if (!inserted)
+        {
+            return false;
+        }
+
+        // 2. Chỉ bên duy nhất chèn DB thành công mới phát kênh ngoài (SignalR & Email chạy best-effort)
+        await DispatchExternalChannelsBestEffortAsync(notification, userId, title, content, resolvedUrl, sendEmail, cancellationToken);
+        return true;
+    }
+
+    public static Guid ComputeDeterministicNotificationId(string idempotencyKey)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"TrustSim:Notification:{idempotencyKey.Trim()}"));
+        Span<byte> bytes = stackalloc byte[16];
+        hash.AsSpan(0, 16).CopyTo(bytes);
+        // RFC 4122 version 5 / variant bits
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x50);
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+        return new Guid(bytes);
+    }
+
+    private async Task DispatchExternalChannelsBestEffortAsync(
+        Notification notification,
+        Guid userId,
+        string title,
+        string content,
+        string? resolvedUrl,
+        bool sendEmail,
+        CancellationToken cancellationToken)
+    {
+        // 2. Push WebSocket Realtime tới phòng cá nhân user_{userId} (best-effort)
         try
         {
             var dto = new NotificationDto
@@ -119,7 +201,7 @@ public class NotificationService : INotificationService
             _logger.LogWarning(ex, "[NotificationService] Lỗi khi push SignalR realtime tới user {UserId}", userId);
         }
 
-        // 3. Gửi Email tự động nếu được yêu cầu (chạy ngầm trong Background Task để không block API)
+        // 3. Gửi Email tự động nếu được yêu cầu (best-effort, chạy ngầm không block và không retry)
         if (sendEmail)
         {
             try
@@ -167,7 +249,7 @@ public class NotificationService : INotificationService
                             <p style='font-size: 12px; color: #94a3b8; text-align: center; margin: 0;'>Đây là email tự động từ Sàn Giao Dịch TrustSim. Vui lòng không phản hồi email này.</p>
                         </div>";
 
-                    // Gửi email bất đồng bộ ngầm, không block luồng xử lý chính của Command
+                    // Gửi email bất đồng bộ ngầm (best-effort), không block luồng xử lý chính của Command
                     _ = Task.Run(async () =>
                     {
                         try
@@ -189,8 +271,6 @@ public class NotificationService : INotificationService
                 _logger.LogWarning(ex, "[NotificationService] Lỗi khi chuẩn bị gửi email tới user {UserId}", userId);
             }
         }
-
-        return notification;
     }
 
     public async Task<int> SendNotificationToRolesAsync(

@@ -1249,6 +1249,9 @@
       <button class="pill-btn" onclick="switchUser('nguyenquan')">
         <span>👤</span> <strong>nguyenquan</strong> (Người Mua/Bán - KYC)
       </button>
+      <button class="pill-btn" onclick="switchUser('draflame')" title="Đăng nhập tài khoản draflame từ DbSeeder">
+        <span>✍️</span> <strong>draflame</strong> (Người Mua - SmartCA)
+      </button>
       <button class="pill-btn" onclick="switchUser('bidder_kinh_doanh')">
         <span>💼</span> <strong>bidder_kinh_doanh</strong> (Người Mua)
       </button>
@@ -1277,6 +1280,9 @@
   <!-- Scenario Quick Selector Bar -->
   <section class="scenario-bar">
     <span class="switcher-label"><i class="fa-solid fa-wand-magic-sparkles"></i> Chọn Kịch Bản Mẫu:</span>
+    <button class="scenario-btn" type="button" onclick="window.location.href='index.html?scenario=draflame-smartca'" title="Tạo phiên mới với draflame là người mua, sau đó quay lại ký SmartCA">
+      ✍️ Tạo giao dịch SmartCA mới cho draflame
+    </button>
     <button class="scenario-btn" onclick="selectScenario('TRD-20261010-002', '41000000-0000-0000-0000-000000000002')">
       ⚡ Kịch bản 1: TRD-20261010-002 (Chờ Ký Số 2 Bên - VNPT SmartCA / OTP)
     </button>
@@ -2119,11 +2125,13 @@
     const demoUsers = {
       'bidder_dai_gia': { pass: 'Password123@', role: 'BUYER', email: 'quanidol6224@gmail.com', fullNameHint: 'phạm hoàng nam' },
       'nguyenquan': { pass: 'Password123@', role: 'BUYER', email: 'nguyenquan06022004@gmail.com', fullNameHint: 'nguyễn quân' },
+      'draflame': { pass: null, role: 'BUYER', email: '', fullNameHint: 'lâm ngọc thanh phú' },
       'bidder_kinh_doanh': { pass: 'Password123@', role: 'BUYER', email: 'kinhdoanh.sim@gmail.com', fullNameHint: 'lê minh tuấn' },
       'seller_vip_phuquy': { pass: 'Password123@', role: 'SELLER', email: 'supperidol6224@gmail.com', fullNameHint: 'trần phú quý' },
       'seller_daiphat': { pass: 'Password123@', role: 'SELLER', email: 'daiphat.telecom@gmail.com', fullNameHint: 'đại phát' },
       'admin': { pass: 'Password123@', role: 'ADMIN', email: 'admin@trustsim.vn', fullNameHint: 'admin' }
     };
+    let draflamePassword = null;
 
     // Predefined Scenarios
     const scenarios = {
@@ -2140,9 +2148,12 @@
 
       if (paramUser && demoUsers[paramUser]) {
         currentUsername = paramUser;
+        document.querySelectorAll('.account-pills .pill-btn').forEach(btn => {
+          btn.classList.toggle('active', btn.getAttribute('onclick')?.includes(paramUser));
+        });
       }
 
-      await loginCurrentUser();
+      if (!(await loginCurrentUser())) return;
 
       if (paramTradeId) {
         currentTradeId = paramTradeId;
@@ -2195,7 +2206,7 @@
       const manualInput = document.getElementById('manualTradeIdInput');
       if (manualInput) manualInput.value = '';
 
-      await loginCurrentUser();
+      if (!(await loginCurrentUser())) return;
       await loadUserTrades();
       if (currentTradeId) {
         await loadContractDetails(currentTradeId);
@@ -2271,6 +2282,12 @@
     // Login API
     async function loginCurrentUser() {
       const cfg = demoUsers[currentUsername] || demoUsers['bidder_dai_gia'];
+      currentToken = '';
+      currentUserId = '';
+      if (currentUsername === 'draflame' && !draflamePassword) {
+        draflamePassword = prompt('Nhập mật khẩu tài khoản draflame (chỉ giữ trong bộ nhớ trang):');
+        if (!draflamePassword) return false;
+      }
       try {
         const res = await fetch(`${backendUrl}/api/Auth/login`, {
           method: 'POST',
@@ -2278,7 +2295,7 @@
           credentials: 'include',
           body: JSON.stringify({
             userNameOrEmail: currentUsername,
-            password: cfg.pass
+            password: currentUsername === 'draflame' ? draflamePassword : cfg.pass
           })
         });
 
@@ -2300,12 +2317,17 @@
           showToast(`Đã đăng nhập: ${currentUsername}`, 'success');
           await loadSmartCaStatus();
           await ensureContractNotifClient().syncSession(true);
+          return true;
         } else {
           showToast(`Đăng nhập thất bại: ${data.message || 'Lỗi server'}`, 'error');
+          if (currentUsername === 'draflame') draflamePassword = null;
+          return false;
         }
       } catch (err) {
+        if (currentUsername === 'draflame') draflamePassword = null;
         console.error('Login error:', err);
         showToast('Không thể kết nối đến máy chủ API: ' + backendUrl, 'error');
+        return false;
       }
     }
 

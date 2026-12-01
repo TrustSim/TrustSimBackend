@@ -83,6 +83,8 @@ public class GetAuctionByIdQueryHandler : IRequestHandler<GetAuctionByIdQuery, A
             SimNumberId = auction.SimNumberId,
             SimPhoneNumber = auction.SimNumber?.PhoneNumber ?? string.Empty,
             CarrierName = auction.SimNumber?.PhonePrefix?.SimCarrier?.CarrierName ?? string.Empty,
+            CarrierId = auction.SimNumber?.PhonePrefix?.SimCarrierId,
+            CategoryIds = auction.SimNumber?.SimCategoryMappings.Select(x => x.SimCategoryId).ToList() ?? new(),
             TotalParticipants = auction.Participants.Count,
             TotalBids = auction.Bids.Count,
 

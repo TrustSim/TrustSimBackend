@@ -8,6 +8,8 @@ namespace TrustSimBackend.Application.Features.Identity.DTOs.Responses;
 public class EkycVerificationResultDto
 {
     public Guid VerificationId { get; set; }
+    public Guid ReviewVersion { get; set; }
+    public DateTime? ReviewExpiresAt { get; set; }
     public Guid UserProfileId { get; set; }
     public VerificationStatus VerificationStatus { get; set; }
     public bool IsAutoApproved { get; set; }

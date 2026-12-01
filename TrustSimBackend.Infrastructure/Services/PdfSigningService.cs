@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.RegularExpressions;
 using iText.Bouncycastle.Cert;
 using iText.Bouncycastle.Crypto;
 using iText.Bouncycastle.X509;
@@ -140,6 +141,268 @@ public class PdfSigningService : IPdfSigningService
             DateTime.UtcNow,
             tsaTime,
             usedTsaAuthority);
+    }
+
+    private static readonly Regex BoundRawHashRegex = new(
+        @"(?:SHA-256\s+tài\s+liệu\s+gốc|SmartCA\s+Raw\s+SHA-256)\s*:\s*([0-9a-fA-F]{64})",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    public Task<PadesVerificationResult> VerifyPdfPadesAsync(
+        byte[] pdfBytes,
+        string? expectedCertificateSerial = null,
+        string? expectedRawDocumentHash = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (pdfBytes == null || pdfBytes.Length == 0)
+        {
+            return Task.FromResult(new PadesVerificationResult(
+                IsValid: false,
+                CertificateSerial: null,
+                SignatureReason: null,
+                SignatureCount: 0,
+                ErrorMessage: "Dữ liệu tệp PDF rỗng, không thể xác minh chữ ký số PAdES."));
+        }
+
+        try
+        {
+            using var ms = new MemoryStream(pdfBytes, writable: false);
+            using var reader = new PdfReader(ms);
+            using var pdfDoc = new PdfDocument(reader);
+            var signatureUtil = new SignatureUtil(pdfDoc);
+            var signatureNames = signatureUtil.GetSignatureNames();
+
+            if (signatureNames == null || signatureNames.Count == 0)
+            {
+                return Task.FromResult(new PadesVerificationResult(
+                    IsValid: false,
+                    CertificateSerial: null,
+                    SignatureReason: null,
+                    SignatureCount: 0,
+                    ErrorMessage: "Tệp PDF không chứa chữ ký số PAdES nào."));
+            }
+
+            string? lastSerial = null;
+            string? lastReason = null;
+            var coversWholeDocument = false;
+
+            foreach (var name in signatureNames)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var pkcs7 = signatureUtil.ReadSignatureData(name);
+                if (pkcs7 == null)
+                {
+                    return Task.FromResult(new PadesVerificationResult(
+                        IsValid: false,
+                        CertificateSerial: null,
+                        SignatureReason: null,
+                        SignatureCount: signatureNames.Count,
+                        ErrorMessage: $"Không thể đọc dữ liệu chữ ký PAdES '{name}'."));
+                }
+
+                if (!pkcs7.VerifySignatureIntegrityAndAuthenticity())
+                {
+                    return Task.FromResult(new PadesVerificationResult(
+                        IsValid: false,
+                        CertificateSerial: null,
+                        SignatureReason: pkcs7.GetReason(),
+                        SignatureCount: signatureNames.Count,
+                        ErrorMessage: $"Chữ ký số PAdES '{name}' không hợp lệ hoặc tệp PDF đã bị chỉnh sửa sau khi niêm phong."));
+                }
+
+                if (signatureUtil.SignatureCoversWholeDocument(name))
+                {
+                    coversWholeDocument = true;
+                }
+
+                var signingCert = pkcs7.GetSigningCertificate();
+                if (signingCert != null)
+                {
+                    lastSerial = signingCert.GetSerialNumber().ToString(16);
+                }
+
+                lastReason = pkcs7.GetReason();
+            }
+
+            var boundRawHash = ExtractBoundRawDocumentHash(lastReason);
+
+            if (!coversWholeDocument)
+            {
+                return Task.FromResult(new PadesVerificationResult(
+                    IsValid: false,
+                    CertificateSerial: lastSerial,
+                    SignatureReason: lastReason,
+                    SignatureCount: signatureNames.Count,
+                    ErrorMessage: "Chữ ký số PAdES không bao phủ toàn bộ tài liệu PDF (có thay đổi chưa được ký sau dấu niêm phong).",
+                    BoundRawDocumentHash: boundRawHash));
+            }
+
+            if (!string.IsNullOrWhiteSpace(expectedCertificateSerial))
+            {
+                var normalizedExpected = expectedCertificateSerial.Trim().TrimStart('0').ToLowerInvariant();
+                var normalizedActual = (lastSerial ?? string.Empty).Trim().TrimStart('0').ToLowerInvariant();
+                if (!string.Equals(normalizedExpected, normalizedActual, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.FromResult(new PadesVerificationResult(
+                        IsValid: false,
+                        CertificateSerial: lastSerial,
+                        SignatureReason: lastReason,
+                        SignatureCount: signatureNames.Count,
+                        ErrorMessage: $"Serial chứng thư PAdES trên PDF ({lastSerial}) không khớp hồ sơ niêm phong ({expectedCertificateSerial}).",
+                        BoundRawDocumentHash: boundRawHash));
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(expectedRawDocumentHash))
+            {
+                var normalizedExpectedRawHash = expectedRawDocumentHash.Trim().ToLowerInvariant();
+                if (string.IsNullOrWhiteSpace(boundRawHash))
+                {
+                    return Task.FromResult(new PadesVerificationResult(
+                        IsValid: false,
+                        CertificateSerial: lastSerial,
+                        SignatureReason: lastReason,
+                        SignatureCount: signatureNames.Count,
+                        ErrorMessage: "Dấu niêm phong PAdES trên PDF không chứa mã băm ràng buộc tới tài liệu gốc đã ký VNPT SmartCA.",
+                        BoundRawDocumentHash: null));
+                }
+
+                if (!string.Equals(boundRawHash, normalizedExpectedRawHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    return Task.FromResult(new PadesVerificationResult(
+                        IsValid: false,
+                        CertificateSerial: lastSerial,
+                        SignatureReason: lastReason,
+                        SignatureCount: signatureNames.Count,
+                        ErrorMessage: $"Mã băm tài liệu gốc ràng buộc trong dấu niêm phong PAdES ({boundRawHash}) không khớp mã băm đã ký VNPT SmartCA ({normalizedExpectedRawHash}).",
+                        BoundRawDocumentHash: boundRawHash));
+                }
+
+                if (!VerifyImmediatePreSealRevisionMatchesHash(pdfBytes, pdfDoc, reader, normalizedExpectedRawHash))
+                {
+                    return Task.FromResult(new PadesVerificationResult(
+                        IsValid: false,
+                        CertificateSerial: lastSerial,
+                        SignatureReason: lastReason,
+                        SignatureCount: signatureNames.Count,
+                        ErrorMessage: "Nội dung byte của phiên bản PDF ngay trước lần niêm phong PAdES cuối cùng không khớp mã băm SHA-256 đã ký VNPT SmartCA (tệp PDF được niêm phong không phải là bản PDF hai bên đã ký).",
+                        BoundRawDocumentHash: boundRawHash));
+                }
+            }
+
+            return Task.FromResult(new PadesVerificationResult(
+                IsValid: true,
+                CertificateSerial: lastSerial,
+                SignatureReason: lastReason,
+                SignatureCount: signatureNames.Count,
+                ErrorMessage: null,
+                BoundRawDocumentHash: boundRawHash));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[PdfSigner] Xác minh chữ ký số PAdES trên PDF thất bại.");
+            return Task.FromResult(new PadesVerificationResult(
+                IsValid: false,
+                CertificateSerial: null,
+                SignatureReason: null,
+                SignatureCount: 0,
+                ErrorMessage: $"Lỗi xác minh cấu trúc/chữ ký PDF PAdES: {ex.Message}"));
+        }
+    }
+
+    private static readonly byte[] PdfEofMarker = "%%EOF"u8.ToArray();
+    private static readonly byte[] PdfStartXrefMarker = "startxref"u8.ToArray();
+
+    /// <summary>
+    /// Xác định ranh giới CHÍNH XÁC của phiên bản PDF NGAY TRƯỚC lần niêm phong PAdES cuối cùng dựa trên cấu trúc PDF:
+    /// đọc /Prev trong trailer của bản cập nhật cuối cùng (trỏ tới bảng/stream xref của phiên bản ngay trước đó),
+    /// xác nhận mốc startxref và %%EOF đầu tiên thuộc đúng phiên bản đó (nằm trước lastXref), rồi băm SHA-256 đúng lát cắt [0..end].
+    /// Tuyệt đối không quét các phiên bản cũ hơn nằm trước /Prev, nên nếu A → cập nhật incremental thành B → niêm phong B,
+    /// chỉ hash(B) được đối chiếu và hash(A) sẽ bị từ chối.
+    /// </summary>
+    private static bool VerifyImmediatePreSealRevisionMatchesHash(
+        byte[] signedPdfBytes,
+        PdfDocument pdfDoc,
+        PdfReader reader,
+        string expectedRawHashHex)
+    {
+        var lastXref = reader.GetLastXref();
+        var prevNumber = pdfDoc.GetTrailer()?.GetAsNumber(PdfName.Prev);
+        if (prevNumber == null)
+        {
+            return false;
+        }
+
+        var prevXrefOffset = prevNumber.LongValue();
+        if (prevXrefOffset <= 0 || lastXref <= prevXrefOffset || lastXref > signedPdfBytes.Length)
+        {
+            return false;
+        }
+
+        var span = signedPdfBytes.AsSpan();
+        var immediateRevRegion = span.Slice((int)prevXrefOffset, (int)(lastXref - prevXrefOffset));
+
+        // Xác nhận tồn tại từ khóa startxref trong phần trailer của đúng phiên bản ngay trước đó
+        var startXrefRelIdx = immediateRevRegion.IndexOf(PdfStartXrefMarker);
+        if (startXrefRelIdx < 0)
+        {
+            return false;
+        }
+
+        var afterStartXref = immediateRevRegion.Slice(startXrefRelIdx + PdfStartXrefMarker.Length);
+        var eofRelIdx = afterStartXref.IndexOf(PdfEofMarker);
+        if (eofRelIdx < 0)
+        {
+            return false;
+        }
+
+        // Đây là ranh giới %%EOF duy nhất của phiên bản ngay trước bước niêm phong PAdES cuối cùng
+        var immediatePreSealEofEnd = (int)prevXrefOffset + startXrefRelIdx + PdfStartXrefMarker.Length + eofRelIdx + PdfEofMarker.Length;
+
+        // Cho phép đúng ký tự kết thúc dòng chuẩn PDF ngay sau %%EOF: không EOL, \n, \r, hoặc \r\n
+        var candidateLengths = new List<int>(4) { immediatePreSealEofEnd };
+        if (immediatePreSealEofEnd < lastXref &&
+            (span[immediatePreSealEofEnd] == (byte)'\n' || span[immediatePreSealEofEnd] == (byte)'\r'))
+        {
+            candidateLengths.Add(immediatePreSealEofEnd + 1);
+            if (span[immediatePreSealEofEnd] == (byte)'\r' &&
+                immediatePreSealEofEnd + 1 < lastXref &&
+                span[immediatePreSealEofEnd + 1] == (byte)'\n')
+            {
+                candidateLengths.Add(immediatePreSealEofEnd + 2);
+            }
+        }
+
+        foreach (var len in candidateLengths)
+        {
+            if (len >= signedPdfBytes.Length)
+            {
+                continue;
+            }
+
+            var candidateHash = Convert.ToHexString(SHA256.HashData(span.Slice(0, len))).ToLowerInvariant();
+            if (string.Equals(candidateHash, expectedRawHashHex, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? ExtractBoundRawDocumentHash(string? signatureReason)
+    {
+        if (string.IsNullOrWhiteSpace(signatureReason))
+        {
+            return null;
+        }
+
+        var match = BoundRawHashRegex.Match(signatureReason);
+        return match.Success ? match.Groups[1].Value.ToLowerInvariant() : null;
     }
 
     /// <summary>

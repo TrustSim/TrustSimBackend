@@ -14,6 +14,8 @@ using TrustSimBackend.Domain.Entities.System;
 using TrustSimBackend.Domain.Entities.Trade;
 using TrustSimBackend.Domain.Repositories;
 using TrustSimBackend.Infrastructure.Persistence.Interceptors;
+using TrustSimBackend.Application.Common.Exceptions;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace TrustSimBackend.Infrastructure.Persistence;
 
@@ -29,6 +31,8 @@ public class TrustSimDbContext : IdentityDbContext<UserAccount, IdentityRole<Gui
     public DbSet<TransferContract> TransferContracts => Set<TransferContract>();
     public DbSet<TransferProof> TransferProofs => Set<TransferProof>();
     public DbSet<TransferProofImage> TransferProofImages => Set<TransferProofImage>();
+    public DbSet<TransferProofReviewEvent> TransferProofReviewEvents => Set<TransferProofReviewEvent>();
+    public DbSet<TransferProofOutboxMessage> TransferProofOutboxMessages => Set<TransferProofOutboxMessage>();
     public DbSet<DigitalSignature> DigitalSignatures => Set<DigitalSignature>();
     #endregion
 
@@ -62,6 +66,9 @@ public class TrustSimDbContext : IdentityDbContext<UserAccount, IdentityRole<Gui
     #endregion
 
     #region Auction DbSets
+    public DbSet<AuctionAlertPreference> AuctionAlertPreferences => Set<AuctionAlertPreference>();
+    public DbSet<AuctionAlertEvent> AuctionAlertEvents => Set<AuctionAlertEvent>();
+    public DbSet<AuctionAlertDelivery> AuctionAlertDeliveries => Set<AuctionAlertDelivery>();
     public DbSet<Auction> Auctions => Set<Auction>();
     public DbSet<Bid> Bids => Set<Bid>();
     public DbSet<AuctionParticipant> AuctionParticipants => Set<AuctionParticipant>();
@@ -74,6 +81,11 @@ public class TrustSimDbContext : IdentityDbContext<UserAccount, IdentityRole<Gui
     #region Dispute DbSets
     public DbSet<DisputeTicket> DisputeTickets => Set<DisputeTicket>();
     public DbSet<DisputeProof> DisputeProofs => Set<DisputeProof>();
+    public DbSet<DisputeEvent> DisputeEvents => Set<DisputeEvent>();
+    public DbSet<DisputeAsset> DisputeAssets => Set<DisputeAsset>();
+    public DbSet<TradeDisputeHold> TradeDisputeHolds => Set<TradeDisputeHold>();
+    public DbSet<DisputeOutboxMessage> DisputeOutboxMessages => Set<DisputeOutboxMessage>();
+    public DbSet<DisputeFinancialSettlement> DisputeFinancialSettlements => Set<DisputeFinancialSettlement>();
     #endregion
 
     #region System DbSets
@@ -147,8 +159,101 @@ public class TrustSimDbContext : IdentityDbContext<UserAccount, IdentityRole<Gui
 
     // Thực thi Interface IUnitOfWork
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        => Database.CurrentTransaction == null
+            ? await Database.CreateExecutionStrategy().ExecuteAsync(() => SaveGuardedAsync(cancellationToken))
+            : await SaveGuardedAsync(cancellationToken);
+
+    private async Task<int> SaveGuardedAsync(CancellationToken cancellationToken)
     {
-        // TODO: Xử lý bắn Domain Events trước khi gọi base.SaveChangesAsync()
-        return await base.SaveChangesAsync(cancellationToken);
+        // This runs before the same SaveChanges transaction as auction creation, including non-HTTP writers.
+        foreach (var entry in ChangeTracker.Entries<Auction>().Where(x => x.State == EntityState.Added).ToArray())
+        {
+            if (!AuctionAlertEvents.Local.Any(x => x.AuctionId == entry.Entity.Id))
+                AuctionAlertEvents.Add(new AuctionAlertEvent { AuctionId = entry.Entity.Id,
+                    DueAtUtc = entry.Entity.RegistrationStartAt, CreatedAtUtc = DateTime.UtcNow });
+        }
+        if (ChangeTracker.Entries<DisputeEvent>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Dispute events are append-only.");
+        if (ChangeTracker.Entries<DisputeFinancialSettlement>().Any(x => x.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Dispute settlements are append-only.");
+        var ids = ChangeTracker.Entries<TradeTransaction>().Where(x => x.State == EntityState.Modified).Select(x => x.Entity.Id)
+            .Concat(ChangeTracker.Entries<SimTransfer>().Where(x => x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).Select(x => x.Entity.TradeTransactionId))
+            .Concat(ChangeTracker.Entries<Escrow>().Where(x => x.State is EntityState.Modified or EntityState.Deleted).Select(x => x.Entity.TradeTransactionId)).ToHashSet();
+        var auctionIds = ChangeTracker.Entries<TransferProof>().Where(x => x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Select(x => x.Entity.AuctionId).ToArray();
+        if (auctionIds.Length > 0)
+            foreach (var id in await TradeTransactions.Where(x => auctionIds.Contains(x.AuctionId)).Select(x => x.Id).ToListAsync(cancellationToken)) ids.Add(id);
+        var escrowIds = ChangeTracker.Entries<LedgerJournal>().Where(x => x.State == EntityState.Added && x.Entity.ReferenceType == "Escrow"
+                && x.Entity.ReferenceId.HasValue && x.Entity.TransactionType is Domain.Enums.LedgerTransactionType.ESCROW_RELEASE or Domain.Enums.LedgerTransactionType.ESCROW_REFUND)
+            .Select(x => x.Entity.ReferenceId!.Value).ToArray();
+        if (escrowIds.Length > 0)
+            foreach (var id in await Escrows.Where(x => escrowIds.Contains(x.Id)).Select(x => x.TradeTransactionId).ToListAsync(cancellationToken)) ids.Add(id);
+        await using var tx = ids.Count > 0 && Database.IsRelational() && Database.CurrentTransaction == null
+            ? await Database.BeginTransactionAsync(cancellationToken) : null;
+        try
+        {
+            foreach (var id in ids.OrderBy(x => x))
+            {
+                await LockDisputeTradeAsync(id, cancellationToken);
+                if (DisputeResumeTradeId != id) await EnsureTradeNotHeldAsync(id, cancellationToken);
+            }
+            if (escrowIds.Length > 0)
+            {
+                if (escrowIds.Distinct().Count() != escrowIds.Length)
+                    throw new DisputeStateConflictException("Không thể chi một khoản ký quỹ nhiều lần trong cùng giao dịch.", new { code = "ESCROW_ALREADY_SETTLED" });
+                var settled = await Escrows.AsNoTracking().Where(x => escrowIds.Contains(x.Id)
+                    && x.EscrowStatus != Domain.Enums.EscrowStatus.HELD && x.EscrowStatus != Domain.Enums.EscrowStatus.FROZEN)
+                    .Select(x => new { EscrowId = x.Id, Status = x.EscrowStatus.ToString() }).FirstOrDefaultAsync(cancellationToken);
+                var alreadyPosted = await LedgerJournals.AsNoTracking().AnyAsync(x => x.ReferenceType == "Escrow"
+                    && x.ReferenceId.HasValue && escrowIds.Contains(x.ReferenceId.Value)
+                    && (x.TransactionType == Domain.Enums.LedgerTransactionType.ESCROW_RELEASE || x.TransactionType == Domain.Enums.LedgerTransactionType.ESCROW_REFUND), cancellationToken);
+                if (settled != null || alreadyPosted)
+                    throw new DisputeStateConflictException("Khoản ký quỹ đã được xử lý hoặc không còn được giữ; không thể chi lần nữa.",
+                        (object?)settled ?? new { code = "ESCROW_ALREADY_SETTLED" });
+            }
+            foreach (var escrowEntry in ChangeTracker.Entries<Escrow>().Where(x => x.State == EntityState.Modified))
+            {
+                var previous = await Escrows.AsNoTracking().Where(x => x.Id == escrowEntry.Entity.Id)
+                    .Select(x => new { x.EscrowStatus, x.EscrowAmount }).SingleOrDefaultAsync(cancellationToken);
+                if (previous != null && previous.EscrowStatus is Domain.Enums.EscrowStatus.RELEASED or Domain.Enums.EscrowStatus.REFUNDED
+                    && (previous.EscrowStatus != escrowEntry.Entity.EscrowStatus || previous.EscrowAmount != escrowEntry.Entity.EscrowAmount))
+                    throw new DisputeStateConflictException("Không được ghi đè khoản ký quỹ đã kết thúc.", new { escrowEntry.Entity.Id, Status = previous.EscrowStatus.ToString() });
+            }
+            var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess: tx == null, cancellationToken);
+            if (tx != null)
+            {
+                await tx.CommitAsync(cancellationToken);
+                ChangeTracker.AcceptAllChanges();
+            }
+            return result;
+        }
+        finally { DisputeResumeTradeId = null; }
+    }
+
+    internal Guid? DisputeResumeTradeId { get; set; }
+    internal Guid? DisputeSettlementTradeId { get; set; }
+
+    public async Task LockDisputeTradeAsync(Guid tradeId, CancellationToken ct)
+    {
+        if (!Database.IsRelational()) return;
+        if (Database.CurrentTransaction == null) throw new InvalidOperationException("Trade lock requires a transaction.");
+        var entity = Model.FindEntityType(typeof(TradeTransaction))!;
+        var table = entity.GetTableName()!;
+        var schema = entity.GetSchema();
+        var column = entity.FindProperty(nameof(TradeTransaction.Id))!.GetColumnName(StoreObjectIdentifier.Table(table, schema));
+        static string Quote(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
+        var qualified = schema == null ? Quote(table) : Quote(schema) + "." + Quote(table);
+        var sql = $"SELECT {Quote(column!)} FROM {qualified} WHERE {Quote(column!)} = @p0 FOR UPDATE";
+        await Database.SqlQueryRaw<Guid>(sql,
+            new Npgsql.NpgsqlParameter("p0", tradeId)).ToListAsync(ct);
+    }
+
+    public async Task EnsureTradeNotHeldAsync(Guid tradeId, CancellationToken ct)
+    {
+        // Only the authorized settlement orchestrator sets this scope while owning the trade transaction.
+        if (DisputeSettlementTradeId == tradeId && (!Database.IsRelational() || Database.CurrentTransaction != null)) return;
+        var hold = await TradeDisputeHolds.AsNoTracking().Where(x => x.TradeId == tradeId && x.ReleasedAtUtc == null)
+            .Select(x => new { x.TicketId, IsOnHold = true }).FirstOrDefaultAsync(ct);
+        if (hold != null) throw new DisputeStateConflictException("Giao dịch đang tạm dừng để xử lý phản ánh.", hold, "TRADE_ON_DISPUTE_HOLD");
     }
 }
