@@ -205,7 +205,7 @@ public class AuctionAlertTests
     public async Task MigrationDownUpAndAuctionTransactionRollback_ShouldLeaveNoOrphanEvent()
     {
         await using var f = new Schema(); await f.Init(); await using var db = f.Context();
-        var generator = db.GetService<IMigrationsSqlGenerator>(); var m = new AddAuctionMatchAlerts();
+        var generator = db.GetService<IMigrationsSqlGenerator>(); var m = new InitialCreate();
         foreach (var c in generator.Generate(m.DownOperations, db.Model)) await db.Database.ExecuteSqlRawAsync(c.CommandText);
         foreach (var c in generator.Generate(m.UpOperations, db.Model)) await db.Database.ExecuteSqlRawAsync(c.CommandText);
         await f.Preference(); var id = await f.Auction();

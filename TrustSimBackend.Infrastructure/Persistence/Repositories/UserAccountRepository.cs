@@ -25,7 +25,7 @@ public class UserAccountRepository : IUserAccountRepository
         return await _context.UserAccounts
             .Include(u => u.UserProfile)
             .Include(u => u.Wallet)
-            .Include(u => u.UserSecurityProfile)
+            .Include(u => u.UserSecurityProfiles)
             .FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
     }
 
@@ -34,7 +34,7 @@ public class UserAccountRepository : IUserAccountRepository
         return await _context.UserAccounts
             .Include(u => u.UserProfile)
             .Include(u => u.Wallet)
-            .Include(u => u.UserSecurityProfile)
+            .Include(u => u.UserSecurityProfiles)
             .FirstOrDefaultAsync(u => u.UserName != null && EF.Functions.ILike(u.UserName, userName), cancellationToken);
     }
 
@@ -43,7 +43,7 @@ public class UserAccountRepository : IUserAccountRepository
         return await _context.UserAccounts
             .Include(u => u.UserProfile)
             .Include(u => u.Wallet)
-            .Include(u => u.UserSecurityProfile)
+            .Include(u => u.UserSecurityProfiles)
             .FirstOrDefaultAsync(u => u.Email != null && EF.Functions.ILike(u.Email, email), cancellationToken);
     }
 
@@ -52,7 +52,7 @@ public class UserAccountRepository : IUserAccountRepository
         return await _context.UserAccounts
             .Include(u => u.UserProfile)
             .Include(u => u.Wallet)
-            .Include(u => u.UserSecurityProfile)
+            .Include(u => u.UserSecurityProfiles)
             .FirstOrDefaultAsync(u => (u.UserName != null && EF.Functions.ILike(u.UserName, identifier)) || (u.Email != null && EF.Functions.ILike(u.Email, identifier)), cancellationToken);
     }
 
@@ -95,7 +95,7 @@ public class UserAccountRepository : IUserAccountRepository
         var query = _context.UserAccounts
             .Include(u => u.UserProfile)
             .Include(u => u.Wallet)
-            .Include(u => u.UserSecurityProfile)
+            .Include(u => u.UserSecurityProfiles)
             .AsNoTracking()
             .Where(u => !u.IsDeleted);
 
@@ -160,5 +160,41 @@ public class UserAccountRepository : IUserAccountRepository
         {
             _context.UserAccounts.Update(userAccount);
         }
+    }
+
+    public async Task<IReadOnlyList<UserSecurityProfile>> GetSecurityProfilesByUserIdAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        return await _context.UserSecurityProfiles
+            .Where(p => p.UserAccountId == userId)
+            .OrderByDescending(p => p.IsActive)
+            .ThenByDescending(p => p.KeyGeneratedAt)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<UserSecurityProfile?> GetSecurityProfileByIdAsync(Guid profileId, CancellationToken cancellationToken = default)
+    {
+        return await _context.UserSecurityProfiles
+            .FirstOrDefaultAsync(p => p.Id == profileId, cancellationToken);
+    }
+
+    public async Task AddSecurityProfileAsync(UserSecurityProfile profile, CancellationToken cancellationToken = default)
+    {
+        await _context.UserSecurityProfiles.AddAsync(profile, cancellationToken);
+    }
+
+    public void RemoveSecurityProfile(UserSecurityProfile profile)
+    {
+        _context.UserSecurityProfiles.Remove(profile);
+    }
+
+    public async Task<bool> HasUserSignedAnyContractWithProfileAsync(Guid userId, string publicKey, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(publicKey))
+        {
+            return false;
+        }
+
+        return await _context.DigitalSignatures
+            .AnyAsync(s => s.UserId == userId && s.PublicKey == publicKey, cancellationToken);
     }
 }

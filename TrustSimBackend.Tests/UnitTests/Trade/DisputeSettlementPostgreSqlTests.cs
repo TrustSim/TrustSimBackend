@@ -122,7 +122,7 @@ public class DisputeSettlementPostgreSqlTests
     {
         await using var schema = new Schema(); await schema.Init();
         await using var f = new DisputeSettlementTests.Fixture(schema.Context());
-        var generator = f.Db.GetService<IMigrationsSqlGenerator>(); var migration = new AddDisputeFinancialSettlement();
+        var generator = f.Db.GetService<IMigrationsSqlGenerator>(); var migration = new InitialCreate();
         foreach (var command in generator.Generate(migration.DownOperations, f.Db.Model)) await f.Db.Database.ExecuteSqlRawAsync(command.CommandText);
         foreach (var command in generator.Generate(migration.UpOperations, f.Db.Model)) await f.Db.Database.ExecuteSqlRawAsync(command.CommandText);
         await f.Init(sellerDeposit: 20, resolutionNotes: "Đã xác minh kết quả công khai: " + new string('ấ', 1900));

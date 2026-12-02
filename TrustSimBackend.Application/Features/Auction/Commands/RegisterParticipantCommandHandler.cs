@@ -14,19 +14,27 @@ public class RegisterParticipantCommandHandler : IRequestHandler<RegisterPartici
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILedgerService _ledgerService;
     private readonly IRedisAuctionCacheService? _redisCache;
+    private readonly IUserSigningEligibilityService? _signingEligibility;
 
     public RegisterParticipantCommandHandler(
         IUnitOfWork unitOfWork,
         ILedgerService ledgerService,
-        IRedisAuctionCacheService? redisCache = null)
+        IRedisAuctionCacheService? redisCache = null,
+        IUserSigningEligibilityService? signingEligibility = null)
     {
         _unitOfWork = unitOfWork;
         _ledgerService = ledgerService;
         _redisCache = redisCache;
+        _signingEligibility = signingEligibility;
     }
 
     public async Task<bool> Handle(RegisterParticipantCommand request, CancellationToken cancellationToken)
     {
+        if (_signingEligibility != null)
+        {
+            await _signingEligibility.EnsureCanParticipateInAuctionAsync(request.UserId, cancellationToken);
+        }
+
         var auction = await _unitOfWork.Auctions.GetByIdAsync(request.AuctionId, cancellationToken);
         if (auction == null)
         {

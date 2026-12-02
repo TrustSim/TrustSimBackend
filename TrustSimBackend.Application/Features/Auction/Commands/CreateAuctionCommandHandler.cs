@@ -22,6 +22,7 @@ public class CreateAuctionCommandHandler : IRequestHandler<CreateAuctionCommand,
     private readonly IAuctionDelayQueueService _delayQueue;
     private readonly ILedgerService _ledgerService;
     private readonly SellerDepositSettings _depositSettings;
+    private readonly IUserSigningEligibilityService? _signingEligibility;
 
     public CreateAuctionCommandHandler(
         IUnitOfWork unitOfWork,
@@ -29,7 +30,8 @@ public class CreateAuctionCommandHandler : IRequestHandler<CreateAuctionCommand,
         IAuctionRealtimeNotifier realtimeNotifier,
         IAuctionDelayQueueService delayQueue,
         ILedgerService ledgerService,
-        IOptions<SellerDepositSettings> depositOptions)
+        IOptions<SellerDepositSettings> depositOptions,
+        IUserSigningEligibilityService? signingEligibility = null)
     {
         _unitOfWork = unitOfWork;
         _auctionFactory = auctionFactory;
@@ -37,10 +39,16 @@ public class CreateAuctionCommandHandler : IRequestHandler<CreateAuctionCommand,
         _delayQueue = delayQueue;
         _ledgerService = ledgerService;
         _depositSettings = depositOptions.Value;
+        _signingEligibility = signingEligibility;
     }
 
     public async Task<AuctionDto> Handle(CreateAuctionCommand request, CancellationToken cancellationToken)
     {
+        if (_signingEligibility != null)
+        {
+            await _signingEligibility.EnsureCanParticipateInAuctionAsync(request.AuthorId, cancellationToken);
+        }
+
         var sim = await _unitOfWork.SimNumbers.GetByIdAsync(request.SimNumberId, cancellationToken);
         if (sim == null)
         {

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using Microsoft.AspNetCore.Identity;
 using TrustSimBackend.Domain.Base;
 using TrustSimBackend.Domain.Entities.Sim;
@@ -21,6 +22,19 @@ namespace TrustSimBackend.Domain.Entities.Identity
 
         /// <summary>Vai trò của người dùng trong hệ thống: USER, ADMIN, hoặc CONSULTANT.</summary>
         public UserRole Role { get; set; } = UserRole.USER;
+
+        // --- Transaction PIN Security (PBKDF2/Argon2/BCrypt Hash, never plaintext) ---
+        /// <summary>Mã băm một chiều của mã PIN 6 số dùng để xác thực thao tác nhạy cảm và ký hợp đồng.</summary>
+        public string? TransactionPinHash { get; set; }
+
+        /// <summary>Thời điểm thiết lập hoặc thay đổi mã PIN gần nhất (UTC).</summary>
+        public DateTime? PinUpdatedAt { get; set; }
+
+        /// <summary>Số lần nhập sai mã PIN liên tiếp.</summary>
+        public int PinFailedAttempts { get; set; }
+
+        /// <summary>Thời điểm hết khóa tạm thời do nhập sai mã PIN nhiều lần (UTC).</summary>
+        public DateTime? PinLockedUntil { get; set; }
 
         /// <summary>Thuộc tính ánh xạ tương thích ngược với UserEmail.</summary>
         public string UserEmail 
@@ -49,8 +63,14 @@ namespace TrustSimBackend.Domain.Entities.Identity
         /// <summary>Thông tin cá nhân (họ tên, CCCD, địa chỉ...) liên kết 1-1 với tài khoản này.</summary>
         public virtual UserProfile? UserProfile { get; set; }
 
-        /// <summary>Hồ sơ bảo mật chứa cặp khóa ký số (Public Key / Encrypted Private Key) liên kết 1-1.</summary>
-        public virtual UserSecurityProfile? UserSecurityProfile { get; set; }
+        /// <summary>Danh sách hồ sơ chữ ký số của tài khoản (1-N, tại một thời điểm tối đa 1 hồ sơ IsActive = true).</summary>
+        public virtual ICollection<UserSecurityProfile> UserSecurityProfiles { get; set; } = new List<UserSecurityProfile>();
+
+        /// <summary>Thuộc tính tiện ích trả về chữ ký số đang kích hoạt (tương thích ngược).</summary>
+        [NotMapped]
+        public UserSecurityProfile? UserSecurityProfile =>
+            UserSecurityProfiles.FirstOrDefault(p => p.IsActive && p.UserSecurityProfileStatus == UserSecurityProfileStatus.ACTIVE)
+            ?? UserSecurityProfiles.FirstOrDefault();
 
         /// <summary>Danh sách lịch sử quyền sở hữu SIM của tài khoản này (1-N).</summary>
         public virtual ICollection<SimOwnership> SimOwnerships { get; set; } = new List<SimOwnership>();
