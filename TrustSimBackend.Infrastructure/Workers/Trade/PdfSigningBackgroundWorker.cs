@@ -318,6 +318,7 @@ public class PdfSigningBackgroundWorker : BackgroundService
         var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
         var sessionStore = scope.ServiceProvider.GetService<ISmartCaSessionStore>();
         var signatureVerifier = scope.ServiceProvider.GetService<ISmartCaSignatureVerifier>();
+        var mobileSigningService = scope.ServiceProvider.GetService<IUserMobileSigningService>();
 
         var trade = await unitOfWork.TradeTransactions.GetByIdAsync(tradeId, ct);
         if (trade == null) return;
@@ -359,6 +360,7 @@ public class PdfSigningBackgroundWorker : BackgroundService
                 pdfContractService,
                 sessionStore,
                 signatureVerifier,
+                mobileSigningService,
                 ct);
             var stampBoxes = await pdfContractService.GetStampBoxesAsync(trade.Id, isAutoEnforced, ct);
             var sealReason = !string.IsNullOrWhiteSpace(smartCaSignedHash)
@@ -654,12 +656,93 @@ public class PdfSigningBackgroundWorker : BackgroundService
         IPdfContractService pdfContractService,
         ISmartCaSessionStore? sessionStore,
         ISmartCaSignatureVerifier? signatureVerifier,
+        IUserMobileSigningService? mobileSigningService,
         CancellationToken ct)
     {
         if (isAutoEnforced)
         {
             return (await pdfContractService.GenerateRawPdfBytesAsync(trade.Id, isAutoEnforced: true, ct), null);
         }
+
+        // Nhánh 1: Chữ ký số In-App SoftHSMv2 (SOFTHSM_MOBILE)
+        var inAppSignatures = trade.TransferContract?.DigitalSignatures
+            .Where(s => string.Equals(s.AuthMethod, "SOFTHSM_MOBILE", StringComparison.OrdinalIgnoreCase))
+            .ToList() ?? new List<DigitalSignature>();
+
+        var inAppBuyer = inAppSignatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.BUYER);
+        var inAppSeller = inAppSignatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
+
+        if (inAppBuyer != null && inAppSeller != null)
+        {
+            if (mobileSigningService == null)
+            {
+                throw new ContractSealingPermanentException(
+                    $"Không thể niêm phong hợp đồng {trade.TradeTransactionCode}: thiếu dịch vụ xác minh chữ ký SoftHSM Mobile.");
+            }
+
+            var inAppParties = new[] { inAppBuyer, inAppSeller };
+            var inAppEvidence = new List<(DigitalSignature Signature, string SignedHash, string HsmKeyLabel)>(2);
+
+            foreach (var sig in inAppParties)
+            {
+                var signedHash = TryExtractAuditProperty(sig.AuditMetadataJson, "SignedDocumentHash")?.Trim().ToLowerInvariant();
+                var hsmKeyLabel = TryExtractAuditProperty(sig.AuditMetadataJson, "HsmKeyLabel")?.Trim();
+
+                if (string.IsNullOrWhiteSpace(signedHash) || signedHash.Length != 64)
+                {
+                    throw new ContractSealingPermanentException(
+                        $"Không thể niêm phong hợp đồng {trade.TradeTransactionCode}: thiếu SignedDocumentHash của {sig.SignatureRole}.");
+                }
+
+                if (string.IsNullOrWhiteSpace(hsmKeyLabel) || string.IsNullOrWhiteSpace(sig.CryptographicSignature))
+                {
+                    throw new ContractSealingPermanentException(
+                        $"Không thể niêm phong hợp đồng {trade.TradeTransactionCode}: thiếu HsmKeyLabel hoặc chữ ký mật mã của {sig.SignatureRole}.");
+                }
+
+                inAppEvidence.Add((sig, signedHash, hsmKeyLabel));
+            }
+
+            var inAppDistinctHashes = inAppEvidence.Select(e => e.SignedHash).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (inAppDistinctHashes.Count != 1)
+            {
+                throw new ContractSealingPermanentException(
+                    $"Không thể niêm phong hợp đồng {trade.TradeTransactionCode}: mã băm tài liệu giữa Bên Mua và Bên Bán không thống nhất.");
+            }
+
+            var expectedHash = inAppDistinctHashes[0];
+            var inAppSnapshot = sessionStore != null ? await sessionStore.GetContractSnapshotAsync(trade.Id, ct) : null;
+            var rawBytes = (inAppSnapshot != null && inAppSnapshot.RawPdfBytes.Length > 0)
+                ? inAppSnapshot.RawPdfBytes
+                : await pdfContractService.GenerateRawPdfBytesAsync(trade.Id, isAutoEnforced: false, ct);
+
+            var actualHash = Convert.ToHexString(SHA256.HashData(rawBytes)).ToLowerInvariant();
+            if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ContractSealingPermanentException(
+                    $"Đối chiếu PDF niêm phong thất bại cho giao dịch {trade.TradeTransactionCode}: hash PDF ({actualHash}) không khớp hash đã ký ({expectedHash}).");
+            }
+
+            foreach (var (sig, signedHash, hsmKeyLabel) in inAppEvidence)
+            {
+                var isValid = await mobileSigningService.VerifyUserSignatureAsync(
+                    hsmKeyLabel,
+                    signedHash,
+                    sig.CryptographicSignature!,
+                    sig.PublicKey,
+                    ct);
+
+                if (!isValid)
+                {
+                    throw new ContractSealingPermanentException(
+                        $"Tái xác minh chữ ký SoftHSM Mobile của {sig.SignatureRole} thất bại trước khi niêm phong.");
+                }
+            }
+
+            return (rawBytes, expectedHash);
+        }
+
+        // Nhánh 2: VNPT SmartCA (giữ nguyên tương thích ngược)
 
         var smartCaSignatures = trade.TransferContract?.DigitalSignatures
             .Where(s => string.Equals(s.AuthMethod, "VNPT_SMARTCA", StringComparison.OrdinalIgnoreCase))

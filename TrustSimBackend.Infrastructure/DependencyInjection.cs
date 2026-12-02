@@ -251,12 +251,17 @@ public static class DependencyInjection
         services.AddScoped<ITradeDeadlineReminderService, TradeDeadlineReminderService>();
         services.AddHostedService<TradeDeadlineReminderWorker>();
 
-        // Digital Contract, PAdES Signing, VNPT SmartCA & Cross-Device PDF Font Validator Services
+        // Digital Contract, PAdES Signing, VNPT SmartCA, In-App SoftHSM Mobile Signing & Cross-Device PDF Font Validator Services
         services.AddScoped<IPdfContractService, PdfContractService>();
         services.AddScoped<IPdfSigningService, PdfSigningService>();
         services.AddScoped<IPdfFontValidatorService, PdfFontValidatorService>();
         services.AddScoped<IContractSigningQueueService, ContractSigningQueueService>();
         services.AddHostedService<PdfSigningBackgroundWorker>();
+
+        services.AddScoped<IUserPinService, UserPinService>();
+        services.AddScoped<IUserSigningEligibilityService, UserSigningEligibilityService>();
+        services.AddSingleton<IHandwrittenSignatureMatcher, HandwrittenSignatureMatcher>();
+        services.AddScoped<IUserMobileSigningService, SoftHsmMobileSigningService>();
 
         services.AddSingleton<ISmartCaSessionStore, RedisSmartCaSessionStore>();
         services.AddSingleton<ISmartCaSignatureVerifier, SmartCaSignatureVerifier>();

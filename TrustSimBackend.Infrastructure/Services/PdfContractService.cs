@@ -1,10 +1,14 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using iText.IO.Font;
+using iText.IO.Image;
 using iText.Kernel.Colors;
 using iText.Kernel.Font;
 using PageSize = iText.Kernel.Geom.PageSize;
 using iText.Kernel.Pdf;
+using iText.Kernel.Pdf.Canvas;
+using iText.Kernel.Pdf.Xobject;
 using iText.Layout;
 using iText.Layout.Borders;
 using iText.Layout.Element;
@@ -164,6 +168,11 @@ public class PdfContractService : IPdfContractService
         sb.Append("<h4 style='color: #0f172a; border-bottom: 2px solid #3b82f6; padding-bottom: 6px; font-size: 14px; text-transform: uppercase; margin-top: 24px;'>III. XÁC NHẬN CÁC BÊN THAM GIA</h4>");
         sb.Append("<div style='display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 16px; text-align: center;'>");
 
+        var sellerSigRecord = contract?.DigitalSignatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
+        var buyerSigRecord = contract?.DigitalSignatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.BUYER);
+        var sellerImg = TryExtractAuditJsonProperty(sellerSigRecord?.AuditMetadataJson, "HandwrittenSignatureImageBase64");
+        var buyerImg = TryExtractAuditJsonProperty(buyerSigRecord?.AuditMetadataJson, "HandwrittenSignatureImageBase64");
+
         // Cột Bên A
         sb.Append("<div style='border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #fafafa;'>");
         sb.Append("<p style='font-weight: bold; margin: 0 0 6px 0; font-size: 13px;'>BÊN CHUYỂN QUYỀN (BÊN A)</p>");
@@ -171,13 +180,17 @@ public class PdfContractService : IPdfContractService
         if (sellerSigned)
         {
             sb.Append("<div style='padding: 8px; background: #dcfce7; border: 1px solid #86efac; border-radius: 6px; color: #166534; font-size: 12px; font-weight: bold;'>");
-            sb.Append("✅ ĐÃ KÝ ĐIỆN TỬ<br/><span style='font-size: 10px; font-weight: normal; color: #15803d;'>Xác thực OTP thành công</span>");
+            if (!string.IsNullOrWhiteSpace(sellerImg))
+            {
+                sb.Append($"<div style='margin-bottom: 6px; background: #ffffff; border-radius: 4px; padding: 4px;'><img src='{sellerImg}' alt='Chữ ký Bên Bán' style='max-height: 54px; max-width: 100%; object-fit: contain;' /></div>");
+            }
+            sb.Append("✅ ĐÃ KÝ ĐIỆN TỬ<br/><span style='font-size: 10px; font-weight: normal; color: #15803d;'>Xác thực chữ ký số thành công</span>");
             sb.Append("</div>");
         }
         else
         {
             sb.Append("<div style='padding: 8px; background: #ffedd5; border: 1px solid #fed7aa; border-radius: 6px; color: #c2410c; font-size: 12px; font-weight: bold;'>");
-            sb.Append("⏳ CHỜ KÝ XÁC NHẬN<br/><span style='font-size: 10px; font-weight: normal; color: #9a3412;'>Đang chờ thao tác OTP</span>");
+            sb.Append("⏳ CHỜ KÝ XÁC NHẬN<br/><span style='font-size: 10px; font-weight: normal; color: #9a3412;'>Đang chờ ký xác nhận</span>");
             sb.Append("</div>");
         }
         sb.Append($"<p style='margin: 8px 0 0 0; font-size: 12px; font-weight: bold;'>{sellerProfile?.FullName ?? seller?.UserName}</p>");
@@ -190,7 +203,11 @@ public class PdfContractService : IPdfContractService
         if (buyerSigned)
         {
             sb.Append("<div style='padding: 8px; background: #dcfce7; border: 1px solid #86efac; border-radius: 6px; color: #166534; font-size: 12px; font-weight: bold;'>");
-            sb.Append("✅ ĐÃ KÝ ĐIỆN TỬ<br/><span style='font-size: 10px; font-weight: normal; color: #15803d;'>Xác thực OTP thành công</span>");
+            if (!string.IsNullOrWhiteSpace(buyerImg))
+            {
+                sb.Append($"<div style='margin-bottom: 6px; background: #ffffff; border-radius: 4px; padding: 4px;'><img src='{buyerImg}' alt='Chữ ký Bên Mua' style='max-height: 54px; max-width: 100%; object-fit: contain;' /></div>");
+            }
+            sb.Append("✅ ĐÃ KÝ ĐIỆN TỬ<br/><span style='font-size: 10px; font-weight: normal; color: #15803d;'>Xác thực chữ ký số thành công</span>");
             sb.Append("</div>");
         }
         else
@@ -348,11 +365,25 @@ public class PdfContractService : IPdfContractService
         table.AddHeaderCell(cellBHeader);
         table.AddHeaderCell(cellCHeader);
 
-        var noteA = isAutoEnforced ? "(Sàn đại diện ủy quyền)" : "(Đã xác thực OTP)";
+        var noteA = isAutoEnforced ? "(Sàn đại diện ủy quyền)" : "(Đã ký chữ ký số)";
         table.AddCell(new Cell().Add(CreateCellPara(noteA, italicFont, false, true)).SetBorder(Border.NO_BORDER));
-        table.AddCell(new Cell().Add(CreateCellPara("(Đã xác thực OTP)", italicFont, false, true)).SetBorder(Border.NO_BORDER));
+        table.AddCell(new Cell().Add(CreateCellPara("(Đã ký chữ ký số)", italicFont, false, true)).SetBorder(Border.NO_BORDER));
         table.AddCell(new Cell().Add(CreateCellPara("(Ký số PAdES niêm phong)", italicFont, false, true)).SetBorder(Border.NO_BORDER));
 
+        var sigs = trade.TransferContract?.DigitalSignatures?.ToList() ?? new List<DigitalSignature>();
+        var sellerSig = sigs.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
+        var buyerSig = sigs.FirstOrDefault(s => s.SignatureRole == SignatureRole.BUYER);
+
+        // Chữ ký vẽ tay được nhúng trực tiếp vào đúng ô của Bên A và Bên B
+        table.AddCell(CreateHandwrittenSignatureCell(pdf, isAutoEnforced ? null : sellerSig));
+        table.AddCell(CreateHandwrittenSignatureCell(pdf, buyerSig));
+        table.AddCell(new Cell().Add(new Paragraph(" ")).SetMinHeight(62f).SetBorder(Border.NO_BORDER));
+
+        table.AddCell(new Cell().Add(CreateCellPara(sellerProfile?.FullName ?? seller?.UserName ?? "Bên Bán", boldFont, true)).SetBorder(Border.NO_BORDER));
+        table.AddCell(new Cell().Add(CreateCellPara(buyerProfile?.FullName ?? buyer?.UserName ?? "Bên Mua", boldFont, true)).SetBorder(Border.NO_BORDER));
+        table.AddCell(new Cell().Add(CreateCellPara("TRUSTSIM PLATFORM", boldFont, true)).SetBorder(Border.NO_BORDER));
+
+        pdf.GetDocumentInfo().SetMoreInfo("TrustSimVisualSignaturesEmbedded", "true");
         document.Add(table);
         document.Close();
 
@@ -793,6 +824,19 @@ public class PdfContractService : IPdfContractService
         table.AddCell(new Cell().Add(CreateCellPara("(Đã bàn giao chính chủ)", italicFont, false, true)).SetBorder(Border.NO_BORDER));
         table.AddCell(new Cell().Add(CreateCellPara("(Ký số PAdES giải ngân)", italicFont, false, true)).SetBorder(Border.NO_BORDER));
 
+        var sigs = trade.TransferContract?.DigitalSignatures?.ToList() ?? new List<DigitalSignature>();
+        var buyerSig = sigs.FirstOrDefault(s => s.SignatureRole == SignatureRole.BUYER);
+        var sellerSig = sigs.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
+
+        table.AddCell(CreateHandwrittenSignatureCell(pdf, buyerSig));
+        table.AddCell(CreateHandwrittenSignatureCell(pdf, sellerSig));
+        table.AddCell(new Cell().Add(new Paragraph(" ")).SetMinHeight(62f).SetBorder(Border.NO_BORDER));
+
+        table.AddCell(new Cell().Add(CreateCellPara(buyerProfile?.FullName ?? buyer?.UserName ?? "Bên Mua", boldFont, true)).SetBorder(Border.NO_BORDER));
+        table.AddCell(new Cell().Add(CreateCellPara(sellerProfile?.FullName ?? seller?.UserName ?? "Bên Bán", boldFont, true)).SetBorder(Border.NO_BORDER));
+        table.AddCell(new Cell().Add(CreateCellPara("TRUSTSIM PLATFORM", boldFont, true)).SetBorder(Border.NO_BORDER));
+
+        pdf.GetDocumentInfo().SetMoreInfo("TrustSimVisualSignaturesEmbedded", "true");
         document.Add(table);
         document.Close();
 
@@ -819,7 +863,9 @@ public class PdfContractService : IPdfContractService
                 buyerSig.OtpVerifiedAt,
                 buyerSig.IpAddress,
                 buyerSig.AuthMethod,
-                false));
+                false,
+                TryExtractAuditJsonProperty(buyerSig.AuditMetadataJson, "HandwrittenSignatureImageBase64"),
+                TryExtractAuditJsonProperty(buyerSig.AuditMetadataJson, "HandwrittenStrokesJson")));
         }
 
         var sellerSig = signatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
@@ -832,7 +878,9 @@ public class PdfContractService : IPdfContractService
                 sellerSig.OtpVerifiedAt,
                 sellerSig.IpAddress,
                 sellerSig.AuthMethod,
-                false));
+                false,
+                TryExtractAuditJsonProperty(sellerSig.AuditMetadataJson, "HandwrittenSignatureImageBase64"),
+                TryExtractAuditJsonProperty(sellerSig.AuditMetadataJson, "HandwrittenStrokesJson")));
         }
         else if (isAutoEnforced)
         {
@@ -853,6 +901,24 @@ public class PdfContractService : IPdfContractService
     {
         if (string.IsNullOrWhiteSpace(id)) return "Chưa cập nhật";
         return id.Trim();
+    }
+
+    private static string? TryExtractAuditJsonProperty(string? auditMetadataJson, string propertyName)
+    {
+        if (string.IsNullOrWhiteSpace(auditMetadataJson)) return null;
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(auditMetadataJson);
+            if (doc.RootElement.TryGetProperty(propertyName, out var prop) && prop.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                return prop.GetString();
+            }
+        }
+        catch
+        {
+            // Ignore malformed JSON
+        }
+        return null;
     }
 
     private static (PdfFont? Regular, PdfFont? Bold, PdfFont? Italic) ResolveVietnameseFonts()
@@ -945,5 +1011,118 @@ public class PdfContractService : IPdfContractService
             if (isItalic) p.SetItalic();
         }
         return p;
+    }
+
+    private sealed class EmbeddedStrokePoint
+    {
+        public double X { get; set; }
+        public double Y { get; set; }
+    }
+
+    private static Cell CreateHandwrittenSignatureCell(PdfDocument pdf, DigitalSignature? sig)
+    {
+        var cell = new Cell()
+            .SetMinHeight(62f)
+            .SetBorder(Border.NO_BORDER)
+            .SetVerticalAlignment(VerticalAlignment.MIDDLE);
+
+        if (sig == null)
+        {
+            cell.Add(new Paragraph(" "));
+            return cell;
+        }
+
+        var strokesJson = TryExtractAuditJsonProperty(sig.AuditMetadataJson, "HandwrittenStrokesJson");
+        if (!string.IsNullOrWhiteSpace(strokesJson))
+        {
+            try
+            {
+                var strokes = JsonSerializer.Deserialize<List<List<EmbeddedStrokePoint>>>(
+                    strokesJson,
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+                if (strokes != null && strokes.Count > 0)
+                {
+                    var allPts = strokes.SelectMany(s => s).ToList();
+                    if (allPts.Count > 0)
+                    {
+                        var minX = allPts.Min(p => p.X);
+                        var maxX = allPts.Max(p => p.X);
+                        var minY = allPts.Min(p => p.Y);
+                        var maxY = allPts.Max(p => p.Y);
+                        var spanX = Math.Max(maxX - minX, 1.0);
+                        var spanY = Math.Max(maxY - minY, 1.0);
+
+                        const float boxW = 140f;
+                        const float boxH = 52f;
+                        const float pad = 5f;
+                        var scale = Math.Min((boxW - pad * 2) / (float)spanX, (boxH - pad * 2) / (float)spanY);
+                        var offsetX = (boxW - (float)spanX * scale) / 2f;
+                        var offsetY = (boxH - (float)spanY * scale) / 2f;
+
+                        float MapX(double x) => offsetX + (float)(x - minX) * scale;
+                        float MapY(double y) => boxH - (offsetY + (float)(y - minY) * scale);
+
+                        var xObj = new PdfFormXObject(new iText.Kernel.Geom.Rectangle(0, 0, boxW, boxH));
+                        var canvas = new PdfCanvas(xObj, pdf);
+                        canvas.SaveState();
+                        canvas.SetStrokeColor(new DeviceRgb(30, 58, 138));
+                        canvas.SetLineWidth(1.4f);
+                        canvas.SetLineCapStyle(PdfCanvasConstants.LineCapStyle.ROUND);
+                        canvas.SetLineJoinStyle(PdfCanvasConstants.LineJoinStyle.ROUND);
+
+                        foreach (var stroke in strokes)
+                        {
+                            if (stroke == null || stroke.Count == 0) continue;
+                            canvas.MoveTo(MapX(stroke[0].X), MapY(stroke[0].Y));
+                            if (stroke.Count == 1)
+                            {
+                                canvas.LineTo(MapX(stroke[0].X) + 0.5f, MapY(stroke[0].Y));
+                            }
+                            else
+                            {
+                                for (var i = 1; i < stroke.Count; i++)
+                                {
+                                    canvas.LineTo(MapX(stroke[i].X), MapY(stroke[i].Y));
+                                }
+                            }
+                            canvas.Stroke();
+                        }
+                        canvas.RestoreState();
+
+                        cell.Add(new Image(xObj).SetHorizontalAlignment(HorizontalAlignment.CENTER));
+                        return cell;
+                    }
+                }
+            }
+            catch
+            {
+                // Fallback xuống raster image nếu parse strokes lỗi
+            }
+        }
+
+        var imgBase64 = TryExtractAuditJsonProperty(sig.AuditMetadataJson, "HandwrittenSignatureImageBase64");
+        if (!string.IsNullOrWhiteSpace(imgBase64))
+        {
+            try
+            {
+                var clean = imgBase64.Trim();
+                var commaIdx = clean.IndexOf(',');
+                if (commaIdx >= 0) clean = clean[(commaIdx + 1)..];
+                var bytes = Convert.FromBase64String(clean);
+                var img = new Image(ImageDataFactory.Create(bytes))
+                    .ScaleToFit(140f, 50f)
+                    .SetHorizontalAlignment(HorizontalAlignment.CENTER);
+                cell.Add(img);
+                return cell;
+            }
+            catch
+            {
+                // Bỏ qua nếu base64 lỗi
+            }
+        }
+
+        cell.Add(new Paragraph(" "));
+        return cell;
     }
 }

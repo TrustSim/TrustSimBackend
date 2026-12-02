@@ -1,5 +1,6 @@
 using MediatR;
 using TrustSimBackend.Application.Common.Exceptions;
+using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Features.Identity.DTOs.Requests;
 using TrustSimBackend.Application.Features.Identity.DTOs.Responses;
 using TrustSimBackend.Domain.Entities.Identity;
@@ -13,10 +14,12 @@ namespace TrustSimBackend.Application.Features.Identity.Commands;
 public class UpdateProfileCommandHandler : IRequestHandler<UpdateProfileCommand, UserProfileDto>
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IUserPinService? _userPinService;
 
-    public UpdateProfileCommandHandler(IUnitOfWork unitOfWork)
+    public UpdateProfileCommandHandler(IUnitOfWork unitOfWork, IUserPinService? userPinService = null)
     {
         _unitOfWork = unitOfWork;
+        _userPinService = userPinService;
     }
 
     public async Task<UserProfileDto> Handle(UpdateProfileCommand request, CancellationToken cancellationToken)
@@ -25,6 +28,11 @@ public class UpdateProfileCommandHandler : IRequestHandler<UpdateProfileCommand,
         if (user == null)
         {
             throw new NotFoundException(nameof(UserAccount), request.UserId);
+        }
+
+        if (_userPinService != null && !string.IsNullOrWhiteSpace(user.TransactionPinHash))
+        {
+            await _userPinService.VerifyAndEnforcePinAsync(user, request.Pin, cancellationToken);
         }
 
         var normalizedPhone = request.PhoneNumber.Trim();

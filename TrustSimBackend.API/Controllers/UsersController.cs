@@ -65,6 +65,124 @@ public class UsersController : BaseApiController
         return Ok(ApiResponse<UserSmartCaStatusDto>.SuccessResult(result, "Lấy thông tin trạng thái chứng thư số SmartCA thành công."));
     }
 
+    // =========================================================================
+    // MÃ PIN 6 SỐ & QUẢN LÝ CHỮ KÝ SỐ IN-APP (1-N, CHỈ 1 CHỮ KÝ KÍCH HOẠT)
+    // =========================================================================
+
+    [HttpGet("me/pin/status")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<PinStatusDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetPinStatus()
+    {
+        var result = await Mediator.Send(new GetPinStatusQuery(CurrentUserId));
+        return Ok(ApiResponse<PinStatusDto>.SuccessResult(result, "Lấy trạng thái mã PIN thành công."));
+    }
+
+    [HttpPost("me/pin/setup")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<PinStatusDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SetupPin([FromBody] SetupPinRequest request)
+    {
+        var result = await Mediator.Send(new SetupPinCommand(CurrentUserId, request.Pin));
+        return Ok(ApiResponse<PinStatusDto>.SuccessResult(result, "Thiết lập mã PIN thành công."));
+    }
+
+    [HttpPost("me/pin/change")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<PinStatusDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ChangePin([FromBody] ChangePinRequest request)
+    {
+        var result = await Mediator.Send(new ChangePinCommand(CurrentUserId, request.OldPin, request.NewPin));
+        return Ok(ApiResponse<PinStatusDto>.SuccessResult(result, "Đổi mã PIN thành công."));
+    }
+
+    [HttpPost("me/pin/verify")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> VerifyPin([FromBody] VerifyPinRequest request)
+    {
+        var result = await Mediator.Send(new VerifyPinCommand(CurrentUserId, request.Pin));
+        return Ok(ApiResponse<bool>.SuccessResult(result, "Xác thực mã PIN thành công."));
+    }
+
+    [HttpGet("me/signing-eligibility")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<SigningEligibilityDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMySigningEligibility()
+    {
+        var result = await Mediator.Send(new GetMySigningEligibilityQuery(CurrentUserId));
+        return Ok(ApiResponse<SigningEligibilityDto>.SuccessResult(result, "Lấy điều kiện đấu giá & ký số thành công."));
+    }
+
+    [HttpGet("me/signatures")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<UserDigitalSignatureDto>>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMySignatures()
+    {
+        var result = await Mediator.Send(new GetMySignaturesQuery(CurrentUserId));
+        return Ok(ApiResponse<IReadOnlyList<UserDigitalSignatureDto>>.SuccessResult(result, "Lấy danh sách chữ ký số thành công."));
+    }
+
+    [HttpPost("me/signatures")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<UserDigitalSignatureDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> CreateMySignature([FromBody] CreateUserSignatureRequest request)
+    {
+        var command = new CreateUserSignatureCommand(
+            CurrentUserId,
+            request.SignatureName,
+            request.Pin,
+            request.ActivateImmediately,
+            request.RequireHandwrittenMatch,
+            request.BaselineSignatureImageBase64,
+            request.BaselineStrokes);
+
+        var result = await Mediator.Send(command);
+        return Ok(ApiResponse<UserDigitalSignatureDto>.SuccessResult(result, "Tạo chữ ký số thành công."));
+    }
+
+    [HttpPut("me/signatures/{signatureId:guid}")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<UserDigitalSignatureDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateMySignature(
+        [FromRoute] Guid signatureId,
+        [FromBody] UpdateUserSignatureRequest request)
+    {
+        var command = new UpdateUserSignatureCommand(
+            CurrentUserId,
+            signatureId,
+            request.SignatureName,
+            request.Pin,
+            request.RequireHandwrittenMatch,
+            request.BaselineSignatureImageBase64,
+            request.BaselineStrokes);
+
+        var result = await Mediator.Send(command);
+        return Ok(ApiResponse<UserDigitalSignatureDto>.SuccessResult(result, "Cập nhật chữ ký số thành công."));
+    }
+
+    [HttpPost("me/signatures/{signatureId:guid}/activate")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<UserDigitalSignatureDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ActivateMySignature(
+        [FromRoute] Guid signatureId,
+        [FromBody] PinActionRequest request)
+    {
+        var result = await Mediator.Send(new ActivateUserSignatureCommand(CurrentUserId, signatureId, request.Pin));
+        return Ok(ApiResponse<UserDigitalSignatureDto>.SuccessResult(result, "Kích hoạt chữ ký số thành công."));
+    }
+
+    [HttpDelete("me/signatures/{signatureId:guid}")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> DeleteMySignature(
+        [FromRoute] Guid signatureId,
+        [FromBody] PinActionRequest request)
+    {
+        var result = await Mediator.Send(new DeleteUserSignatureCommand(CurrentUserId, signatureId, request.Pin));
+        return Ok(ApiResponse<bool>.SuccessResult(result, "Xóa chữ ký số thành công."));
+    }
+
     /// <summary>
     /// Lấy trạng thái hồ sơ KYC gần nhất của người dùng hiện tại
     /// </summary>

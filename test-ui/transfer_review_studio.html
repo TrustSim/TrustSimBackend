@@ -962,6 +962,97 @@
       gap: 8px;
       max-width: 440px;
     }
+
+    /* WORKFLOW.md Operational Tabs & Assignment Coordination */
+    .workspace-tabs {
+      max-width: 1580px;
+      margin: 14px auto 0;
+      padding: 0 24px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .workspace-tab {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      padding: 10px 18px;
+      border-radius: var(--radius-md);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.2s;
+    }
+
+    .workspace-tab:hover {
+      border-color: rgba(56, 189, 248, 0.4);
+      color: var(--text-main);
+    }
+
+    .workspace-tab.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: var(--primary);
+      color: var(--primary);
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.15);
+    }
+
+    .coord-box {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .coord-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .timeline-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+
+    .timeline-item {
+      background: rgba(2, 6, 23, 0.6);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font-size: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .sla-overdue {
+      background: rgba(244, 63, 94, 0.18);
+      color: #fda4af;
+      border: 1px solid rgba(244, 63, 94, 0.4);
+    }
+
+    .sla-priority {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+    }
   </style>
 </head>
 
@@ -1001,6 +1092,7 @@
     <div class="account-pills" id="accountPills">
       <span style="font-size: 11px; color: var(--text-muted); margin-right: 4px;"><i class="fa-solid fa-user-check"></i> Tài khoản nhanh:</span>
       <button class="pill-btn" data-user="admin" onclick="loginQuick('admin')">admin <span class="pill-role">ADMIN</span></button>
+      <button class="pill-btn" data-user="consultant_01" onclick="loginQuick('consultant_01')">consultant_01 <span class="pill-role">CONSULTANT</span></button>
       <button class="pill-btn" data-user="seller_vip_phuquy" onclick="loginQuick('seller_vip_phuquy')">seller_vip_phuquy <span class="pill-role">SELLER</span></button>
       <button class="pill-btn" data-user="seller_daiphat" onclick="loginQuick('seller_daiphat')">seller_daiphat <span class="pill-role">SELLER</span></button>
       <button class="pill-btn" data-user="bidder_dai_gia" onclick="loginQuick('bidder_dai_gia')">bidder_dai_gia <span class="pill-role">BUYER</span></button>
@@ -1019,15 +1111,27 @@
     </div>
   </div>
 
-  <!-- Main Workspace -->
-  <div class="layout">
-    <!-- Left Column: Auction Queue & Trade Lookup -->
+  <!-- WORKFLOW.md Section 6: 2 Separate Operational Tabs -->
+  <div class="workspace-tabs" id="workspaceTabs">
+    <button type="button" class="workspace-tab active" data-tab="proof" onclick="switchWorkspaceTab('proof')">
+      <i class="fa-solid fa-file-shield"></i> Duyệt Bằng Chứng Chuyển Nhượng
+      <span class="badge badge-info" id="tabProofCountBadge">0</span>
+    </button>
+    <button type="button" class="workspace-tab" data-tab="dispute" onclick="switchWorkspaceTab('dispute')">
+      <i class="fa-solid fa-gavel"></i> Xử Lý Khiếu Nại &amp; Tạm Giữ
+      <span class="badge badge-warn" id="tabDisputeCountBadge">0</span>
+    </button>
+  </div>
+
+  <!-- Main Workspace: Tab 1 (Proof Review) -->
+  <div class="layout" id="tabProofReview">
+    <!-- Left Column: Assignment Queue & Trade Lookup -->
     <div style="display: flex; flex-direction: column; gap: 16px;">
-      <!-- Admin Auction Queue Card -->
+      <!-- Proof Assignment Queue Card (WORKFLOW.md) -->
       <div class="card">
         <div class="card-header">
-          <div class="card-title"><i class="fa-solid fa-layer-group" style="color: var(--primary);"></i> Hàng Đợi Duyệt Theo Auction</div>
-          <span class="badge badge-info" id="auctionQueueCountBadge">0 phiên</span>
+          <div class="card-title"><i class="fa-solid fa-layer-group" style="color: var(--primary);"></i> Hàng Đợi Duyệt Bằng Chứng</div>
+          <span class="badge badge-info" id="auctionQueueCountBadge">0 hồ sơ</span>
         </div>
         <div class="card-body">
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
@@ -1035,16 +1139,20 @@
             <input type="text" id="filterKeyword" class="form-control" placeholder="Từ khóa (Mã GD / SĐT / Tên)..." />
           </div>
           <div class="filter-tabs" id="queueFilterTabs">
-            <button type="button" class="filter-tab active" data-filter="ALL" onclick="setQueueFilter('ALL')">Tất cả</button>
-            <button type="button" class="filter-tab" data-filter="PENDING_SELLER" onclick="setQueueFilter('PENDING_SELLER')">Chờ duyệt Seller</button>
-            <button type="button" class="filter-tab" data-filter="PENDING_BUYER" onclick="setQueueFilter('PENDING_BUYER')">Chờ duyệt Buyer</button>
+            <button type="button" class="filter-tab active" data-filter="UNASSIGNED" onclick="setQueueFilter('UNASSIGNED')">Chưa nhận</button>
+            <button type="button" class="filter-tab" data-filter="MINE" onclick="setQueueFilter('MINE')">Của tôi</button>
+            <button type="button" class="filter-tab" data-filter="OVERDUE" onclick="setQueueFilter('OVERDUE')">Quá hạn</button>
+            <button type="button" class="filter-tab" data-filter="PRIORITY" onclick="setQueueFilter('PRIORITY')">Ưu tiên</button>
           </div>
-          <div style="display: flex; gap: 8px;">
-            <button class="btn btn-primary" style="flex: 1;" onclick="loadAuctionGroupedQueue()">
-              <i class="fa-solid fa-magnifying-glass"></i> Tải Hàng Đợi Theo Auction
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn btn-primary" style="flex: 1;" onclick="loadProofAssignmentQueue()">
+              <i class="fa-solid fa-magnifying-glass"></i> Tải Hàng Đợi
             </button>
-            <button class="btn btn-secondary" onclick="loadFlatPendingQueue()" title="Đối chiếu API danh sách phẳng /pending-reviews">
-              <i class="fa-solid fa-list"></i> API Phẳng
+            <button class="btn btn-secondary btn-sm" onclick="loadAuctionGroupedQueue()" title="Xem hàng đợi gom nhóm theo phiên đấu giá (/by-auction)">
+              <i class="fa-solid fa-layer-group"></i> Theo Auction
+            </button>
+            <button class="btn btn-secondary btn-sm" onclick="loadFlatPendingQueue()" title="Đối chiếu API danh sách phẳng /pending-reviews">
+              <i class="fa-solid fa-list"></i> Phẳng
             </button>
           </div>
           <div id="auctionQueueContainer" class="auction-list">
@@ -1324,6 +1432,124 @@
     </div>
   </div>
 
+  <!-- Main Workspace: Tab 2 (Dispute & Hold Review) -->
+  <div class="layout" id="tabDisputeReview" style="display: none;">
+    <!-- Left Column: Dispute Queues & Holds -->
+    <div style="display: flex; flex-direction: column; gap: 16px;">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><i class="fa-solid fa-gavel" style="color: var(--amber);"></i> Hàng Đợi Khiếu Nại</div>
+          <span class="badge badge-warn" id="disputeQueueCountBadge">0 khiếu nại</span>
+        </div>
+        <div class="card-body">
+          <div class="filter-tabs" id="disputeQueueTabs">
+            <button type="button" class="filter-tab active" data-view="UNASSIGNED" onclick="setDisputeQueueView('UNASSIGNED')">Chưa nhận</button>
+            <button type="button" class="filter-tab" data-view="MINE" onclick="setDisputeQueueView('MINE')">Của tôi</button>
+            <button type="button" class="filter-tab" data-view="OVERDUE" onclick="setDisputeQueueView('OVERDUE')">Quá hạn</button>
+            <button type="button" class="filter-tab" data-view="PRIORITY" onclick="setDisputeQueueView('PRIORITY')">Ưu tiên</button>
+            <button type="button" class="filter-tab" data-view="HISTORY" onclick="setDisputeQueueView('HISTORY')">Lịch sử</button>
+          </div>
+          <button type="button" class="btn btn-primary" onclick="loadDisputeQueue()">
+            <i class="fa-solid fa-rotate"></i> Tải Hàng Đợi Khiếu Nại
+          </button>
+          <div id="disputeQueueContainer" class="auction-list">
+            <div style="text-align: center; padding: 24px; color: var(--text-dim); font-size: 12px;">
+              Bấm "Tải Hàng Đợi Khiếu Nại" để xem danh sách hồ sơ cần xử lý.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Holds Card -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><i class="fa-solid fa-pause-circle" style="color: var(--rose);"></i> Tạm Giữ Giao Dịch (Holds)</div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="loadDisputeHolds()">
+            <i class="fa-solid fa-rotate"></i> Tải Holds
+          </button>
+        </div>
+        <div class="card-body">
+          <div id="disputeHoldsContainer" class="auction-list" style="max-height: 260px;">
+            <div style="text-align: center; padding: 14px; color: var(--text-dim); font-size: 12px;">
+              Chưa tải danh sách Holds.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Column: Dispute Detail Cockpit -->
+    <div style="display: flex; flex-direction: column; gap: 16px;">
+      <div class="card" id="disputeEmptyState">
+        <div class="card-body" style="text-align: center; padding: 48px 24px; color: var(--text-dim);">
+          <i class="fa-solid fa-scale-balanced" style="font-size: 36px; margin-bottom: 12px; color: var(--amber);"></i>
+          <div style="font-size: 15px; font-weight: 600; color: var(--text-main); margin-bottom: 6px;">Chưa chọn hồ sơ khiếu nại</div>
+          <div style="font-size: 12px;">Chọn một khiếu nại ở hàng đợi bên trái để xem bằng chứng, điều phối hoặc ra quyết định xử lý.</div>
+        </div>
+      </div>
+
+      <div id="disputeCockpit" style="display: none; flex-direction: column; gap: 16px;">
+        <!-- Dispute Header & SLA -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">
+              <i class="fa-solid fa-file-contract" style="color: var(--amber);"></i>
+              <span id="dispTitle">Khiếu Nại</span>
+              <span class="badge badge-info" id="dispStatusBadge">-</span>
+              <span class="badge" id="dispVersionBadge">v1</span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <span class="badge sla-overdue" id="dispOverdueBadge" style="display:none;"><i class="fa-solid fa-clock"></i> QUÁ HẠN SLA</span>
+              <span class="badge sla-priority" id="dispPriorityBadge" style="display:none;"><i class="fa-solid fa-bolt"></i> ƯU TIÊN</span>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="reloadActiveDispute()"><i class="fa-solid fa-rotate"></i> Làm mới</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="meta-grid" id="dispMetaGrid"></div>
+          </div>
+        </div>
+
+        <!-- Coordination & Assignment (Separated from Resolve) -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-users-gear" style="color: var(--primary);"></i> Phân Công &amp; Điều Phối Khiếu Nại</div>
+          </div>
+          <div class="card-body" id="dispCoordinationBody"></div>
+        </div>
+
+        <!-- Dispute Evidences (Authenticated Fetch) -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-images" style="color: var(--emerald);"></i> Bằng Chứng Khiếu Nại</div>
+            <span class="badge badge-info" id="dispEvidenceCountBadge">0 tệp</span>
+          </div>
+          <div class="card-body">
+            <div id="dispEvidenceContainer" class="proof-images-grid"></div>
+          </div>
+        </div>
+
+        <!-- Resolution & Settlement (Separated from Coordination) -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-gavel" style="color: var(--emerald);"></i> Quyết Định Xử Lý &amp; Đối Soát (Settlement)</div>
+          </div>
+          <div class="card-body" id="dispResolutionBody"></div>
+        </div>
+
+        <!-- Dispute Events Timeline -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-clock-rotate-left" style="color: var(--primary);"></i> Lịch Sử Thao Tác (Audit Timeline)</div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="loadDisputeEvents(activeDisputeId)"><i class="fa-solid fa-rotate"></i> Tải lại</button>
+          </div>
+          <div class="card-body">
+            <div id="dispEventsContainer" class="timeline-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Generic Preview Modal (VB 3 / JSON Inspector) -->
   <div class="modal-overlay" id="previewModal" onclick="if(event.target === this) closePreviewModal()">
     <div class="modal-box">
@@ -1441,7 +1667,21 @@
     let activeAuctionId = '';
     let activeTradeDetails = null;
     let cachedQueueGroups = [];
-    let currentQueueFilter = 'ALL';
+    let currentQueueFilter = 'UNASSIGNED';
+    let currentQueueMode = 'ASSIGNMENT'; // 'ASSIGNMENT' | 'BY_AUCTION'
+    let proofQueueItems = [];
+    let activeWorkspaceTab = 'proof';
+    let activeProofReviewId = '';
+    const proofReviewCache = {};
+    const proofEventsCache = {};
+    const proofDraftReasons = {};
+    let activeDisputeId = '';
+    let activeDisputeDetail = null;
+    let disputeQueueView = 'UNASSIGNED';
+    let disputeQueueItems = [];
+    let disputeHoldItems = [];
+    const disputeDraftNotes = {};
+    let disputeObjectUrls = [];
     let transferNotifClient = null;
     let isSubmitting = { SELLER: false, BUYER: false };
 
@@ -1533,16 +1773,36 @@
       return r.includes('ADMIN') || r.includes('CONSULTANT');
     }
 
+    function isStrictAdmin() {
+      const r = (currentUser?.role || '').toUpperCase();
+      return r === 'ADMIN' || r.includes('SUPERADMIN');
+    }
+
+    function switchWorkspaceTab(tab) {
+      activeWorkspaceTab = tab === 'dispute' ? 'dispute' : 'proof';
+      document.querySelectorAll('#workspaceTabs .workspace-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === activeWorkspaceTab);
+      });
+      document.getElementById('tabProofReview').style.display = activeWorkspaceTab === 'proof' ? 'grid' : 'none';
+      document.getElementById('tabDisputeReview').style.display = activeWorkspaceTab === 'dispute' ? 'grid' : 'none';
+      if (activeWorkspaceTab === 'dispute' && isCurrentUserAdmin()) {
+        loadDisputeQueue();
+        loadDisputeHolds();
+      }
+    }
+
     window.addEventListener('DOMContentLoaded', async () => {
       refreshIdempotencyLabels();
       const params = new URLSearchParams(window.location.search);
       const userParam = params.get('user') || 'admin';
       const tradeParam = params.get('tradeId') || '';
+      const tabParam = params.get('tab') || 'proof';
       await loginQuick(userParam);
+      if (tabParam === 'dispute') switchWorkspaceTab('dispute');
       if (tradeParam) {
         await selectTradeId(tradeParam);
-      } else if (userParam.toLowerCase() === 'admin') {
-        await loadAuctionGroupedQueue();
+      } else if (isCurrentUserAdmin()) {
+        await loadProofAssignmentQueue();
       }
     });
 
@@ -1615,7 +1875,12 @@
         showToast(`Đã đăng nhập: ${currentUser.userName} (${currentUser.role})`, 'success');
         await Promise.all([refreshWalletAndSims(), loadMyTrades()]);
         if (activeTradeId) await reloadActiveTrade();
-        if (isCurrentUserAdmin()) await loadAuctionGroupedQueue();
+        if (isCurrentUserAdmin()) {
+          await loadProofAssignmentQueue();
+          if (activeWorkspaceTab === 'dispute') {
+            await Promise.all([loadDisputeQueue(), loadDisputeHolds()]);
+          }
+        }
         await ensureNotifClient().syncSession(true);
       } catch (err) {
         showToast(`Lỗi kết nối khi đăng nhập: ${err.message}`, 'error');
@@ -1700,10 +1965,87 @@
 
     function setQueueFilter(filter) {
       currentQueueFilter = filter;
+      currentQueueMode = 'ASSIGNMENT';
       document.querySelectorAll('#queueFilterTabs .filter-tab').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.filter === filter);
       });
-      renderAuctionQueueList();
+      loadProofAssignmentQueue();
+    }
+
+    async function loadProofAssignmentQueue() {
+      const auctionId = document.getElementById('filterAuctionId').value.trim();
+      const keyword = document.getElementById('filterKeyword').value.trim();
+      const qs = new URLSearchParams({
+        view: currentQueueFilter || 'UNASSIGNED',
+        pageIndex: '1',
+        pageSize: '20'
+      });
+      if (auctionId) qs.set('auctionId', auctionId);
+      if (keyword) qs.set('keyword', keyword);
+
+      const container = document.getElementById('auctionQueueContainer');
+      container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải hàng đợi phân công...</div>';
+
+      try {
+        const { res, payload } = await apiCall(`/api/SimTransfers/admin/proof-reviews?${qs.toString()}`);
+        if (!res.ok || !(payload?.success ?? payload?.isSuccess)) {
+          container.innerHTML = `<div style="color:var(--rose);font-size:12px;padding:12px;">HTTP ${res.status}: ${escapeHtml(payload?.message || 'Cần quyền ADMIN hoặc CONSULTANT để tải hàng đợi.')}</div>`;
+          return;
+        }
+        const data = payload.data || {};
+        proofQueueItems = data.items || [];
+        currentQueueMode = 'ASSIGNMENT';
+        renderProofAssignmentQueue();
+      } catch (err) {
+        container.innerHTML = `<div style="color:var(--rose);font-size:12px;">Lỗi: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderProofAssignmentQueue() {
+      const container = document.getElementById('auctionQueueContainer');
+      const items = proofQueueItems || [];
+      document.getElementById('auctionQueueCountBadge').innerText = `${items.length} hồ sơ`;
+      const tabBadge = document.getElementById('tabProofCountBadge');
+      if (tabBadge) tabBadge.innerText = String(items.length);
+
+      if (items.length === 0) {
+        container.innerHTML = `<div style="text-align:center;padding:20px;color:var(--text-dim);font-size:12px;">Không có hồ sơ nào trong tab "${escapeHtml(currentQueueFilter)}".</div>`;
+        return;
+      }
+
+      container.innerHTML = items.map(item => {
+        const isActive = item.proofId === activeProofReviewId || item.tradeId === activeTradeId;
+        const overdueBadge = item.isOverdue ? '<span class="badge sla-overdue">QUÁ HẠN</span>' : '';
+        const priorityBadge = item.isPriority ? '<span class="badge sla-priority">ƯU TIÊN</span>' : '';
+        const canClaim = item.capabilities?.canClaim;
+        return `
+          <div class="trade-item ${isActive ? 'active' : ''}" onclick="openProofReviewFromQueue('${item.proofId}', '${item.tradeId}', '${item.auctionId || ''}')">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong style="font-size:12px;color:var(--primary);font-family:var(--font-mono);">${escapeHtml(item.simPhoneNumber || item.tradeTransactionCode)}</strong>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                ${priorityBadge}
+                ${overdueBadge}
+                <span class="badge badge-warn">${escapeHtml(item.party)}</span>
+                <span class="badge badge-info">v${item.version ?? 1}</span>
+              </div>
+            </div>
+            <div style="font-size:11px;color:var(--text-muted);">
+              Mã GD: <strong>${escapeHtml(item.tradeTransactionCode || '-')}</strong> • ${item.imageCount ?? 0} ảnh
+            </div>
+            <div style="font-size:10px;color:var(--text-dim);display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <span>Phụ trách: <strong style="color:#e2e8f0;">${escapeHtml(item.assignedToDisplayName || 'Chưa nhận')}</strong></span>
+              <span>Hạn SLA: ${item.reviewDueAt ? formatDateTime(item.reviewDueAt) : '--'}</span>
+            </div>
+            ${canClaim ? `
+              <div style="margin-top:4px;display:flex;justify-content:flex-end;">
+                <button type="button" class="btn btn-emerald btn-sm" onclick="event.stopPropagation(); claimProofReview('${item.proofId}', ${item.version ?? 1}, '${item.tradeId}')">
+                  <i class="fa-solid fa-hand"></i> Nhận duyệt (Claim)
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
     }
 
     async function loadAuctionGroupedQueue() {
@@ -1978,8 +2320,74 @@
           ? `<button type="button" class="btn btn-rose btn-sm" onclick="withdrawProofById('${p.id}')"><i class="fa-solid fa-rotate-left"></i> Thu hồi bộ này</button>`
           : '';
 
+        const reviewMeta = proofReviewCache[p.id] || null;
+        const proofVersion = reviewMeta?.version ?? p.version ?? 1;
+        const assignedName = reviewMeta?.assignedToDisplayName || p.assignedToDisplayName || 'Chưa nhận';
+        const isPriority = reviewMeta?.isPriority ?? p.isPriority ?? false;
+        const isOverdue = reviewMeta?.isOverdue ?? p.isOverdue ?? false;
+        const reviewDueAt = reviewMeta?.reviewDueAt || p.reviewDueAt || null;
+        const caps = reviewMeta?.capabilities || null;
+        const draftReasonVal = proofDraftReasons[p.id] || '';
+        const eventsList = proofEventsCache[p.id] || null;
+
+        const coordHtml = (p.proofStatus === 'PENDING' && isAdmin)
+          ? `
+            <div class="coord-box">
+              <div class="coord-title">
+                <span><i class="fa-solid fa-user-tag"></i> Phân Công &amp; Điều Phối (v${proofVersion})</span>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                  ${isPriority ? '<span class="badge sla-priority">ƯU TIÊN</span>' : ''}
+                  ${isOverdue ? '<span class="badge sla-overdue">QUÁ HẠN SLA</span>' : ''}
+                  <span class="badge badge-info">Phụ trách: ${escapeHtml(assignedName)}</span>
+                </div>
+              </div>
+              <div style="font-size:10px;color:var(--text-dim);display:flex;gap:12px;flex-wrap:wrap;">
+                <span>Hạn SLA: <strong style="color:#e2e8f0;">${reviewDueAt ? formatDateTime(reviewDueAt) : '--'}</strong></span>
+                ${reviewMeta?.lastOpenedAt ? `<span>Mở gần nhất: ${formatDateTime(reviewMeta.lastOpenedAt)}</span>` : ''}
+                ${reviewMeta?.lastActivityAt ? `<span>Hoạt động: ${formatDateTime(reviewMeta.lastActivityAt)}</span>` : ''}
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadProofReviewDetail('${p.id}', true)">
+                  <i class="fa-solid fa-folder-open"></i> Mở &amp; Tải Chi Tiết
+                </button>
+                <button type="button" class="btn btn-emerald btn-sm" ${caps && !caps.canClaim ? 'disabled' : ''} onclick="claimProofReview('${p.id}', ${proofVersion}, '${tradeDetails?.tradeId || ''}')">
+                  <i class="fa-solid fa-hand"></i> Nhận duyệt (Claim)
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadProofEvents('${p.id}')">
+                  <i class="fa-solid fa-clock-rotate-left"></i> Lịch sử
+                </button>
+              </div>
+              ${isStrictAdmin() ? `
+                <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:6px;align-items:center;">
+                  <input type="text" id="proofReassignUser_${p.id}" class="form-control" placeholder="Assignee UserId (GUID)..." />
+                  <input type="text" id="proofCoordReason_${p.id}" class="form-control" placeholder="Lý do điều phối / ưu tiên..." />
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="reassignProofReview('${p.id}', ${proofVersion})" title="Điều chuyển cho nhân sự khác">Chuyển</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="unassignProofReview('${p.id}', ${proofVersion})" title="Trả về hàng đợi chung">Trả lại</button>
+                    <button type="button" class="btn btn-amber btn-sm" onclick="toggleProofPriority('${p.id}', ${!isPriority}, ${proofVersion})" title="Đổi trạng thái ưu tiên">${isPriority ? 'Bỏ ưu tiên' : 'Ưu tiên'}</button>
+                  </div>
+                </div>
+              ` : ''}
+              ${eventsList ? `
+                <div class="timeline-list" style="margin-top:4px;">
+                  ${eventsList.length ? eventsList.map(ev => `
+                    <div class="timeline-item">
+                      <div style="display:flex;justify-content:space-between;gap:6px;">
+                        <strong style="color:var(--primary);">${escapeHtml(ev.eventType)}</strong>
+                        <span style="color:var(--text-dim);">${formatDateTime(ev.createdAt || ev.createdDate)}</span>
+                      </div>
+                      <div style="color:var(--text-muted);">${escapeHtml(ev.actorDisplayName || ev.actorUserId || 'System')} ${ev.reason ? `• ${escapeHtml(ev.reason)}` : ''}</div>
+                    </div>
+                  `).join('') : '<div style="font-size:11px;color:var(--text-dim);">Chưa có sự kiện điều phối nào.</div>'}
+                </div>
+              ` : ''}
+            </div>
+          `
+          : '';
+
         const adminActionsHtml = (p.proofStatus === 'PENDING' && isAdmin)
           ? `
+            ${coordHtml}
             <div style="display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px solid var(--border-subtle);">
               <div class="reason-chips">
                 <button type="button" class="reason-chip" onclick="fillRejectReason('${p.id}', 'Ảnh biên bản bị mờ / chói sáng')">Mờ / chói</button>
@@ -1987,7 +2395,7 @@
                 <button type="button" class="reason-chip" onclick="fillRejectReason('${p.id}', 'Không khớp số thuê bao / CCCD')">Sai SĐT / CCCD</button>
                 <button type="button" class="reason-chip" onclick="fillRejectReason('${p.id}', 'Chưa có ảnh SMS 1414 xác nhận chính chủ')">Thiếu SMS 1414</button>
               </div>
-              <input type="text" id="rejectReason_${p.id}" class="form-control" placeholder="Nhập lý do từ chối cho bộ bằng chứng này (bắt buộc khi Từ chối)..." />
+              <input type="text" id="rejectReason_${p.id}" class="form-control" value="${escapeHtml(draftReasonVal)}" oninput="proofDraftReasons['${p.id}'] = this.value" placeholder="Nhập lý do từ chối cho bộ bằng chứng này (bắt buộc khi Từ chối)..." />
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button type="button" class="btn btn-emerald" style="flex:1;" ${buyerReviewLocked ? 'disabled title="Phải duyệt Bên Bán trước khi duyệt Bên Mua"' : ''} onclick="submitAdminReviewProof('${p.id}', true)">
                   <i class="fa-solid fa-circle-check"></i> Duyệt Bộ Này (${imgs.length} ảnh)
@@ -2008,6 +2416,7 @@
                   <strong style="font-size:12px;">Bộ #${proofs.length - idx}</strong>
                   <span class="badge ${badgeCls}">${escapeHtml(p.proofStatus)}</span>
                   <span class="badge badge-info">${imgs.length} ảnh</span>
+                  <span class="badge">v${proofVersion}</span>
                 </div>
                 <div style="font-size:10px;color:var(--text-dim);margin-top:3px;font-family:var(--font-mono);">
                   ID: ${escapeHtml(p.id.slice(0, 8))}... • Nộp: ${formatDateTime(p.createdDate)}
@@ -2030,6 +2439,7 @@
     }
 
     function fillRejectReason(proofId, reason) {
+      proofDraftReasons[proofId] = reason;
       const input = document.getElementById(`rejectReason_${proofId}`);
       if (input) input.value = reason;
     }
@@ -2214,9 +2624,13 @@
       if (!confirm('Bạn chắc chắn muốn thu hồi (hủy) bộ bằng chứng đang chờ duyệt này để tải lên bộ mới?')) {
         return;
       }
+      const proof = (activeTradeDetails?.proofs || []).find(p => p.id === transferProofId);
+      const expectedVersion = proof?.version ?? 1;
       try {
         const { res, payload } = await apiCall(`/api/SimTransfers/proofs/${transferProofId}/withdraw`, {
-          method: 'POST'
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expectedVersion })
         });
         if (res.ok && (payload?.success ?? payload?.isSuccess)) {
           showToast(payload?.message || 'Đã thu hồi bộ bằng chứng thành công!', 'success');
@@ -2241,21 +2655,31 @@
         return;
       }
 
+      const proof = (activeTradeDetails?.proofs || []).find(p => p.id === transferProofId);
+      const reviewMeta = proofReviewCache[transferProofId];
+      const expectedVersion = reviewMeta?.version ?? proof?.version ?? 1;
+      if (!isApproved) proofDraftReasons[transferProofId] = rejectionReason;
+
       try {
         const { res, payload } = await apiCall(`/api/SimTransfers/admin/proofs/${transferProofId}/review`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             isApproved,
-            rejectionReason: isApproved ? null : rejectionReason
+            rejectionReason: isApproved ? null : rejectionReason,
+            expectedVersion
           })
         });
         if (res.ok && (payload?.success ?? payload?.isSuccess)) {
+          delete proofDraftReasons[transferProofId];
           showToast(payload?.message || `Đã ${isApproved ? 'duyệt' : 'từ chối'} bộ bằng chứng!`, 'success');
           closeEvidenceLightbox();
           if (payload.data) renderTradeDetails(payload.data);
           else await reloadActiveTrade();
-          await Promise.all([refreshWalletAndSims(), loadAuctionGroupedQueue()]);
+          await Promise.all([refreshWalletAndSims(), loadProofAssignmentQueue()]);
+        } else if (res.status === 409) {
+          showToast(`Xung đột phiên bản (HTTP 409): Hồ sơ đã thay đổi. Đang tải lại bản mới nhất (bản nháp lý do được giữ nguyên)...`, 'error');
+          await Promise.all([reloadActiveTrade(), loadProofReviewDetail(transferProofId, false), loadProofAssignmentQueue()]);
         } else {
           showToast(`Admin Review lỗi (HTTP ${res.status}): ${payload?.message || ''}`, 'error');
         }
@@ -2539,6 +2963,495 @@
     function formatVnd(n) {
       if (n === null || n === undefined || isNaN(Number(n))) return '--';
       return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(n));
+    }
+
+    /* =========================================================================
+       WORKFLOW.md: PROOF REVIEW ASSIGNMENT & COORDINATION
+       ========================================================================= */
+    async function openProofReviewFromQueue(proofId, tradeId, auctionId = '') {
+      activeProofReviewId = proofId;
+      await Promise.all([
+        loadProofReviewDetail(proofId, true),
+        loadProofEvents(proofId),
+        tradeId ? selectTradeId(tradeId, auctionId) : Promise.resolve()
+      ]);
+      renderProofAssignmentQueue();
+    }
+
+    async function loadProofReviewDetail(proofId, recordOpen = false) {
+      if (!proofId) return;
+      try {
+        if (recordOpen) {
+          await apiCall(`/api/SimTransfers/admin/proof-reviews/${proofId}/open`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ openRequestId: generateUuid() })
+          }).catch(() => {});
+        }
+        const { res, payload } = await apiCall(`/api/SimTransfers/admin/proof-reviews/${proofId}`);
+        if (res.ok && (payload?.success ?? payload?.isSuccess) && payload?.data) {
+          proofReviewCache[proofId] = payload.data;
+          if (activeTradeDetails) renderTradeDetails(activeTradeDetails);
+        }
+      } catch (err) {
+        console.error('loadProofReviewDetail error:', err);
+      }
+    }
+
+    async function loadProofEvents(proofId) {
+      if (!proofId) return;
+      try {
+        const { res, payload } = await apiCall(`/api/SimTransfers/admin/proof-reviews/${proofId}/events?pageIndex=1&pageSize=20`);
+        if (res.ok && (payload?.success ?? payload?.isSuccess)) {
+          proofEventsCache[proofId] = payload?.data?.items || payload?.data || [];
+          if (activeTradeDetails) renderTradeDetails(activeTradeDetails);
+        } else {
+          showToast(`Không tải được lịch sử hồ sơ (HTTP ${res.status})`, 'error');
+        }
+      } catch (err) {
+        showToast(`Lỗi tải lịch sử hồ sơ: ${err.message}`, 'error');
+      }
+    }
+
+    async function mutateProofReview(proofId, action, bodyObj, successMsg, tradeId = '') {
+      try {
+        const { res, payload } = await apiCall(`/api/SimTransfers/admin/proof-reviews/${proofId}/${action}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyObj)
+        });
+        if (res.ok && (payload?.success ?? payload?.isSuccess)) {
+          showToast(payload?.message || successMsg, 'success');
+          if (payload?.data) proofReviewCache[proofId] = payload.data;
+          await Promise.all([
+            loadProofReviewDetail(proofId, false),
+            loadProofEvents(proofId),
+            loadProofAssignmentQueue(),
+            (tradeId || activeTradeId) ? reloadActiveTrade() : Promise.resolve()
+          ]);
+        } else if (res.status === 409) {
+          showToast('Xung đột phiên bản (HTTP 409): Đang tải lại bản mới nhất, vui lòng kiểm tra và thao tác lại.', 'error');
+          await Promise.all([loadProofReviewDetail(proofId, false), loadProofAssignmentQueue(), reloadActiveTrade()]);
+        } else {
+          showToast(`Thao tác ${action} thất bại (HTTP ${res.status}): ${payload?.message || ''}`, 'error');
+        }
+      } catch (err) {
+        showToast(`Lỗi ${action}: ${err.message}`, 'error');
+      }
+    }
+
+    async function claimProofReview(proofId, expectedVersion, tradeId = '') {
+      await mutateProofReview(proofId, 'claim', { expectedVersion }, 'Đã nhận duyệt hồ sơ!', tradeId);
+    }
+
+    async function reassignProofReview(proofId, expectedVersion) {
+      const assigneeUserId = (document.getElementById(`proofReassignUser_${proofId}`)?.value || '').trim();
+      const reason = (document.getElementById(`proofCoordReason_${proofId}`)?.value || '').trim();
+      if (!assigneeUserId || !reason) {
+        showToast('Vui lòng nhập Assignee UserId (GUID) và Lý do điều chuyển!', 'error');
+        return;
+      }
+      await mutateProofReview(proofId, 'reassign', { assigneeUserId, reason, expectedVersion }, 'Đã điều chuyển hồ sơ!');
+    }
+
+    async function unassignProofReview(proofId, expectedVersion) {
+      const reason = (document.getElementById(`proofCoordReason_${proofId}`)?.value || '').trim() || 'Trả về hàng đợi chung';
+      await mutateProofReview(proofId, 'unassign', { reason, expectedVersion }, 'Đã trả hồ sơ về hàng đợi!');
+    }
+
+    async function toggleProofPriority(proofId, isPriority, expectedVersion) {
+      const reason = (document.getElementById(`proofCoordReason_${proofId}`)?.value || '').trim() || (isPriority ? 'Đánh dấu ưu tiên' : 'Bỏ ưu tiên');
+      await mutateProofReview(proofId, 'priority', { isPriority, reason, expectedVersion }, isPriority ? 'Đã bật ưu tiên!' : 'Đã tắt ưu tiên!');
+    }
+
+    /* =========================================================================
+       WORKFLOW.md: DISPUTES, HOLDS & SETTLEMENT (TAB 2)
+       ========================================================================= */
+    function setDisputeQueueView(view) {
+      disputeQueueView = view;
+      document.querySelectorAll('#disputeQueueTabs .filter-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.view === view);
+      });
+      loadDisputeQueue();
+    }
+
+    async function loadDisputeQueue() {
+      const container = document.getElementById('disputeQueueContainer');
+      container.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải hàng đợi khiếu nại...</div>';
+      try {
+        const { res, payload } = await apiCall(`/api/Disputes/admin/reviews?view=${encodeURIComponent(disputeQueueView)}&pageIndex=1&pageSize=20`);
+        if (!res.ok || !(payload?.success ?? payload?.isSuccess)) {
+          container.innerHTML = `<div style="color:var(--rose);font-size:12px;padding:12px;">HTTP ${res.status}: ${escapeHtml(payload?.message || 'Cần quyền ADMIN hoặc CONSULTANT.')}</div>`;
+          return;
+        }
+        disputeQueueItems = payload?.data?.items || [];
+        document.getElementById('disputeQueueCountBadge').innerText = `${disputeQueueItems.length} khiếu nại`;
+        const tabBadge = document.getElementById('tabDisputeCountBadge');
+        if (tabBadge) tabBadge.innerText = String(disputeQueueItems.length);
+        renderDisputeQueue();
+      } catch (err) {
+        container.innerHTML = `<div style="color:var(--rose);font-size:12px;">Lỗi: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function renderDisputeQueue() {
+      const container = document.getElementById('disputeQueueContainer');
+      if (!disputeQueueItems.length) {
+        container.innerHTML = `<div style="text-align:center;padding:20px;color:var(--text-dim);font-size:12px;">Không có khiếu nại nào trong tab "${escapeHtml(disputeQueueView)}".</div>`;
+        return;
+      }
+      container.innerHTML = disputeQueueItems.map(d => {
+        const isActive = d.id === activeDisputeId;
+        const overdue = d.isOverdue ? '<span class="badge sla-overdue">QUÁ HẠN</span>' : '';
+        const priority = d.isPriority ? '<span class="badge sla-priority">ƯU TIÊN</span>' : '';
+        return `
+          <div class="trade-item ${isActive ? 'active' : ''}" onclick="selectDisputeId('${d.id}')">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong style="font-size:12px;color:var(--amber);font-family:var(--font-mono);">${escapeHtml(d.disputeCode || d.tradeTransactionCode || d.id.slice(0, 8))}</strong>
+              <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                ${priority}
+                ${overdue}
+                <span class="badge badge-warn">${escapeHtml(d.status)}</span>
+                <span class="badge badge-info">v${d.version ?? 1}</span>
+              </div>
+            </div>
+            <div style="font-size:11px;color:var(--text-muted);">
+              SIM: <strong>${escapeHtml(d.simPhoneNumber || '--')}</strong> • Mã GD: ${escapeHtml(d.tradeTransactionCode || '--')}
+            </div>
+            <div style="font-size:10px;color:var(--text-dim);display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;">
+              <span>Phụ trách: <strong style="color:#e2e8f0;">${escapeHtml(d.assignedToDisplayName || 'Chưa nhận')}</strong></span>
+              <span>SLA: ${d.reviewDueAt ? formatDateTime(d.reviewDueAt) : '--'}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function loadDisputeHolds() {
+      const container = document.getElementById('disputeHoldsContainer');
+      container.innerHTML = '<div style="text-align:center;padding:12px;color:var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Đang tải Holds...</div>';
+      try {
+        const { res, payload } = await apiCall('/api/Disputes/admin/holds?pageIndex=1&pageSize=20');
+        if (!res.ok || !(payload?.success ?? payload?.isSuccess)) {
+          container.innerHTML = `<div style="color:var(--rose);font-size:12px;">HTTP ${res.status}: ${escapeHtml(payload?.message || '')}</div>`;
+          return;
+        }
+        disputeHoldItems = payload?.data?.items || [];
+        if (!disputeHoldItems.length) {
+          container.innerHTML = '<div style="text-align:center;padding:12px;color:var(--text-dim);font-size:12px;">Không có giao dịch nào đang bị tạm giữ (Hold).</div>';
+          return;
+        }
+        container.innerHTML = disputeHoldItems.map(h => `
+          <div class="trade-item">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong style="font-size:11px;color:var(--rose);font-family:var(--font-mono);">Hold ${escapeHtml(h.id.slice(0, 8))}</strong>
+              <span class="badge ${h.status === 'ACTIVE' ? 'badge-rose' : 'badge-ok'}">${escapeHtml(h.status)} • v${h.version ?? 1}</span>
+            </div>
+            <div style="font-size:11px;color:var(--text-muted);">
+              Trade: ${escapeHtml((h.tradeTransactionId || '').slice(0, 8))}... • Reason: ${escapeHtml(h.reason || '--')}
+            </div>
+            ${h.status === 'ACTIVE' && isStrictAdmin() ? `
+              <div style="display:flex;gap:6px;margin-top:4px;">
+                <input type="text" id="holdResumeReason_${h.id}" class="form-control" placeholder="Lý do gỡ Hold..." />
+                <button type="button" class="btn btn-emerald btn-sm" onclick="resumeDisputeHold('${h.id}', ${h.version ?? 1})">Gỡ Hold</button>
+              </div>
+            ` : ''}
+          </div>
+        `).join('');
+      } catch (err) {
+        container.innerHTML = `<div style="color:var(--rose);font-size:12px;">Lỗi: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function resumeDisputeHold(holdId, expectedVersion) {
+      const reason = (document.getElementById(`holdResumeReason_${holdId}`)?.value || '').trim() || 'Đã xác minh đủ điều kiện tiếp tục';
+      try {
+        const { res, payload } = await apiCall(`/api/Disputes/admin/holds/${holdId}/resume`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expectedVersion, reason })
+        });
+        if (res.ok && (payload?.success ?? payload?.isSuccess)) {
+          showToast('Đã gỡ tạm giữ (Resume Hold) thành công!', 'success');
+          await Promise.all([loadDisputeHolds(), loadDisputeQueue(), reloadActiveDispute()]);
+        } else {
+          showToast(`Gỡ Hold lỗi (HTTP ${res.status}): ${payload?.message || ''}`, 'error');
+        }
+      } catch (err) {
+        showToast(`Lỗi gỡ Hold: ${err.message}`, 'error');
+      }
+    }
+
+    async function selectDisputeId(disputeId) {
+      if (!disputeId) return;
+      activeDisputeId = disputeId;
+      renderDisputeQueue();
+      await Promise.all([reloadActiveDispute(), loadDisputeEvents(disputeId)]);
+    }
+
+    async function reloadActiveDispute() {
+      if (!activeDisputeId) return;
+      try {
+        const { res, payload } = await apiCall(`/api/Disputes/admin/reviews/${activeDisputeId}`);
+        if (res.ok && (payload?.success ?? payload?.isSuccess) && payload?.data) {
+          activeDisputeDetail = payload.data;
+          renderDisputeDetail(activeDisputeDetail);
+        } else {
+          showToast(`Không tải được chi tiết khiếu nại (HTTP ${res.status})`, 'error');
+        }
+      } catch (err) {
+        showToast(`Lỗi tải khiếu nại: ${err.message}`, 'error');
+      }
+    }
+
+    function clearDisputeObjectUrls() {
+      disputeObjectUrls.forEach(u => URL.revokeObjectURL(u));
+      disputeObjectUrls = [];
+    }
+
+    async function renderDisputeDetail(d) {
+      document.getElementById('disputeEmptyState').style.display = 'none';
+      document.getElementById('disputeCockpit').style.display = 'flex';
+      document.getElementById('dispTitle').innerText = `Khiếu Nại ${d.disputeCode || d.id.slice(0, 8)}`;
+      document.getElementById('dispStatusBadge').innerText = d.status || '-';
+      document.getElementById('dispVersionBadge').innerText = `v${d.version ?? 1}`;
+      document.getElementById('dispOverdueBadge').style.display = d.isOverdue ? 'inline-flex' : 'none';
+      document.getElementById('dispPriorityBadge').style.display = d.isPriority ? 'inline-flex' : 'none';
+
+      document.getElementById('dispMetaGrid').innerHTML = `
+        <div class="meta-kv"><span>Mã GD / SIM</span><strong>${escapeHtml(d.tradeTransactionCode || '--')} • ${escapeHtml(d.simPhoneNumber || '--')}</strong></div>
+        <div class="meta-kv"><span>Loại / Lý do</span><strong>${escapeHtml(d.reasonCode || d.reason || '--')}</strong></div>
+        <div class="meta-kv"><span>Người phụ trách</span><strong>${escapeHtml(d.assignedToDisplayName || 'Chưa nhận')}</strong></div>
+        <div class="meta-kv"><span>Hạn SLA</span><strong>${d.reviewDueAt ? formatDateTime(d.reviewDueAt) : '--'}</strong></div>
+        <div class="meta-kv"><span>Mô tả khiếu nại</span><strong>${escapeHtml(d.description || '--')}</strong></div>
+        <div class="meta-kv"><span>Active Hold</span><strong>${d.activeHold ? `${escapeHtml(d.activeHold.status)} (v${d.activeHold.version})` : 'Không có'}</strong></div>
+      `;
+
+      const caps = d.capabilities || {};
+      const ver = d.version ?? 1;
+      document.getElementById('dispCoordinationBody').innerHTML = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-emerald btn-sm" ${caps.canClaim === false ? 'disabled' : ''} onclick="mutateDispute('claim', { expectedVersion: ${ver} }, 'Đã nhận xử lý khiếu nại!')">
+            <i class="fa-solid fa-hand"></i> Nhận xử lý (Claim)
+          </button>
+          ${isStrictAdmin() ? `
+            <button type="button" class="btn btn-amber btn-sm" onclick="mutateDispute('priority', { expectedVersion: ${ver}, isPriority: ${!d.isPriority}, reason: document.getElementById('dispCoordReason').value.trim() || 'Cập nhật ưu tiên' }, 'Đã cập nhật ưu tiên!')">
+              <i class="fa-solid fa-bolt"></i> ${d.isPriority ? 'Bỏ ưu tiên' : 'Đánh dấu ưu tiên'}
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="mutateDispute('unassign', { expectedVersion: ${ver}, reason: document.getElementById('dispCoordReason').value.trim() || 'Trả về hàng đợi' }, 'Đã trả về hàng đợi!')">
+              <i class="fa-solid fa-rotate-left"></i> Trả về hàng đợi
+            </button>
+          ` : ''}
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;">
+          <input type="text" id="dispAssigneeUserId" class="form-control" placeholder="Assignee UserId (GUID để Reassign)..." />
+          <input type="text" id="dispCoordReason" class="form-control" placeholder="Lý do điều phối hoặc ghi chú nội bộ..." />
+          <div style="display:flex;gap:6px;">
+            ${isStrictAdmin() ? `<button type="button" class="btn btn-primary btn-sm" onclick="reassignActiveDispute(${ver})">Điều chuyển</button>` : ''}
+            <button type="button" class="btn btn-secondary btn-sm" onclick="addDisputeNote(${ver})">Lưu Ghi Chú</button>
+          </div>
+        </div>
+      `;
+
+      const draftResolveNotes = disputeDraftNotes[d.id] ?? d.resolutionNotes ?? '';
+      document.getElementById('dispResolutionBody').innerHTML = `
+        <div style="display:grid;grid-template-columns:1fr 2fr;gap:10px;">
+          <div>
+            <label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:4px;">Kết quả xử lý (resolutionStatus)</label>
+            <select id="dispResolutionStatus" class="form-control">
+              <option value="RESOLVED_BUYER_WINS" ${d.resolutionStatus === 'RESOLVED_BUYER_WINS' ? 'selected' : ''}>RESOLVED_BUYER_WINS (Hoàn tiền Buyer)</option>
+              <option value="RESOLVED_SELLER_WINS" ${d.resolutionStatus === 'RESOLVED_SELLER_WINS' ? 'selected' : ''}>RESOLVED_SELLER_WINS (Giải ngân Seller)</option>
+              <option value="RESOLVED_PARTIAL_REFUND" ${d.resolutionStatus === 'RESOLVED_PARTIAL_REFUND' ? 'selected' : ''}>RESOLVED_PARTIAL_REFUND (Hoàn một phần)</option>
+              <option value="REJECTED" ${d.resolutionStatus === 'REJECTED' ? 'selected' : ''}>REJECTED (Từ chối khiếu nại)</option>
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:4px;">Ghi chú quyết định (resolutionNotes)</label>
+            <input type="text" id="dispResolutionNotes" class="form-control" value="${escapeHtml(draftResolveNotes)}" oninput="disputeDraftNotes['${d.id}'] = this.value" placeholder="Nhập căn cứ giải quyết khiếu nại..." />
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">
+          <button type="button" class="btn btn-emerald" ${caps.canResolve === false ? 'disabled' : ''} onclick="resolveActiveDispute(${ver})">
+            <i class="fa-solid fa-gavel"></i> Chốt Quyết Định Khiếu Nại
+          </button>
+          <button type="button" class="btn btn-secondary" onclick="previewDisputeSettlement()">
+            <i class="fa-solid fa-calculator"></i> Xem Trước Settlement
+          </button>
+          ${isStrictAdmin() ? `
+            <button type="button" class="btn btn-amber" onclick="executeDisputeSettlement()">
+              <i class="fa-solid fa-coins"></i> Thực Thi Settlement
+            </button>
+          ` : ''}
+        </div>
+      `;
+
+      // Render Dispute Evidences using authenticated fetch + Blob URL
+      const evidences = d.evidences || [];
+      document.getElementById('dispEvidenceCountBadge').innerText = `${evidences.length} tệp`;
+      const evContainer = document.getElementById('dispEvidenceContainer');
+      clearDisputeObjectUrls();
+
+      if (!evidences.length) {
+        evContainer.innerHTML = '<div style="font-size:12px;color:var(--text-dim);">Chưa có tệp bằng chứng nào.</div>';
+      } else {
+        evContainer.innerHTML = evidences.map((ev, idx) => `
+          <div class="proof-img-card" id="dispEvCard_${idx}">
+            <div class="proof-img-thumb-wrap" style="display:flex;align-items:center;justify-content:center;color:var(--text-dim);font-size:11px;">
+              <i class="fa-solid fa-spinner fa-spin"></i>
+            </div>
+            <div class="proof-img-caption">${escapeHtml(ev.fileName || ev.assetId || `Bằng chứng #${idx + 1}`)}</div>
+          </div>
+        `).join('');
+
+        evidences.forEach(async (ev, idx) => {
+          const card = document.getElementById(`dispEvCard_${idx}`);
+          if (!card) return;
+          const wrap = card.querySelector('.proof-img-thumb-wrap');
+          const contentPath = ev.contentUrl || `/api/Disputes/${d.id}/proofs/${ev.assetId || ev.id}/content`;
+          const fullUrl = contentPath.startsWith('http') ? contentPath : `${backendUrl}${contentPath}`;
+          try {
+            const resp = await fetch(fullUrl, {
+              headers: currentToken ? { Authorization: `Bearer ${currentToken}` } : {}
+            });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const blob = await resp.blob();
+            const objUrl = URL.createObjectURL(blob);
+            disputeObjectUrls.push(objUrl);
+            wrap.innerHTML = `<img src="${objUrl}" alt="${escapeHtml(ev.fileName || 'evidence')}" />`;
+            card.onclick = () => openDarkModal(ev.fileName || 'Bằng chứng khiếu nại', `<div style="text-align:center;"><img src="${objUrl}" style="max-width:100%;max-height:75vh;border-radius:8px;" /></div>`);
+          } catch (err) {
+            wrap.innerHTML = `<span style="color:var(--rose);padding:8px;text-align:center;">Lỗi tải ảnh (${escapeHtml(err.message)})</span>`;
+          }
+        });
+      }
+    }
+
+    async function mutateDispute(action, bodyObj, successMsg) {
+      if (!activeDisputeId) return;
+      try {
+        const { res, payload } = await apiCall(`/api/Disputes/admin/reviews/${activeDisputeId}/${action}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bodyObj)
+        });
+        if (res.ok && (payload?.success ?? payload?.isSuccess)) {
+          showToast(payload?.message || successMsg, 'success');
+          await Promise.all([reloadActiveDispute(), loadDisputeEvents(activeDisputeId), loadDisputeQueue()]);
+        } else if (res.status === 409) {
+          showToast('Xung đột phiên bản (HTTP 409): Đang tải lại hồ sơ khiếu nại mới nhất...', 'error');
+          await Promise.all([reloadActiveDispute(), loadDisputeQueue()]);
+        } else {
+          showToast(`Lỗi ${action} (HTTP ${res.status}): ${payload?.message || ''}`, 'error');
+        }
+      } catch (err) {
+        showToast(`Lỗi ${action}: ${err.message}`, 'error');
+      }
+    }
+
+    async function reassignActiveDispute(expectedVersion) {
+      const assigneeUserId = (document.getElementById('dispAssigneeUserId')?.value || '').trim();
+      const reason = (document.getElementById('dispCoordReason')?.value || '').trim();
+      if (!assigneeUserId || !reason) {
+        showToast('Vui lòng nhập Assignee UserId và Lý do điều chuyển!', 'error');
+        return;
+      }
+      await mutateDispute('reassign', { expectedVersion, assigneeUserId, reason }, 'Đã điều chuyển khiếu nại!');
+    }
+
+    async function addDisputeNote(expectedVersion) {
+      const reason = (document.getElementById('dispCoordReason')?.value || '').trim();
+      if (!reason) {
+        showToast('Vui lòng nhập nội dung ghi chú!', 'error');
+        return;
+      }
+      await mutateDispute('notes', { expectedVersion, reason }, 'Đã lưu ghi chú nội bộ!');
+    }
+
+    async function resolveActiveDispute(expectedVersion) {
+      if (!activeDisputeId) return;
+      const resolutionStatus = document.getElementById('dispResolutionStatus')?.value || 'REJECTED';
+      const resolutionNotes = (document.getElementById('dispResolutionNotes')?.value || '').trim();
+      if (!resolutionNotes) {
+        showToast('Vui lòng nhập ghi chú quyết định xử lý!', 'error');
+        return;
+      }
+      disputeDraftNotes[activeDisputeId] = resolutionNotes;
+      try {
+        const { res, payload } = await apiCall(`/api/Disputes/${activeDisputeId}/resolve`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expectedVersion, resolutionStatus, resolutionNotes })
+        });
+        if (res.ok && (payload?.success ?? payload?.isSuccess)) {
+          delete disputeDraftNotes[activeDisputeId];
+          showToast('Đã chốt quyết định xử lý khiếu nại!', 'success');
+          await Promise.all([reloadActiveDispute(), loadDisputeEvents(activeDisputeId), loadDisputeQueue(), loadDisputeHolds()]);
+        } else if (res.status === 409) {
+          showToast('Xung đột phiên bản (HTTP 409): Đang tải lại hồ sơ mới nhất (bản nháp ghi chú được giữ nguyên)...', 'error');
+          await Promise.all([reloadActiveDispute(), loadDisputeQueue()]);
+        } else {
+          showToast(`Resolve lỗi (HTTP ${res.status}): ${payload?.message || ''}`, 'error');
+        }
+      } catch (err) {
+        showToast(`Lỗi Resolve: ${err.message}`, 'error');
+      }
+    }
+
+    async function previewDisputeSettlement() {
+      if (!activeDisputeId) return;
+      try {
+        const { res, payload } = await apiCall(`/api/Disputes/admin/reviews/${activeDisputeId}/settlement`);
+        openDarkModal(`Settlement Preview (HTTP ${res.status})`, `<pre class="console-log" style="max-height:65vh;">${escapeHtml(JSON.stringify(payload, null, 2))}</pre>`);
+      } catch (err) {
+        showToast(`Lỗi preview settlement: ${err.message}`, 'error');
+      }
+    }
+
+    async function executeDisputeSettlement() {
+      if (!activeDisputeId) return;
+      try {
+        const { res, payload } = await apiCall(`/api/Disputes/admin/reviews/${activeDisputeId}/settlement`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expectedVersion: activeDisputeDetail?.version ?? 1 })
+        });
+        if (res.ok && (payload?.success ?? payload?.isSuccess)) {
+          showToast('Đã thực thi Settlement thành công!', 'success');
+          await Promise.all([reloadActiveDispute(), loadDisputeEvents(activeDisputeId), refreshWalletAndSims()]);
+        } else {
+          showToast(`Settlement lỗi (HTTP ${res.status}): ${payload?.message || ''}`, 'error');
+        }
+      } catch (err) {
+        showToast(`Lỗi Settlement: ${err.message}`, 'error');
+      }
+    }
+
+    async function loadDisputeEvents(disputeId) {
+      if (!disputeId) return;
+      const container = document.getElementById('dispEventsContainer');
+      try {
+        const { res, payload } = await apiCall(`/api/Disputes/admin/reviews/${disputeId}/events?pageIndex=1&pageSize=20`);
+        if (!res.ok || !(payload?.success ?? payload?.isSuccess)) {
+          container.innerHTML = `<div style="color:var(--rose);font-size:11px;">HTTP ${res.status}: ${escapeHtml(payload?.message || '')}</div>`;
+          return;
+        }
+        const events = payload?.data?.items || payload?.data || [];
+        if (!events.length) {
+          container.innerHTML = '<div style="font-size:11px;color:var(--text-dim);">Chưa có sự kiện nào.</div>';
+          return;
+        }
+        container.innerHTML = events.map(ev => `
+          <div class="timeline-item">
+            <div style="display:flex;justify-content:space-between;gap:6px;">
+              <strong style="color:var(--amber);">${escapeHtml(ev.eventType)}</strong>
+              <span style="color:var(--text-dim);">${formatDateTime(ev.createdAt || ev.createdDate)}</span>
+            </div>
+            <div style="color:var(--text-muted);">${escapeHtml(ev.actorDisplayName || ev.actorUserId || 'System')} ${ev.reason ? `• ${escapeHtml(ev.reason)}` : ''}</div>
+          </div>
+        `).join('');
+      } catch (err) {
+        container.innerHTML = `<div style="color:var(--rose);font-size:11px;">Lỗi: ${escapeHtml(err.message)}</div>`;
+      }
     }
 
     function escapeHtml(str) {

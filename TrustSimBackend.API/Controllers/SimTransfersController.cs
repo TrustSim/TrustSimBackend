@@ -4,6 +4,7 @@ using TrustSimBackend.API.Controllers.Common;
 using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 using TrustSimBackend.Application.Features.Trade.DTOs.Responses;
+using TrustSimBackend.Application.Features.Trade.Queries;
 
 namespace TrustSimBackend.API.Controllers;
 
@@ -119,6 +120,26 @@ public class SimTransfersController : BaseApiController
             ExpectedVersion: request?.ExpectedVersion,
             Reason: request?.Reason));
         return Ok(ApiResponse<SimTransferDetailsDto>.SuccessResult(result, result.Message ?? "Đã thu hồi bộ bằng chứng thành công."));
+    }
+
+    /// <summary>
+    /// [Bên Bán / Bên Mua / Admin / Consultant] Tải trực tiếp nội dung ảnh trong bộ bằng chứng chuyển nhượng qua API (hỗ trợ mobile/ngrok).
+    /// </summary>
+    [HttpGet("proofs/{transferProofId:guid}/images/{imageId:guid}/content")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetProofImageContent(
+        [FromRoute] Guid transferProofId,
+        [FromRoute] Guid imageId,
+        CancellationToken cancellationToken)
+    {
+        var file = await Mediator.Send(
+            new GetTransferProofImageContentQuery(transferProofId, imageId, CurrentUserId, IsAdmin || IsConsultant),
+            cancellationToken);
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(file.Content, file.ContentType);
     }
 
     /// <summary>

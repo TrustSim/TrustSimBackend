@@ -12,5 +12,6 @@ public record UpdateProfileCommand(
     string Address,
     string IdentityNumber,
     string PhoneNumber,
-    Guid UserId = default
+    Guid UserId = default,
+    string? Pin = null
 ) : IRequest<UserProfileDto>;

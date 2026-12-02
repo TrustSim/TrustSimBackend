@@ -1,11 +1,18 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using iText.Bouncycastle.Cert;
 using iText.Bouncycastle.Crypto;
 using iText.Bouncycastle.X509;
 using iText.Commons.Bouncycastle.Cert;
+using iText.IO.Image;
+using iText.Kernel.Colors;
 using iText.Kernel.Pdf;
+using iText.Kernel.Pdf.Canvas;
+using iText.Kernel.Pdf.Canvas.Parser;
+using iText.Kernel.Pdf.Canvas.Parser.Listener;
+using iText.Kernel.Pdf.Extgstate;
 using iText.Signatures;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -96,13 +103,16 @@ public class PdfSigningService : IPdfSigningService
             tsaTime = DateTime.UtcNow;
         }
 
-        // 4. Ký số PAdES Detached Signature (CADES) với cơ chế tự động Fallback nếu TSA lỗi
+        // 4. Chèn chữ ký vẽ tay của Bên Bán & Bên Mua lên trang cuối (nếu có) trước khi niêm phong PAdES
+        var pdfBytesToSign = StampHandwrittenSignatures(sourcePdfBytes, stampBoxes);
+
+        // 5. Ký số PAdES Detached Signature (CADES) với cơ chế tự động Fallback nếu TSA lỗi
         IExternalSignature pks = new PrivateKeySignature(ipk, DigestAlgorithms.SHA256);
         byte[] signedBytes;
 
         try
         {
-            using var readerStream = new MemoryStream(sourcePdfBytes);
+            using var readerStream = new MemoryStream(pdfBytesToSign);
             using var outputStream = new MemoryStream();
             var reader = new PdfReader(readerStream);
             var signer = new PdfSigner(reader, outputStream, new StampingProperties().UseAppendMode());
@@ -119,7 +129,7 @@ public class PdfSigningService : IPdfSigningService
             tsaTime = DateTime.UtcNow;
             usedTsaAuthority = "LOCAL_SERVER_TIME_FALLBACK";
 
-            using var readerStream = new MemoryStream(sourcePdfBytes);
+            using var readerStream = new MemoryStream(pdfBytesToSign);
             using var outputStream = new MemoryStream();
             var reader = new PdfReader(readerStream);
             var signer = new PdfSigner(reader, outputStream, new StampingProperties().UseAppendMode());
@@ -141,6 +151,199 @@ public class PdfSigningService : IPdfSigningService
             DateTime.UtcNow,
             tsaTime,
             usedTsaAuthority);
+    }
+
+    private byte[] StampHandwrittenSignatures(byte[] sourcePdfBytes, IReadOnlyList<SignatureStampBoxDto> stampBoxes)
+    {
+        if (stampBoxes == null || stampBoxes.Count == 0)
+        {
+            return sourcePdfBytes;
+        }
+
+        var hasVisualSig = stampBoxes.Any(b =>
+            !string.IsNullOrWhiteSpace(b.HandwrittenStrokesJson) ||
+            !string.IsNullOrWhiteSpace(b.HandwrittenSignatureImageBase64));
+
+        if (!hasVisualSig)
+        {
+            return sourcePdfBytes;
+        }
+
+        try
+        {
+            using var inputStream = new MemoryStream(sourcePdfBytes);
+            using var outputStream = new MemoryStream();
+            using var pdfDoc = new PdfDocument(new PdfReader(inputStream), new PdfWriter(outputStream));
+
+            // Nếu PdfContractService đã nhúng chữ ký tay trực tiếp vào ô bảng, không đóng dấu chồng lần 2.
+            if (string.Equals(
+                    pdfDoc.GetDocumentInfo().GetMoreInfo("TrustSimVisualSignaturesEmbedded"),
+                    "true",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                pdfDoc.Close();
+                return sourcePdfBytes;
+            }
+
+            var lastPage = pdfDoc.GetLastPage();
+            var pageSize = lastPage.GetPageSize();
+            var canvas = new PdfCanvas(lastPage);
+
+            // Định vị chính xác vị trí ô chữ ký dựa theo tiêu đề cột dưới cùng trên trang cuối (tránh nhầm Phần I ở đầu trang)
+            var sellerAnchor = FindBottomMostTextRect(lastPage, @"BÊN\s+(CHUYỂN\s+QUYỀN|BÁN)");
+            var buyerAnchor = FindBottomMostTextRect(lastPage, @"BÊN\s+(NHẬN\s+QUYỀN|MUA)");
+
+            var margin = 40f;
+            var usableWidth = pageSize.GetWidth() - margin * 2;
+            var colWidth = usableWidth * 0.33f;
+            var boxHeight = 50f;
+            var defaultBoxY = 72f;
+
+            foreach (var box in stampBoxes)
+            {
+                float boxX;
+                float boxY;
+                if (box.SignerRole.Contains("BÁN", StringComparison.OrdinalIgnoreCase) ||
+                    box.SignerRole.Contains("SELLER", StringComparison.OrdinalIgnoreCase))
+                {
+                    boxX = sellerAnchor != null ? Math.Max(margin, sellerAnchor.GetX() - 10f) : margin + 8f;
+                    boxY = sellerAnchor != null ? Math.Max(36f, sellerAnchor.GetY() - 78f) : defaultBoxY;
+                }
+                else if (box.SignerRole.Contains("MUA", StringComparison.OrdinalIgnoreCase) ||
+                         box.SignerRole.Contains("BUYER", StringComparison.OrdinalIgnoreCase))
+                {
+                    boxX = buyerAnchor != null ? Math.Max(margin + colWidth, buyerAnchor.GetX() - 10f) : margin + colWidth + 8f;
+                    boxY = buyerAnchor != null ? Math.Max(36f, buyerAnchor.GetY() - 78f) : defaultBoxY;
+                }
+                else
+                {
+                    continue;
+                }
+
+                var drawWidth = colWidth - 16f;
+                if (!string.IsNullOrWhiteSpace(box.HandwrittenStrokesJson))
+                {
+                    DrawVectorStrokes(canvas, box.HandwrittenStrokesJson, boxX, boxY, drawWidth, boxHeight);
+                }
+                else if (!string.IsNullOrWhiteSpace(box.HandwrittenSignatureImageBase64))
+                {
+                    TryDrawRasterImage(canvas, box.HandwrittenSignatureImageBase64, boxX, boxY, drawWidth, boxHeight);
+                }
+            }
+
+            pdfDoc.Close();
+            return outputStream.ToArray();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[PdfSigner] Không thể chèn chữ ký tay lên PDF, tiếp tục niêm phong PAdES trên PDF gốc.");
+            return sourcePdfBytes;
+        }
+    }
+
+    private static iText.Kernel.Geom.Rectangle? FindBottomMostTextRect(PdfPage page, string pattern)
+    {
+        try
+        {
+            var strategy = new RegexBasedLocationExtractionStrategy(pattern);
+            var processor = new PdfCanvasProcessor(strategy);
+            processor.ProcessPageContent(page);
+            var locations = strategy.GetResultantLocations();
+            return locations?
+                .Select(l => l.GetRectangle())
+                .Where(r => r != null)
+                .OrderBy(r => r.GetY())
+                .FirstOrDefault();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void DrawVectorStrokes(PdfCanvas canvas, string strokesJson, float boxX, float boxY, float boxWidth, float boxHeight)
+    {
+        List<List<SignaturePointDto>>? strokes;
+        try
+        {
+            strokes = JsonSerializer.Deserialize<List<List<SignaturePointDto>>>(
+                strokesJson,
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch
+        {
+            return;
+        }
+
+        if (strokes == null || strokes.Count == 0) return;
+
+        var allPts = strokes.SelectMany(s => s).ToList();
+        if (allPts.Count == 0) return;
+
+        var minX = allPts.Min(p => p.X);
+        var maxX = allPts.Max(p => p.X);
+        var minY = allPts.Min(p => p.Y);
+        var maxY = allPts.Max(p => p.Y);
+
+        var spanX = Math.Max(maxX - minX, 1e-4);
+        var spanY = Math.Max(maxY - minY, 1e-4);
+        var pad = 4f;
+        var scale = Math.Min((boxWidth - pad * 2) / (float)spanX, (boxHeight - pad * 2) / (float)spanY);
+        var offsetX = boxX + (boxWidth - (float)spanX * scale) / 2f;
+        var offsetY = boxY + (boxHeight - (float)spanY * scale) / 2f;
+
+        canvas.SaveState();
+        canvas.SetStrokeColor(new DeviceRgb(30, 58, 138));
+        canvas.SetLineWidth(1.4f);
+        canvas.SetLineCapStyle(PdfCanvasConstants.LineCapStyle.ROUND);
+        canvas.SetLineJoinStyle(PdfCanvasConstants.LineJoinStyle.ROUND);
+
+        foreach (var stroke in strokes)
+        {
+            if (stroke.Count == 0) continue;
+
+            float MapX(double x) => offsetX + (float)(x - minX) * scale;
+            // Tọa độ màn hình Y tăng từ trên xuống, tọa độ PDF Y tăng từ dưới lên -> đảo trục Y
+            float MapY(double y) => offsetY + (float)(maxY - y) * scale;
+
+            canvas.MoveTo(MapX(stroke[0].X), MapY(stroke[0].Y));
+            if (stroke.Count == 1)
+            {
+                canvas.LineTo(MapX(stroke[0].X) + 0.5f, MapY(stroke[0].Y));
+            }
+            else
+            {
+                for (var i = 1; i < stroke.Count; i++)
+                {
+                    canvas.LineTo(MapX(stroke[i].X), MapY(stroke[i].Y));
+                }
+            }
+            canvas.Stroke();
+        }
+
+        canvas.RestoreState();
+    }
+
+    private static void TryDrawRasterImage(PdfCanvas canvas, string dataUriOrBase64, float boxX, float boxY, float boxWidth, float boxHeight)
+    {
+        if (dataUriOrBase64.Contains("image/svg+xml", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        try
+        {
+            var base64Part = dataUriOrBase64.Contains(',')
+                ? dataUriOrBase64[(dataUriOrBase64.IndexOf(',') + 1)..]
+                : dataUriOrBase64;
+            var imgBytes = Convert.FromBase64String(base64Part);
+            var imgData = ImageDataFactory.Create(imgBytes);
+            canvas.AddImageFittedIntoRectangle(imgData, new iText.Kernel.Geom.Rectangle(boxX, boxY, boxWidth, boxHeight), false);
+        }
+        catch
+        {
+            // Bỏ qua nếu ảnh không hợp lệ
+        }
     }
 
     private static readonly Regex BoundRawHashRegex = new(

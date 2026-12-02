@@ -225,6 +225,34 @@ public class ContractsController : BaseApiController
     }
 
     /// <summary>
+    /// Ký hợp đồng điện tử In-App bằng Mã PIN 6 số + Chữ ký vẽ tay + SoftHSMv2 (không cần CCCD/SĐT/SmartCA).
+    /// </summary>
+    [HttpPost("{tradeId:guid}/inapp-sign")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<SignContractResultDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> InAppSignContract(
+        [FromRoute] Guid tradeId,
+        [FromBody] InAppSignContractRequest request)
+    {
+        var ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var userAgent = Request.Headers.UserAgent.ToString();
+
+        var command = new SignContractInAppCommand(
+            TradeId: tradeId,
+            UserId: CurrentUserId,
+            Pin: request.Pin,
+            SignatureImageBase64: request.SignatureImageBase64,
+            Strokes: request.Strokes,
+            IpAddress: ipAddress,
+            UserAgent: userAgent);
+
+        var result = await Mediator.Send(command);
+        return Ok(ApiResponse<SignContractResultDto>.SuccessResult(result, result.Message));
+    }
+
+    /// <summary>
     /// [VNPT SmartCA] Lấy danh sách chứng thư số đang hoạt động của thuê bao (v1/credentials/get_certificate).
     /// </summary>
     [HttpGet("{tradeId:guid}/smartca/certificates")]
@@ -419,20 +447,38 @@ public class ContractsController : BaseApiController
                 "🚨 CẢNH BÁO VI PHẠM: Tệp PDF lưu trữ trên hệ thống có mã SHA-256 không khớp với hồ sơ niêm phong gốc."));
         }
 
-        // 2. Với hợp đồng ký bình thường (không tự động cưỡng chế), xác minh bằng chứng chữ ký VNPT SmartCA của cả Bên Mua và Bên Bán
-        //    để lấy mã băm tài liệu gốc (SignedDocumentHash) dùng cho bước kiểm tra ràng buộc với dấu niêm phong PAdES.
+        // 2. Với hợp đồng ký bình thường (không tự động cưỡng chế), xác minh bằng chứng chữ ký của cả Bên Mua và Bên Bán
+        //    (hỗ trợ cả luồng In-App SoftHSMv2 lẫn VNPT SmartCA cũ).
         string? expectedSmartCaRawHash = null;
         if (!contract.IsAutoEnforced)
         {
-            var signatureVerifier = HttpContext.RequestServices.GetService<ISmartCaSignatureVerifier>();
-            var (smartCaValid, smartCaSignedHash, smartCaError) = VerifySmartCaPartyEvidence(contract, signatureVerifier);
-            if (!smartCaValid)
-            {
-                return Ok(BuildIntegrityResponse(contract, request.ClientSha256, isValid: false, hashMatched: true,
-                    $"🚨 Xác minh bằng chứng chữ ký số VNPT SmartCA thất bại: {smartCaError}"));
-            }
+            var isInAppMobileContract =
+                contract.DigitalSignatures.Any(s => s.SignatureRole == SignatureRole.BUYER && string.Equals(s.AuthMethod, "SOFTHSM_MOBILE", StringComparison.OrdinalIgnoreCase)) &&
+                contract.DigitalSignatures.Any(s => s.SignatureRole == SignatureRole.SELLER && string.Equals(s.AuthMethod, "SOFTHSM_MOBILE", StringComparison.OrdinalIgnoreCase));
 
-            expectedSmartCaRawHash = smartCaSignedHash;
+            if (isInAppMobileContract)
+            {
+                var mobileSigningService = HttpContext.RequestServices.GetService<IUserMobileSigningService>();
+                var (inAppValid, inAppHash, inAppError) = await VerifyInAppMobilePartyEvidenceAsync(
+                    contract, mobileSigningService, HttpContext.RequestAborted);
+                if (!inAppValid)
+                {
+                    return Ok(BuildIntegrityResponse(contract, request.ClientSha256, isValid: false, hashMatched: true,
+                        $"🚨 Xác minh bằng chứng chữ ký số SoftHSM Mobile thất bại: {inAppError}"));
+                }
+                expectedSmartCaRawHash = inAppHash;
+            }
+            else
+            {
+                var signatureVerifier = HttpContext.RequestServices.GetService<ISmartCaSignatureVerifier>();
+                var (smartCaValid, smartCaSignedHash, smartCaError) = VerifySmartCaPartyEvidence(contract, signatureVerifier);
+                if (!smartCaValid)
+                {
+                    return Ok(BuildIntegrityResponse(contract, request.ClientSha256, isValid: false, hashMatched: true,
+                        $"🚨 Xác minh bằng chứng chữ ký số VNPT SmartCA thất bại: {smartCaError}"));
+                }
+                expectedSmartCaRawHash = smartCaSignedHash;
+            }
 
             // Nếu bản chụp PDF gốc vẫn còn trong kho phiên dùng chung, đối chiếu bổ sung mã băm snapshot với SmartCA SignedDocumentHash
             var sessionStore = HttpContext.RequestServices.GetService<ISmartCaSessionStore>();
@@ -604,6 +650,63 @@ public class ContractsController : BaseApiController
             if (!check.IsValid)
             {
                 return (false, null, $"Chữ ký VNPT SmartCA của {sig.SignatureRole} không hợp lệ: {check.ErrorMessage}");
+            }
+        }
+
+        if (hashes.Count != 1)
+        {
+            return (false, null, "Bên Mua và Bên Bán không ký trên cùng một mã băm tài liệu PDF.");
+        }
+
+        return (true, hashes.First(), null);
+    }
+
+    private static async Task<(bool IsValid, string? SignedDocumentHash, string? ErrorMessage)> VerifyInAppMobilePartyEvidenceAsync(
+        TransferContract contract,
+        IUserMobileSigningService? mobileSigningService,
+        CancellationToken ct)
+    {
+        if (mobileSigningService == null)
+        {
+            return (false, null, "Thiếu dịch vụ xác minh chữ ký SoftHSM Mobile phía máy chủ.");
+        }
+
+        var inAppSigs = contract.DigitalSignatures
+            .Where(s => string.Equals(s.AuthMethod, "SOFTHSM_MOBILE", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var buyerSig = inAppSigs.FirstOrDefault(s => s.SignatureRole == SignatureRole.BUYER);
+        var sellerSig = inAppSigs.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
+        if (buyerSig == null || sellerSig == null)
+        {
+            return (false, null, "Thiếu bằng chứng chữ ký SoftHSM Mobile của Bên Mua hoặc Bên Bán.");
+        }
+
+        var hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sig in new[] { buyerSig, sellerSig })
+        {
+            var signedHash = TryExtractAuditProperty(sig.AuditMetadataJson, "SignedDocumentHash");
+            var hsmKeyLabel = TryExtractAuditProperty(sig.AuditMetadataJson, "HsmKeyLabel");
+
+            if (string.IsNullOrWhiteSpace(signedHash) || signedHash.Trim().Length != 64)
+            {
+                return (false, null, $"Thiếu SignedDocumentHash hợp lệ của {sig.SignatureRole}.");
+            }
+
+            if (string.IsNullOrWhiteSpace(hsmKeyLabel) || string.IsNullOrWhiteSpace(sig.CryptographicSignature))
+            {
+                return (false, null, $"Thiếu HsmKeyLabel hoặc chữ ký mật mã của {sig.SignatureRole}.");
+            }
+
+            var normalizedHash = signedHash.Trim().ToLowerInvariant();
+            hashes.Add(normalizedHash);
+
+            var valid = await mobileSigningService.VerifyUserSignatureAsync(
+                hsmKeyLabel, normalizedHash, sig.CryptographicSignature, sig.PublicKey, ct);
+
+            if (!valid)
+            {
+                return (false, null, $"Chữ ký SoftHSM Mobile của {sig.SignatureRole} không hợp lệ.");
             }
         }
 

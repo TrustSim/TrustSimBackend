@@ -21,4 +21,10 @@ public interface IUserAccountRepository
         CancellationToken cancellationToken = default);
     Task AddAsync(UserAccount userAccount, CancellationToken cancellationToken = default);
     void Update(UserAccount userAccount);
+
+    Task<IReadOnlyList<UserSecurityProfile>> GetSecurityProfilesByUserIdAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task<UserSecurityProfile?> GetSecurityProfileByIdAsync(Guid profileId, CancellationToken cancellationToken = default);
+    Task AddSecurityProfileAsync(UserSecurityProfile profile, CancellationToken cancellationToken = default);
+    void RemoveSecurityProfile(UserSecurityProfile profile);
+    Task<bool> HasUserSignedAnyContractWithProfileAsync(Guid userId, string publicKey, CancellationToken cancellationToken = default);
 }

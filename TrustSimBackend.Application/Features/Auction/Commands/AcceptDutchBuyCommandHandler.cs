@@ -23,6 +23,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
     private readonly INotificationService _notificationService;
     private readonly IPdfContractService _pdfContractService;
     private readonly IRedisAuctionCacheService? _redisCache;
+    private readonly IUserSigningEligibilityService? _signingEligibility;
 
     public AcceptDutchBuyCommandHandler(
         IUnitOfWork unitOfWork,
@@ -31,7 +32,8 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         IAuctionDelayQueueService delayQueue,
         INotificationService notificationService,
         IPdfContractService pdfContractService,
-        IRedisAuctionCacheService? redisCache = null)
+        IRedisAuctionCacheService? redisCache = null,
+        IUserSigningEligibilityService? signingEligibility = null)
     {
         _unitOfWork = unitOfWork;
         _ledgerService = ledgerService;
@@ -40,10 +42,16 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         _notificationService = notificationService;
         _pdfContractService = pdfContractService;
         _redisCache = redisCache;
+        _signingEligibility = signingEligibility;
     }
 
     public async Task<AuctionResultDto> Handle(AcceptDutchBuyCommand request, CancellationToken cancellationToken)
     {
+        if (_signingEligibility != null)
+        {
+            await _signingEligibility.EnsureCanParticipateInAuctionAsync(request.UserId, cancellationToken);
+        }
+
         var auction = await _unitOfWork.Auctions.GetByIdAsync(request.AuctionId, cancellationToken);
         if (auction == null)
         {

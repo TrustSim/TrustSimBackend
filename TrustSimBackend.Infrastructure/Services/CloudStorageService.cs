@@ -314,6 +314,40 @@ public class CloudStorageService : ICloudStorageService
         return deletedCount;
     }
 
+    public async Task<(byte[] Content, string ContentType)?> GetFileAsync(string fileUrl, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(fileUrl)) return null;
+
+        try
+        {
+            var defaultBucket = string.IsNullOrWhiteSpace(_minioSettings.Bucket) ? "pdf-files" : _minioSettings.Bucket;
+            var chatBucket = string.IsNullOrWhiteSpace(_minioSettings.ChatImageBucket) ? "chat-images" : _minioSettings.ChatImageBucket;
+
+            var (targetBucket, objectKey) = fileUrl.StartsWith($"kyc://{_minioSettings.KycPrivateBucket}/kyc/", StringComparison.Ordinal)
+                ? (_minioSettings.KycPrivateBucket, new Uri(fileUrl).AbsolutePath.TrimStart('/'))
+                : ResolveBucketAndObjectKey(fileUrl, defaultBucket, chatBucket);
+            if (string.IsNullOrWhiteSpace(objectKey)) return null;
+
+            using var response = await _s3Client.GetObjectAsync(new GetObjectRequest
+            {
+                BucketName = targetBucket,
+                Key = objectKey
+            }, cancellationToken);
+
+            await using var ms = new MemoryStream();
+            await response.ResponseStream.CopyToAsync(ms, cancellationToken);
+            var contentType = string.IsNullOrWhiteSpace(response.Headers.ContentType)
+                ? "application/octet-stream"
+                : response.Headers.ContentType;
+            return (ms.ToArray(), contentType);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[MinIO Storage] ⚠️ Không thể đọc tệp MinIO: {Url}", fileUrl);
+            return null;
+        }
+    }
+
     public async Task<bool> DeleteFileAsync(string fileUrl, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(fileUrl)) return false;

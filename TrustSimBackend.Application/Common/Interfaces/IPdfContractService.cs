@@ -10,7 +10,9 @@ public record SignatureStampBoxDto(
     DateTime SignedAt,
     string IpAddress,
     string AuthMethod,
-    bool IsAutoEnforced = false);
+    bool IsAutoEnforced = false,
+    string? HandwrittenSignatureImageBase64 = null,
+    string? HandwrittenStrokesJson = null);
 
 /// <summary>
 /// Interface dịch vụ sinh nội dung hợp đồng chuyển nhượng SIM (HTML Preview và mảng byte PDF).

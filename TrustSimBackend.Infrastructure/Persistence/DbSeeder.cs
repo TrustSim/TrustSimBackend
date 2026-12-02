@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,24 @@ public static class DbSeeder
     private static readonly string DefaultPasswordHash = new PasswordHasher<UserAccount>().HashPassword(null!, "Password123@");
     // Hash mật khẩu "Phuhotboy123@" cho tài khoản draflame
     private static readonly string DraflamePasswordHash = new PasswordHasher<UserAccount>().HashPassword(null!, "Phuhotboy123@");
+    // Hash mã PIN mặc định "123456" cho các tài khoản email giả (khớp định dạng UserPinService)
+    private static readonly string DefaultSeedPinHash = HashSeedPin("123456");
+
+    // Các email thật: KHÔNG seed sẵn Mã PIN và Chữ ký số để tự thao tác thật trên app
+    private static readonly HashSet<string> RealEmails = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "phulam03@gmail.com",
+        "nguyenquan06022004@gmail.com",
+        "supperidol6224@gmail.com",
+        "quanidol6224@gmail.com"
+    };
+
+    private static string HashSeedPin(string pin)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var hash = Rfc2898DeriveBytes.Pbkdf2(pin, salt, 100_000, HashAlgorithmName.SHA256, 32);
+        return $"100000.{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
+    }
 
     public static async Task SeedAsync(TrustSimDbContext context, IServiceProvider? serviceProvider = null)
     {
@@ -306,6 +325,9 @@ public static class DbSeeder
 
         foreach (var u in usersData)
         {
+            var isRealEmail = RealEmails.Contains(u.Email);
+            var shouldSeedPinAndSignature = u.HasPki && !isRealEmail;
+
             var pwdHash = u.UserName == "draflame" ? DraflamePasswordHash : DefaultPasswordHash;
             var existingUser = await context.UserAccounts.FirstOrDefaultAsync(x => x.Id == u.Id || x.UserName == u.UserName || x.Email == u.Email);
             if (existingUser == null)
@@ -321,6 +343,8 @@ public static class DbSeeder
                     PhoneNumberConfirmed = true,
                     EmailConfirmed = true,
                     PasswordHash = pwdHash,
+                    TransactionPinHash = shouldSeedPinAndSignature ? DefaultSeedPinHash : null,
+                    PinUpdatedAt = shouldSeedPinAndSignature ? DateTime.UtcNow : null,
                     SecurityStamp = Guid.NewGuid().ToString(),
                     ConcurrencyStamp = Guid.NewGuid().ToString(),
                     Role = u.Role,
@@ -335,6 +359,11 @@ public static class DbSeeder
                 existingUser.PhoneNumber = u.Phone;
                 existingUser.PhoneNumberConfirmed = true;
                 existingUser.PasswordHash = pwdHash;
+                if (shouldSeedPinAndSignature && string.IsNullOrWhiteSpace(existingUser.TransactionPinHash))
+                {
+                    existingUser.TransactionPinHash = DefaultSeedPinHash;
+                    existingUser.PinUpdatedAt = DateTime.UtcNow;
+                }
                 existingUser.Role = u.Role;
                 existingUser.EmailConfirmed = true;
                 existingUser.IsActive = true;
@@ -404,8 +433,8 @@ public static class DbSeeder
                 }
             }
 
-            // Bù đắp UserSecurityProfile nếu cần
-            if (u.HasPki)
+            // Bù đắp UserSecurityProfile nếu cần (chỉ seed cho tài khoản email giả)
+            if (shouldSeedPinAndSignature)
             {
                 var existingSec = await context.UserSecurityProfiles.FirstOrDefaultAsync(s => s.Id == u.SecurityId || s.UserAccountId == existingUser.Id);
                 if (existingSec == null)
@@ -414,6 +443,11 @@ public static class DbSeeder
                     {
                         Id = u.SecurityId,
                         UserAccountId = existingUser.Id,
+                        SignatureName = $"Chữ ký mặc định ({u.UserName})",
+                        HsmKeyLabel = $"u:{existingUser.Id.ToString("N")[..16]}:{u.SecurityId:N}",
+                        KeyAlgorithm = "ECDSA-secp256r1",
+                        RequireHandwrittenMatch = true,
+                        BaselineSignatureStrokesJson = "[[{\"x\":0,\"y\":0.5},{\"x\":0.5,\"y\":0},{\"x\":1,\"y\":0.5}]]",
                         PublicKey = $"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA_{u.UserName}...",
                         EncryptedPrivateKey = $"U2FsdGVkX1+v_{u.UserName}_EncryptedPrivateKey...",
                         KeyHash = pwdHash,
@@ -426,6 +460,11 @@ public static class DbSeeder
                 else
                 {
                     existingSec.UserSecurityProfileStatus = UserSecurityProfileStatus.ACTIVE;
+                    existingSec.IsActive = true;
+                    if (string.IsNullOrWhiteSpace(existingSec.HsmKeyLabel))
+                    {
+                        existingSec.HsmKeyLabel = $"u:{existingUser.Id.ToString("N")[..16]}:{existingSec.Id:N}";
+                    }
                 }
             }
 
