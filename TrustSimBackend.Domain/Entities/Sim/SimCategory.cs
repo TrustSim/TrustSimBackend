@@ -1,4 +1,5 @@
 using TrustSimBackend.Domain.Base;
+using TrustSimBackend.Domain.Enums;
 
 namespace TrustSimBackend.Domain.Entities.Sim;
 
@@ -21,9 +22,19 @@ public class SimCategory : FullAuditableEntity
 
     /// <summary>
     /// Hệ số nhân định giá của danh mục. Được dùng trong công thức tính giá ước tính.
-    /// VD: 1.5 nghĩa là SIM trong danh mục này được định giá cao hơn 50% so với SIM thường.
     /// </summary>
     public float ValuationMultiplier { get; set; } = 1.0f;
+
+    /// <summary>
+    /// Biểu thức chính quy (.NET Regex) dùng để tự động nhận diện tổ hợp số khớp danh mục này
+    /// trên từng cụm ngắt nhịp hoặc trên toàn bộ số SIM (null đối với danh mục mặc định SIM_THUONG).
+    /// </summary>
+    public string? PatternRegex { get; set; }
+
+    /// <summary>
+    /// Phạm vi áp dụng <see cref="PatternRegex"/> khi đánh giá các phương án tách nhịp số SIM.
+    /// </summary>
+    public SimCategoryMatchScope MatchScope { get; set; } = SimCategoryMatchScope.ANY_BLOCK;
 
     // --- Navigation Property ---
     /// <summary>Danh sách ánh xạ liên kết danh mục này với các số SIM thuộc về nó (quan hệ N-N).</summary>

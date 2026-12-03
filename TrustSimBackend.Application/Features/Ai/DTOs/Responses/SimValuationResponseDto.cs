@@ -1,7 +1,10 @@
+using TrustSimBackend.Application.Common.Models;
+
 namespace TrustSimBackend.Application.Features.Ai.DTOs.Responses;
 
 public class SimValuationResponseDto
 {
+    public Guid? JobId { get; set; }
     public Guid ValuationId { get; set; }
     public Guid? SimNumberId { get; set; }
     public string PhoneNumber { get; set; } = string.Empty;
@@ -27,6 +30,8 @@ public class SimValuationResponseDto
     public string? FengShuiAnalysis { get; set; }
     public string? AlternativeRhythmsComparison { get; set; }
     public List<string> ReferencedDocuments { get; set; } = new();
+    public string? ExternalMarketSummary { get; set; }
+    public List<ExternalMarketSourceDto> ExternalMarketSources { get; set; } = new();
     public string AiModelName { get; set; } = string.Empty;
     public string EngineSource { get; set; } = "SEMANTIC_KERNEL_GEMINI";
     public long ExecutionTimeMs { get; set; }

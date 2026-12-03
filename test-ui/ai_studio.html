@@ -10,6 +10,8 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
     rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+  <script src="notification_widget.js"></script>
   <style>
     :root {
       --bg-dark: #070b14;
@@ -765,6 +767,67 @@
       border-color: rgba(56, 189, 248, 0.3);
       background: rgba(24, 34, 60, 0.75);
     }
+
+    .val-progress-box {
+      background: rgba(9, 14, 26, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      border-radius: var(--radius-md);
+      padding: 1rem 1.15rem;
+      margin-bottom: 1.25rem;
+      display: none;
+    }
+
+    .val-step-row {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      padding: 0.42rem 0;
+      font-size: 0.85rem;
+      color: var(--text-dim);
+      border-bottom: 1px dashed rgba(255, 255, 255, 0.05);
+    }
+
+    .val-step-row:last-child {
+      border-bottom: none;
+    }
+
+    .val-step-row.active {
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    .val-step-row.done {
+      color: var(--emerald);
+    }
+
+    .val-step-row.error {
+      color: var(--rose);
+    }
+
+    #ai-toast-container {
+      position: fixed;
+      bottom: 22px;
+      right: 22px;
+      z-index: 3000;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 400px;
+    }
+
+    .ai-toast {
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(52, 211, 153, 0.5);
+      border-radius: 12px;
+      padding: 0.9rem 1.1rem;
+      box-shadow: 0 14px 35px rgba(0, 0, 0, 0.55);
+      color: #f8fafc;
+      font-size: 0.86rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      animation: fadeIn 0.25s ease;
+    }
   </style>
 </head>
 
@@ -796,6 +859,7 @@
     </nav>
 
     <div class="header-controls">
+      <div id="ai-notif-mount"></div>
       <div class="server-status" id="auth-identity-badge" style="cursor: pointer;" onclick="switchTab('rag-tab')" title="Bấm để đăng nhập / chuyển sang Guest">
         <span id="auth-identity-text">👤 Guest (Ẩn danh)</span>
       </div>
@@ -805,6 +869,7 @@
       </div>
     </div>
   </header>
+  <div id="ai-toast-container"></div>
 
   <!-- Main Content -->
   <main>
@@ -832,6 +897,16 @@
                 <span class="chip" onclick="setSimNumber('0797979799')">079.79.79.799 (Thần tài lớn)</span>
                 <span class="chip" onclick="setSimNumber('0888686868')">088.868.6868 (Lộc phát kép)</span>
               </div>
+            </div>
+
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 0.85rem; padding: 0.55rem 0.8rem; background: rgba(9, 14, 26, 0.7); border-radius: var(--radius-sm); border: 1px solid var(--border-subtle);">
+              <label style="font-size: 0.82rem; color: var(--text-muted); cursor: pointer; display:flex; align-items:center; gap: 0.5rem;">
+                <input type="checkbox" id="val-sse-toggle" checked style="accent-color: var(--primary);" />
+                <span>⚡ Chế độ SSE Real-Time (5 bước + Thông báo khi xong)</span>
+              </label>
+              <button type="button" onclick="handleValuateBackground()" class="chip" style="margin:0; font-size:0.75rem; color: var(--primary); border-color: rgba(56,189,248,0.4);" title="Khởi chạy ở nền, tự do chuyển tab và nhận thông báo khi xong">
+                🔔 Chạy nền & báo sau
+              </button>
             </div>
 
             <button type="submit" id="btn-valuate" class="btn btn-gold" style="width: 100%;">
@@ -880,6 +955,18 @@
               <span id="res-engine-badge" class="badge badge-primary" style="display: none;">AI Engine</span>
               <span id="valuation-status-badge" class="badge badge-emerald">Chờ kiểm tra</span>
             </div>
+          </div>
+
+          <div id="valuation-progress-box" class="val-progress-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 0.65rem;">
+              <span style="font-size: 0.85rem; font-weight: 700; color: var(--primary);" id="val-progress-title">⏳ Đang khởi tạo tác vụ SSE...</span>
+              <span style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-dim);" id="val-progress-jobid"></span>
+            </div>
+            <div id="val-step-1" class="val-step-row"><span>⏳</span><span>Bước 1/5: Bóc tách nhịp số & tổ hợp Regex từ DB</span></div>
+            <div id="val-step-2" class="val-step-row"><span>⏳</span><span>Bước 2/5: Tính giá cơ sở toán học Power-Exponential</span></div>
+            <div id="val-step-3" class="val-step-row"><span>⏳</span><span>Bước 3/5: Truy vấn RAG DB & Khảo sát Internet (SearXNG)</span></div>
+            <div id="val-step-4" class="val-step-row"><span>⏳</span><span>Bước 4/5: AI LLM tổng hợp & lập luận đa chiều</span></div>
+            <div id="val-step-5" class="val-step-row"><span>⏳</span><span>Bước 5/5: Hoàn tất, đồng bộ & gửi thông báo</span></div>
           </div>
 
           <div id="valuation-empty-state" style="text-align: center; padding: 3rem 1rem; color: var(--text-dim);">
@@ -1484,6 +1571,7 @@
       localStorage.setItem('trustsim_jwt', AUTH_TOKEN);
       document.getElementById('server-status-text').textContent = `Backend: ${API_BASE}`;
       updateAuthBadge();
+      aiNotificationWidget?.syncSession(false);
     }
 
     async function logoutToGuest() {
@@ -1502,6 +1590,7 @@
       document.getElementById('jwt-token').value = '';
       resetChatSession();
       updateAuthBadge();
+      aiNotificationWidget?.syncSession(false);
       msgDiv.innerHTML = `<span style="color: var(--gold); font-weight: 700;">👤 Đã đăng xuất & xóa Cookie. Trạng thái hiện tại: Guest (Ẩn danh).</span>`;
     }
 
@@ -1530,6 +1619,7 @@
           updateAuthBadge(`${icon} ${name} (${role})`);
           msgDiv.innerHTML = `<span style="color: var(--emerald); font-weight: 700;">✅ Đăng nhập: ${escapeHtml(name)} (${escapeHtml(role)}) — Đã tạo phiên chat mới.</span>`;
           loadAllDocuments();
+          aiNotificationWidget?.syncSession(false);
         } else {
           msgDiv.innerHTML = `<span style="color: var(--rose);">❌ Đăng nhập thất bại: ${escapeHtml(data.message || 'Lỗi xác thực')}</span>`;
         }
@@ -1562,9 +1652,238 @@
       }
     }
 
-    // --- TAB 1: VALUATION LOGIC ---
+    // --- TAB 1: VALUATION LOGIC (SSE REAL-TIME + BACKGROUND JOB & NOTIFICATION) ---
+    const ACTIVE_VAL_JOB_KEY = 'trustsim_active_valuation_job';
+    let aiNotificationWidget = null;
+    let backgroundJobPollTimer = null;
+
     function setSimNumber(num) {
       document.getElementById('sim-input').value = num;
+    }
+
+    function showAiToast(title, bodyHtml, onOpenCallback = null, isError = false) {
+      const container = document.getElementById('ai-toast-container');
+      if (!container) return;
+
+      const toast = document.createElement('div');
+      toast.className = 'ai-toast';
+      if (isError) toast.style.borderColor = 'rgba(251, 113, 133, 0.55)';
+
+      toast.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+          <strong style="color:${isError ? 'var(--rose)' : 'var(--emerald)'};">${escapeHtml(title)}</strong>
+          <button type="button" style="background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:1rem;" onclick="this.closest('.ai-toast').remove()">✕</button>
+        </div>
+        <div style="color:#cbd5e1; font-size:0.82rem; line-height:1.45;">${bodyHtml}</div>
+        ${onOpenCallback ? '<div style="display:flex; justify-content:flex-end;"><button type="button" class="chip toast-open-btn" style="margin:0; color:var(--primary); border-color:rgba(56,189,248,0.45);">💎 Quay lại xem kết quả</button></div>' : ''}
+      `;
+
+      if (onOpenCallback) {
+        toast.querySelector('.toast-open-btn')?.addEventListener('click', () => {
+          onOpenCallback();
+          toast.remove();
+        });
+      }
+
+      container.appendChild(toast);
+      setTimeout(() => {
+        if (toast.isConnected) toast.remove();
+      }, 14000);
+    }
+
+    function maybeSendBrowserNotification(title, body, jobId, phone) {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      try {
+        const n = new Notification(title, { body });
+        n.onclick = () => {
+          window.focus();
+          switchTab('valuation-tab');
+          if (jobId) loadValuationJobById(jobId, phone);
+          n.close();
+        };
+      } catch {
+        // Ignore browser notification restrictions
+      }
+    }
+
+    function resetValuationProgressBox(jobIdText = '') {
+      const box = document.getElementById('valuation-progress-box');
+      if (!box) return;
+      box.style.display = 'block';
+      document.getElementById('val-progress-title').textContent = '⏳ Đang khởi tạo tác vụ SSE...';
+      document.getElementById('val-progress-jobid').textContent = jobIdText ? `Job: ${jobIdText.substring(0, 8)}...` : '';
+      const defaultLabels = [
+        'Bước 1/5: Bóc tách nhịp số & tổ hợp Regex từ DB',
+        'Bước 2/5: Tính giá cơ sở toán học Power-Exponential',
+        'Bước 3/5: Truy vấn RAG DB & Khảo sát Internet (SearXNG)',
+        'Bước 4/5: AI LLM tổng hợp & lập luận đa chiều',
+        'Bước 5/5: Hoàn tất, đồng bộ & gửi thông báo'
+      ];
+      for (let i = 1; i <= 5; i++) {
+        const row = document.getElementById(`val-step-${i}`);
+        if (row) {
+          row.className = 'val-step-row';
+          row.innerHTML = `<span>⏳</span><span>${defaultLabels[i - 1]}</span>`;
+        }
+      }
+    }
+
+    function updateValuationProgressStep(ev) {
+      const box = document.getElementById('valuation-progress-box');
+      if (!box) return;
+      box.style.display = 'block';
+      if (ev.jobId) {
+        document.getElementById('val-progress-jobid').textContent = `Job: ${String(ev.jobId).substring(0, 8)}...`;
+      }
+      document.getElementById('val-progress-title').textContent = ev.message || 'Đang xử lý...';
+
+      const step = Number(ev.step || 0);
+      for (let i = 1; i <= 5; i++) {
+        const row = document.getElementById(`val-step-${i}`);
+        if (!row) continue;
+        if (ev.eventType === 'error' && i === Math.max(1, step)) {
+          row.className = 'val-step-row error';
+          row.querySelector('span').textContent = '❌';
+        } else if (i < step || ev.eventType === 'completed') {
+          row.className = 'val-step-row done';
+          row.querySelector('span').textContent = '✅';
+        } else if (i === step) {
+          row.className = 'val-step-row done';
+          row.querySelector('span').textContent = '✅';
+          row.querySelectorAll('span')[1].textContent = `Bước ${i}/5: ${ev.message || ''}`;
+          const nextRow = document.getElementById(`val-step-${i + 1}`);
+          if (nextRow && i < 5) {
+            nextRow.className = 'val-step-row active';
+            nextRow.querySelector('span').textContent = '⚡';
+          }
+        }
+      }
+    }
+
+    function renderValuationResult(data, fallbackPhone = '') {
+      const phone = data.phoneNumber || fallbackPhone || '';
+      const emptyState = document.getElementById('valuation-empty-state');
+      const dataState = document.getElementById('valuation-data');
+      const badge = document.getElementById('valuation-status-badge');
+
+      emptyState.style.display = 'none';
+      dataState.style.display = 'block';
+
+      if (phone) {
+        document.getElementById('sim-input').value = phone;
+      }
+
+      document.getElementById('res-struct-prefix').textContent = data.prefixGroup || `${phone.substring(0, 3)} (${data.carrierName || 'Viễn thông'})`;
+      document.getElementById('res-struct-middle').textContent = data.middleGroup || phone.substring(3, 6);
+      document.getElementById('res-struct-tail').textContent = data.tailGroup || phone.substring(6);
+      document.getElementById('res-struct-points').textContent = `${data.totalPoints || 5}/10 điểm`;
+
+      const fmtCurrency = (val) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val || 0);
+      document.getElementById('res-price-retail').textContent = fmtCurrency(data.retailPrice || data.maxPrice);
+      document.getElementById('res-price-p2p').textContent = fmtCurrency(data.p2pPrice || data.suggestedPrice);
+      document.getElementById('res-price-dealer').textContent = fmtCurrency(data.dealerPrice || data.minPrice);
+
+      const engineBadge = document.getElementById('res-engine-badge');
+      if (engineBadge) {
+        const timeText = data.executionTimeMs ? ` (${data.executionTimeMs} ms)` : '';
+        engineBadge.style.display = 'inline-flex';
+        engineBadge.className = data.engineSource === 'SEMANTIC_KERNEL_GEMINI' ? 'badge badge-emerald' : 'badge badge-gold';
+        engineBadge.innerHTML = `⚡ ${escapeHtml(data.modelUsed || data.aiModelName || data.engineSource || 'Gemini AI')}${timeText}`;
+      }
+
+      const catContainer = document.getElementById('res-categories-container');
+      catContainer.innerHTML = '';
+      const detectedCats = data.detectedCategories || [];
+      if (detectedCats.length > 0) {
+        detectedCats.forEach(cat => {
+          const span = document.createElement('span');
+          span.className = 'chip';
+          span.style.color = '#38bdf8';
+          span.style.borderColor = 'rgba(56, 189, 248, 0.4)';
+          span.textContent = `✨ ${typeof cat === 'string' ? cat : (cat.categoryName || cat.categoryCode)}`;
+          catContainer.appendChild(span);
+        });
+      } else {
+        catContainer.innerHTML = '<span style="color: var(--text-dim); font-size: 0.85rem;">Số phổ thông / phụ (không có thế VIP)</span>';
+      }
+
+      const rhythmsBody = document.getElementById('res-rhythms-body');
+      rhythmsBody.innerHTML = '';
+      const tr = document.createElement('tr');
+      tr.className = 'optimal-row';
+      tr.innerHTML = `
+        <td>${escapeHtml(data.detectedRhythmName || 'Nhịp Tối Ưu')} (${escapeHtml(data.selectedRhythmValue || '3.3.4')})</td>
+        <td style="font-family: var(--font-mono); font-weight: 700; color: #38bdf8;">${escapeHtml(data.formattedNumber || phone)}</td>
+        <td><span class="badge badge-emerald">Được khuyến nghị ⭐</span></td>
+      `;
+      rhythmsBody.appendChild(tr);
+
+      document.getElementById('res-ai-rationale').textContent = data.valuationReasoning || 'Không có giải trình chi tiết.';
+      badge.className = 'badge badge-emerald';
+      badge.textContent = 'Thành công';
+    }
+
+    async function consumeValuationSseStream(response, phone) {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let currentJobId = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const blocks = buffer.split('\n\n');
+        buffer = blocks.pop() || '';
+
+        for (const block of blocks) {
+          if (!block.trim()) continue;
+          let evName = 'message';
+          const dataLines = [];
+          for (const line of block.split('\n')) {
+            if (line.startsWith('event:')) evName = line.slice(6).trim();
+            else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+          }
+          if (!dataLines.length) continue;
+
+          let payload;
+          try {
+            payload = JSON.parse(dataLines.join('\n'));
+          } catch {
+            continue;
+          }
+
+          if (payload.jobId) {
+            currentJobId = payload.jobId;
+            localStorage.setItem(ACTIVE_VAL_JOB_KEY, JSON.stringify({ jobId: currentJobId, phone }));
+          }
+
+          if (evName === 'job' || evName === 'stage') {
+            updateValuationProgressStep(payload);
+            if (payload.partialData && payload.stage === 'EXTRACT') {
+              document.getElementById('valuation-empty-state').style.display = 'none';
+            }
+          } else if (evName === 'completed' && payload.result) {
+            updateValuationProgressStep(payload);
+            localStorage.removeItem(ACTIVE_VAL_JOB_KEY);
+            renderValuationResult(payload.result, phone);
+            const fmtPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(payload.result.suggestedPrice || 0);
+            showAiToast(
+              `💎 Định giá hoàn tất: ${payload.result.formattedNumber}`,
+              `Giá đề xuất P2P: <b>${fmtPrice}</b> (Nhịp ${escapeHtml(payload.result.selectedRhythmValue)})`,
+              () => { switchTab('valuation-tab'); }
+            );
+            maybeSendBrowserNotification(`Định giá SIM hoàn tất: ${payload.result.formattedNumber}`, `Giá P2P: ${fmtPrice}`, payload.jobId, payload.result.phoneNumber);
+            return payload.result;
+          } else if (evName === 'error') {
+            updateValuationProgressStep(payload);
+            localStorage.removeItem(ACTIVE_VAL_JOB_KEY);
+            throw new Error(payload.errorMessage || payload.message || 'Lỗi định giá SSE');
+          }
+        }
+      }
+      return null;
     }
 
     async function handleValuate(e) {
@@ -1572,87 +1891,42 @@
       const phone = document.getElementById('sim-input').value.trim();
       if (!phone) return;
 
+      if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+
+      const useSse = document.getElementById('val-sse-toggle')?.checked !== false;
       const btn = document.getElementById('btn-valuate');
       const badge = document.getElementById('valuation-status-badge');
-      const emptyState = document.getElementById('valuation-empty-state');
-      const dataState = document.getElementById('valuation-data');
 
       btn.disabled = true;
-      btn.innerHTML = '<span>⏳</span> Đang thẩm định đa kênh (RAG + LLM)...';
+      btn.innerHTML = useSse ? '<span>📡</span> Đang stream tiến trình 5 bước (SSE)...' : '<span>⏳</span> Đang thẩm định đa kênh...';
       badge.className = 'badge badge-primary';
-      badge.textContent = 'Đang xử lý';
+      badge.textContent = useSse ? 'SSE Streaming' : 'Đang xử lý';
 
       try {
-        const res = await fetch(`${API_BASE}/api/ai/valuation/estimate`, {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          credentials: 'include',
-          body: JSON.stringify({ phoneNumber: phone })
-        });
-
-        const json = await res.json();
-        if (!res.ok || !json.data) {
-          throw new Error(json.message || `Lỗi HTTP ${res.status}`);
-        }
-
-        const data = json.data;
-        emptyState.style.display = 'none';
-        dataState.style.display = 'block';
-
-        // 1. Structure breakdown
-        document.getElementById('res-struct-prefix').textContent = data.prefixGroup || `${phone.substring(0, 3)} (${data.carrierName || 'Viễn thông'})`;
-        document.getElementById('res-struct-middle').textContent = data.middleGroup || phone.substring(3, 6);
-        document.getElementById('res-struct-tail').textContent = data.tailGroup || phone.substring(6);
-        document.getElementById('res-struct-points').textContent = `${data.totalPoints || 5}/10 điểm`;
-
-        // 2. 3-Channel Prices
-        const fmtCurrency = (val) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val || 0);
-        document.getElementById('res-price-retail').textContent = fmtCurrency(data.retailPrice || data.maxPrice);
-        document.getElementById('res-price-p2p').textContent = fmtCurrency(data.p2pPrice || data.suggestedPrice);
-        document.getElementById('res-price-dealer').textContent = fmtCurrency(data.dealerPrice || data.minPrice);
-
-        // 3. Engine Badge
-        const engineBadge = document.getElementById('res-engine-badge');
-        if (engineBadge) {
-          const timeText = data.executionTimeMs ? ` (${data.executionTimeMs} ms)` : '';
-          engineBadge.style.display = 'inline-flex';
-          engineBadge.className = data.engineSource === 'SEMANTIC_KERNEL_GEMINI' ? 'badge badge-emerald' : 'badge badge-gold';
-          engineBadge.innerHTML = `⚡ ${escapeHtml(data.modelUsed || data.aiModelName || data.engineSource || 'Gemini AI')}${timeText}`;
-        }
-
-        // 4. Categories
-        const catContainer = document.getElementById('res-categories-container');
-        catContainer.innerHTML = '';
-        const detectedCats = data.detectedCategories || [];
-        if (detectedCats.length > 0) {
-          detectedCats.forEach(cat => {
-            const span = document.createElement('span');
-            span.className = 'chip';
-            span.style.color = '#38bdf8';
-            span.style.borderColor = 'rgba(56, 189, 248, 0.4)';
-            span.textContent = `✨ ${typeof cat === 'string' ? cat : (cat.categoryName || cat.categoryCode)}`;
-            catContainer.appendChild(span);
+        if (useSse) {
+          resetValuationProgressBox();
+          const res = await fetch(`${API_BASE}/api/ai/valuation/estimate/stream`, {
+            method: 'POST',
+            headers: getAuthHeaders(),
+            credentials: 'include',
+            body: JSON.stringify({ phoneNumber: phone })
           });
+          if (!res.ok) throw new Error(await parseApiError(res));
+          await consumeValuationSseStream(res, phone);
         } else {
-          catContainer.innerHTML = '<span style="color: var(--text-dim); font-size: 0.85rem;">Số phổ thông / phụ (không có thế VIP)</span>';
+          document.getElementById('valuation-progress-box').style.display = 'none';
+          const res = await fetch(`${API_BASE}/api/ai/valuation/estimate`, {
+            method: 'POST',
+            headers: getAuthHeaders(),
+            credentials: 'include',
+            body: JSON.stringify({ phoneNumber: phone })
+          });
+          const json = await res.json();
+          if (!res.ok || !json.data) throw new Error(json.message || `Lỗi HTTP ${res.status}`);
+          renderValuationResult(json.data, phone);
         }
-
-        // 5. Rhythms breakdown
-        const rhythmsBody = document.getElementById('res-rhythms-body');
-        rhythmsBody.innerHTML = '';
-        const tr = document.createElement('tr');
-        tr.className = 'optimal-row';
-        tr.innerHTML = `
-          <td>${escapeHtml(data.detectedRhythmName || 'Nhịp Tối Ưu')} (${escapeHtml(data.selectedRhythmValue || '3.3.4')})</td>
-          <td style="font-family: var(--font-mono); font-weight: 700; color: #38bdf8;">${escapeHtml(data.formattedNumber || phone)}</td>
-          <td><span class="badge badge-emerald">Được khuyến nghị ⭐</span></td>
-        `;
-        rhythmsBody.appendChild(tr);
-
-        // 6. Rationale
-        document.getElementById('res-ai-rationale').textContent = data.valuationReasoning || 'Không có giải trình chi tiết.';
-        badge.className = 'badge badge-emerald';
-        badge.textContent = 'Thành công';
       } catch (err) {
         alert('Lỗi định giá: ' + err.message);
         badge.className = 'badge badge-purple';
@@ -1662,6 +1936,167 @@
         btn.innerHTML = '<span>⚡</span> Thẩm Định & Định Giá Ngay';
       }
     }
+
+    async function handleValuateBackground() {
+      const phone = document.getElementById('sim-input').value.trim();
+      if (!phone) return;
+
+      if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+
+      const badge = document.getElementById('valuation-status-badge');
+      badge.className = 'badge badge-gold';
+      badge.textContent = 'Đang chạy nền';
+
+      try {
+        const res = await fetch(`${API_BASE}/api/ai/valuation/estimate/async`, {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          credentials: 'include',
+          body: JSON.stringify({ phoneNumber: phone })
+        });
+        const json = await res.json();
+        if (!res.ok || !json.data?.jobId) throw new Error(json.message || `Lỗi HTTP ${res.status}`);
+
+        const jobId = json.data.jobId;
+        localStorage.setItem(ACTIVE_VAL_JOB_KEY, JSON.stringify({ jobId, phone }));
+        resetValuationProgressBox(jobId);
+
+        showAiToast(
+          `🔔 Đã gửi tác vụ định giá SIM ${phone} chạy nền`,
+          'Bạn có thể chuyển sang tab khác. Hệ thống sẽ báo ngay khi có kết quả!'
+        );
+
+        monitorBackgroundValuationJob(jobId, phone);
+      } catch (err) {
+        alert('Không thể khởi tạo tác vụ nền: ' + err.message);
+      }
+    }
+
+    function monitorBackgroundValuationJob(jobId, phone) {
+      if (backgroundJobPollTimer) clearInterval(backgroundJobPollTimer);
+      backgroundJobPollTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`${API_BASE}/api/ai/valuation/jobs/${encodeURIComponent(jobId)}`, {
+            headers: getAuthHeaders(),
+            credentials: 'include'
+          });
+          if (!res.ok) return;
+          const json = await res.json();
+          const st = json.data;
+          if (!st) return;
+
+          updateValuationProgressStep({
+            eventType: st.status === 'COMPLETED' ? 'completed' : (st.status === 'FAILED' ? 'error' : 'stage'),
+            jobId,
+            step: st.currentStep,
+            stage: st.currentStage,
+            message: st.statusMessage
+          });
+
+          if (st.status === 'COMPLETED' && st.result) {
+            clearInterval(backgroundJobPollTimer);
+            backgroundJobPollTimer = null;
+            localStorage.removeItem(ACTIVE_VAL_JOB_KEY);
+            const fmtPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(st.result.suggestedPrice || 0);
+            showAiToast(
+              `💎 Định giá SIM ${st.result.formattedNumber} đã xong!`,
+              `Giá P2P đề xuất: <b>${fmtPrice}</b>. Bấm nút bên dưới để quay lại xem chi tiết.`,
+              () => {
+                switchTab('valuation-tab');
+                renderValuationResult(st.result, phone);
+              }
+            );
+            maybeSendBrowserNotification(`Định giá SIM hoàn tất: ${st.result.formattedNumber}`, `Giá P2P: ${fmtPrice}`, jobId, st.result.phoneNumber);
+            renderValuationResult(st.result, phone);
+          } else if (st.status === 'FAILED') {
+            clearInterval(backgroundJobPollTimer);
+            backgroundJobPollTimer = null;
+            localStorage.removeItem(ACTIVE_VAL_JOB_KEY);
+            showAiToast('⚠️ Định giá SIM thất bại', escapeHtml(st.errorMessage || 'Vui lòng thử lại.'), null, true);
+          }
+        } catch {
+          // Bỏ qua lỗi mạng tạm thời khi polling nền
+        }
+      }, 2000);
+    }
+
+    async function loadValuationJobById(jobId, fallbackPhone = '') {
+      if (!jobId) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/ai/valuation/jobs/${encodeURIComponent(jobId)}`, {
+          headers: getAuthHeaders(),
+          credentials: 'include'
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        const st = json.data;
+        if (!st) return;
+
+        switchTab('valuation-tab');
+        if (st.status === 'COMPLETED' && st.result) {
+          localStorage.removeItem(ACTIVE_VAL_JOB_KEY);
+          updateValuationProgressStep({ eventType: 'completed', jobId, step: 5, stage: 'COMPLETED', message: st.statusMessage });
+          renderValuationResult(st.result, fallbackPhone || st.phoneNumber || '');
+        } else if (st.status === 'PROCESSING') {
+          resetValuationProgressBox(jobId);
+          monitorBackgroundValuationJob(jobId, fallbackPhone || st.phoneNumber || '');
+        }
+      } catch {
+        // Ignore startup restore failure
+      }
+    }
+
+    function initAiNotificationCenter() {
+      const mount = document.getElementById('ai-notif-mount');
+      if (!mount || typeof TrustSimNotifications === 'undefined') return;
+      aiNotificationWidget = TrustSimNotifications.init({
+        mount,
+        getBackendUrl: () => API_BASE,
+        getToken: () => (AUTH_TOKEN || localStorage.getItem('trustsim_jwt') || '').trim(),
+        getUserId: () => {
+          const claims = decodeJwtClaims((AUTH_TOKEN || localStorage.getItem('trustsim_jwt') || '').trim());
+          return claims?.nameid || claims?.sub || claims?.['http://schemas.xmlsoap.org/ws/2008/06/identity/claims/nameidentifier'] || '';
+        },
+        onToast: (msg, tone, notif) => {
+          const target = notif?.notificationType === 'SIM_VALUATION_COMPLETED'
+            ? () => {
+                const meta = typeof notif.metadataJson === 'string' ? JSON.parse(notif.metadataJson || '{}') : (notif.metadataJson || {});
+                if (meta.jobId) loadValuationJobById(meta.jobId, meta.phoneNumber || '');
+                else switchTab('valuation-tab');
+              }
+            : null;
+          showAiToast(notif?.title || 'Thông báo mới', escapeHtml(notif?.content || msg), target, tone === 'error');
+        },
+        onNavigateValuation: async (jobId, phone) => {
+          await loadValuationJobById(jobId, phone);
+        }
+      });
+      if ((AUTH_TOKEN || localStorage.getItem('trustsim_jwt') || '').trim()) {
+        aiNotificationWidget.syncSession(false);
+      }
+    }
+
+    initAiNotificationCenter();
+
+    (function restoreValuationFromUrlOrStorage() {
+      const params = new URLSearchParams(window.location.search);
+      const urlJobId = params.get('valuationJobId');
+      const urlPhone = params.get('phone') || '';
+      if (urlJobId) {
+        loadValuationJobById(urlJobId, urlPhone);
+        return;
+      }
+      try {
+        const saved = JSON.parse(localStorage.getItem(ACTIVE_VAL_JOB_KEY) || 'null');
+        if (saved && saved.jobId) {
+          loadValuationJobById(saved.jobId, saved.phone || '');
+        }
+      } catch {
+        // ignore invalid storage
+      }
+    })();
 
     // --- TAB 2: CONSULTANT CHAT LOGIC ---
     function setChatMessage(msg) {

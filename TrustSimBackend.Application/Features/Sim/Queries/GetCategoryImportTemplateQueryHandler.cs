@@ -1,6 +1,7 @@
 using MediatR;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Features.Sim.DTOs.Requests;
+using TrustSimBackend.Domain.Enums;
 
 namespace TrustSimBackend.Application.Features.Sim.Queries;
 
@@ -17,8 +18,8 @@ public class GetCategoryImportTemplateQueryHandler : IRequestHandler<GetCategory
     {
         var sampleRows = new List<CategoryExcelRow>
         {
-            new() { CategoryCode = "TU_QUY", CategoryName = "Tứ Quý", Description = "SIM có 4 số đuôi giống nhau", ValuationMultiplier = 1.5f },
-            new() { CategoryCode = "NGU_QUY", CategoryName = "Ngũ Quý", Description = "SIM có 5 số đuôi giống nhau", ValuationMultiplier = 2.0f }
+            new() { CategoryCode = "TU_QUY", CategoryName = "Tứ Quý", Description = "SIM có 4 số giống nhau trong cụm", ValuationMultiplier = 4.0f, PatternRegex = @"^(\d)\1{3}$", MatchScope = nameof(SimCategoryMatchScope.ANY_BLOCK) },
+            new() { CategoryCode = "NHAT_LOC_PHAT", CategoryName = "Nhất Lộc Phát (168)", Description = "Cụm đuôi 168 đại cát", ValuationMultiplier = 2.5f, PatternRegex = @"^168$", MatchScope = nameof(SimCategoryMatchScope.TAIL_BLOCK) }
         };
         return await _excelService.WriteExcelAsync(sampleRows, sheetName: "CategoriesTemplate", cancellationToken: cancellationToken);
     }

@@ -27,11 +27,11 @@ public class AiRouterService : IAiRouterService
         },
         [AiIntentType.SimValuation] = new[]
         {
-            "EvaluateSimPrice", "AnalyzeSimCadence", "GetMarketPriceComparables", "GetPrefixInfo", "GetSimDetails"
+            "EvaluateSimPrice", "AnalyzeSimCadence", "GetMarketPriceComparables", "GetPrefixInfo", "GetSimDetails", "SearchInternetWeb"
         },
         [AiIntentType.MarketBenchmark] = new[]
         {
-            "GetMarketPriceComparables", "GetSimCategories", "GetPrefixInfo"
+            "GetMarketPriceComparables", "GetSimCategories", "GetPrefixInfo", "SearchInternetWeb"
         },
         [AiIntentType.FengShuiAndBirthYear] = new[]
         {
@@ -39,16 +39,16 @@ public class AiRouterService : IAiRouterService
         },
         [AiIntentType.EscrowAndPolicy] = new[]
         {
-            "GetEscrowAndSafetyPolicy", "CalculateTradeFees", "GetCarrierInfo", "GetPrefixInfo"
+            "GetEscrowAndSafetyPolicy", "CalculateTradeFees", "GetCarrierInfo", "GetPrefixInfo", "SearchInternetWeb"
         },
         [AiIntentType.SimSearch] = new[]
         {
-            "SearchAvailableSims", "GetSimDetails", "GetFengShuiGuidelineByBirthYear", "QueryFengShuiKnowledge", "GetSimCategories"
+            "SearchAvailableSims", "GetSimDetails", "GetFengShuiGuidelineByBirthYear", "QueryFengShuiKnowledge", "GetSimCategories", "SearchInternetWeb"
         },
         [AiIntentType.GeneralConsultation] = new[]
         {
             "SearchAvailableSims", "EvaluateSimPrice", "GetFengShuiGuidelineByBirthYear", "QueryFengShuiKnowledge",
-            "GetActiveAuctions", "GetEscrowAndSafetyPolicy", "GetMarketPriceComparables", "GetPrefixInfo"
+            "GetActiveAuctions", "GetEscrowAndSafetyPolicy", "GetMarketPriceComparables", "GetPrefixInfo", "SearchInternetWeb"
         }
     };
 
@@ -128,9 +128,9 @@ public class AiRouterService : IAiRouterService
             return (AiIntentType.SimValuation, AiModelTier.Reasoning, true, "Specific phone valuation/cadence analysis routed to reasoning tier.");
         }
 
-        if (ContainsAny(lower, "khung giá", "biên độ", "dao động", "thể loại", "phân loại", "hệ số nhân"))
+        if (ContainsAny(lower, "khung giá", "biên độ", "dao động", "thể loại", "phân loại", "hệ số nhân", "trên internet", "ngoài thị trường", "giá thị trường", "mặt bằng giá", "giá bán tham khảo"))
         {
-            return (AiIntentType.MarketBenchmark, AiModelTier.Fast, true, "Static market category benchmark eligible for response cache.");
+            return (AiIntentType.MarketBenchmark, AiModelTier.Fast, false, "Market benchmark / external web lookup query.");
         }
 
         if (ContainsAny(lower, "escrow", "ký quỹ", "an toàn", "lừa đảo", "thủ tục", "sang tên", "đổi chủ", "điểm giao dịch", "giấy tờ", "phí sàn", "tiền cọc"))

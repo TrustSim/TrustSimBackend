@@ -91,6 +91,20 @@ services:
     networks:
       - trustsim-net
 
+  # ─── 5B. SEARXNG SELF-HOSTED WEB SEARCH ENGINE ─────────
+  searxng:
+    image: searxng/searxng:latest
+    container_name: trustsim-searxng
+    restart: unless-stopped
+    ports:
+      - "8082:8080"
+    volumes:
+      - ./searxng:/etc/searxng:rw
+    environment:
+      - SEARXNG_BASE_URL=http://localhost:8082/
+    networks:
+      - trustsim-net
+
   # ─── 6. BACKEND API (.NET 8 + AUTO-MIGRATION) ──────────
   backend:
     build:
@@ -110,12 +124,16 @@ services:
       - SoftHsm__BaseUrl=http://host.docker.internal:8080
       - Minio__Endpoint=http://minio:9000
       - Minio__PublicUrl=http://localhost:9000
+      - SimValuation__SearXngBaseUrl=http://searxng:8080
+      - SimValuation__EnableGeminiSearchGrounding=false
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
       minio:
+        condition: service_started
+      searxng:
         condition: service_started
     networks:
       - trustsim-net

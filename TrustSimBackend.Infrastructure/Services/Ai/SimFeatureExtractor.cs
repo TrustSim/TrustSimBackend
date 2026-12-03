@@ -1,62 +1,666 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using TrustSimBackend.Application.Common.Helpers;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Common.Models;
+using TrustSimBackend.Domain.Entities.Sim;
+using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Infrastructure.Persistence;
 
 namespace TrustSimBackend.Infrastructure.Services.Ai;
 
 /// <summary>
-/// Dịch vụ bóc tách đặc trưng số học, khảo sát đa nhịp số (format_rhythms) từ DbContext và tối ưu hóa tổ hợp (sim_categories) - Tầng 1
+/// Dịch vụ bóc tách đặc trưng số học, khảo sát đa nhịp số (<c>format_rhythms</c>) và tối ưu hóa tổ hợp
+/// (<c>sim_categories</c>) động 100% từ biểu thức <c>PatternRegex</c> &amp; <c>ValuationMultiplier</c> trong DB - Tầng 1.
 /// </summary>
 public class SimFeatureExtractor : ISimFeatureExtractor
 {
     private readonly TrustSimDbContext _context;
+    private readonly SimValuationOptions _options;
+    private readonly ILogger<SimFeatureExtractor> _logger;
 
-    public SimFeatureExtractor(TrustSimDbContext context)
+    private static readonly ConcurrentDictionary<string, Regex> _compiledRegexCache = new(StringComparer.Ordinal);
+    private static long _lastObservedCatalogVersion = 1;
+
+    public SimFeatureExtractor(
+        TrustSimDbContext context,
+        IOptions<SimValuationOptions>? options = null,
+        ILogger<SimFeatureExtractor>? logger = null)
     {
         _context = context;
+        _options = options?.Value ?? new SimValuationOptions();
+        _logger = logger ?? NullLogger<SimFeatureExtractor>.Instance;
     }
 
-    private record CadenceTemplate(string RhythmValue, string RhythmCode, string RhythmName, int[] Partitions, float BaseFactor);
+    private sealed record CadenceTemplate(
+        string RhythmValue,
+        string RhythmCode,
+        string RhythmName,
+        int[] Partitions,
+        float BaseFactor);
 
-    private static readonly List<CadenceTemplate> FallbackCadenceTemplates = new()
+    private sealed record CompiledCategoryRule(
+        string CategoryCode,
+        string CategoryName,
+        string Description,
+        float Multiplier,
+        SimCategoryMatchScope MatchScope,
+        Regex? CompiledRegex);
+
+    private sealed class BlockCandidateMatch
     {
-        new("2.2.2.2.2", "2_2_2_2_2", "Thế SIM Nhịp Đôi Đại Taxi (2.2.2.2.2)", new[] { 2, 2, 2, 2, 2 }, 1.30f),
-        new("2.4.4",     "2_4_4",     "Thế SIM Đại Taxi Tứ Quý Kép (2.4.4)",     new[] { 2, 4, 4 },       1.25f),
-        new("2.8",       "2_8",       "Thế SIM Bát Quý Độc Tôn (2.8)",           new[] { 2, 8 },          1.35f),
-        new("4.6",       "4_6",       "Thế SIM Lục Quý / Sảnh Rồng (4.6)",       new[] { 4, 6 },          1.25f),
-        new("2.2.2.4",   "2_2_2_4",   "Thế SIM Nhịp Chẵn Đuôi Tứ Quý (2.2.2.4)", new[] { 2, 2, 2, 4 },    1.20f),
-        new("4.3.3",     "4_3_3",     "Thế SIM Tam Hoa Kép Thân Đuôi (4.3.3)",   new[] { 4, 3, 3 },       1.20f),
-        new("3.4.3",     "3_4_3",     "Thế SIM Taxi 3 Cặp (3.4.3)",             new[] { 3, 4, 3 },       1.15f),
-        new("3.2.2.3",   "3_2_2_3",   "Thế SIM Gánh Đảo Kép Đối Xứng (3.2.2.3)", new[] { 3, 2, 2, 3 },    1.10f),
-        new("5.5",       "5_5",       "Thế SIM Cân Xứng Bán Đoạn (5.5)",         new[] { 5, 5 },          1.15f),
-        new("3.3.4",     "3_3_4",     "Thế SIM Chuẩn Viễn Thông (3.3.4)",        new[] { 3, 3, 4 },       1.00f)
-    };
+        public CompiledCategoryRule Rule { get; init; } = null!;
+        public float Weight { get; init; }
+        public int MatchedPostPrefixDigits { get; init; }
+        public string MatchedSegment { get; init; } = string.Empty;
+        public double Contribution => (Rule.Multiplier - 1.0) * Weight;
+    }
 
-    private IReadOnlyList<CadenceTemplate> LoadCadenceTemplatesFromDb()
+    private sealed class CadenceEvaluationResult
+    {
+        public CadenceTemplate Template { get; init; } = null!;
+        public string FormattedNumber { get; init; } = string.Empty;
+        public List<SimCategoryFeature> Categories { get; init; } = new();
+        public float EffectiveRhythmFactor { get; init; } = 1.0f;
+        public float CoherenceRatio { get; init; }
+        public float DigitQualityFactor { get; init; } = 1.0f;
+        public double ComboScore { get; init; }
+        public double TotalValuationIndex { get; init; }
+    }
+
+    public SimExtractedFeatures ExtractFeatures(string phoneNumber, string? carrierName = null, float prefixScore = 1.0f)
+    {
+        var raw = phoneNumber ?? string.Empty;
+        var clean = Regex.Replace(raw, @"[^\d]", "");
+
+        if (!clean.StartsWith("0", StringComparison.Ordinal) && clean.Length == 9)
+        {
+            clean = "0" + clean;
+        }
+
+        string prefixSource = "CALLER";
+        string resolvedPrefix = clean.Length >= 3 ? clean.Substring(0, 3) : clean;
+        string resolvedCarrier = carrierName ?? string.Empty;
+        float resolvedPrefixScore = prefixScore;
+
+        if (clean.Length >= 3 && (string.IsNullOrWhiteSpace(resolvedCarrier) || prefixScore <= 1.0f))
+        {
+            var (dbPrefix, dbCarrier, dbScore, fromDb) = ResolvePrefixAndCarrier(clean);
+            resolvedPrefix = dbPrefix;
+            if (string.IsNullOrWhiteSpace(resolvedCarrier))
+            {
+                resolvedCarrier = dbCarrier;
+            }
+            if (prefixScore <= 1.0f)
+            {
+                resolvedPrefixScore = dbScore;
+                prefixSource = fromDb ? "DB" : "FALLBACK";
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(resolvedCarrier))
+        {
+            resolvedCarrier = "Viễn thông Việt Nam";
+        }
+
+        var result = new SimExtractedFeatures
+        {
+            RawPhoneNumber = raw,
+            CleanPhoneNumber = clean,
+            Prefix = resolvedPrefix,
+            CarrierName = resolvedCarrier,
+            PrefixReputationScore = resolvedPrefixScore
+        };
+
+        if (clean.Length == 10)
+        {
+            result.PrefixGroup = $"{clean.Substring(0, 3)} ({result.CarrierName})";
+            result.MiddleGroup = clean.Substring(3, 3);
+            result.TailGroup = clean.Substring(6, 4);
+
+            int sumDigits = clean.Sum(c => c - '0');
+            int pts = sumDigits % 10;
+            result.TotalPoints = pts == 0 ? 10 : pts;
+        }
+
+        var categoryRules = LoadCompiledCategoryRules();
+        EvaluateMultiRhythmCadence(clean, categoryRules, result, prefixSource);
+        ExtractFengShuiModifiers(clean, result);
+
+        return result;
+    }
+
+    private void EvaluateMultiRhythmCadence(
+        string clean,
+        IReadOnlyList<CompiledCategoryRule> categoryRules,
+        SimExtractedFeatures result,
+        string prefixSource)
+    {
+        var fallbackRule = categoryRules.FirstOrDefault(r => r.MatchScope == SimCategoryMatchScope.FALLBACK_DEFAULT)
+                           ?? new CompiledCategoryRule("SIM_THUONG", "SIM Phổ thông", "Số điện thoại thông thường", 1.0f, SimCategoryMatchScope.FALLBACK_DEFAULT, null);
+
+        if (clean.Length != 10)
+        {
+            result.FormattedNumber = clean;
+            result.SelectedRhythmValue = "3.3.4";
+            result.DetectedRhythmCode = "3_3_4";
+            result.DetectedRhythmName = "Nhịp chuẩn viễn thông";
+            result.RhythmBaseFactor = 1.0f;
+            result.DigitQualityFactor = 1.0f;
+            result.DetectedCategories = new List<SimCategoryFeature>
+            {
+                new()
+                {
+                    CategoryCode = fallbackRule.CategoryCode,
+                    CategoryName = fallbackRule.CategoryName,
+                    Multiplier = fallbackRule.Multiplier,
+                    ScoreContribution = 1.0f,
+                    Description = fallbackRule.Description
+                }
+            };
+            return;
+        }
+
+        var templates = LoadCadenceTemplates();
+        var allEvaluations = new List<CadenceEvaluationResult>(templates.Count);
+        CadenceEvaluationResult? default334Evaluation = null;
+
+        foreach (var template in templates)
+        {
+            var eval = EvaluateCadenceTemplate(clean, template, categoryRules, fallbackRule);
+            allEvaluations.Add(eval);
+            if (template.RhythmValue == "3.3.4")
+            {
+                default334Evaluation = eval;
+            }
+        }
+
+        var ranked = allEvaluations
+            .OrderByDescending(e => Math.Round(e.TotalValuationIndex, 6))
+            .ThenByDescending(e => Math.Round(e.CoherenceRatio, 4))
+            .ThenByDescending(e => e.Template.RhythmValue == "3.3.4" ? 1 : 0)
+            .ToList();
+
+        var chosen = ranked.First();
+
+        result.FormattedNumber = chosen.FormattedNumber;
+        result.SelectedRhythmValue = chosen.Template.RhythmValue;
+        result.DetectedRhythmCode = chosen.Template.RhythmCode;
+        result.DetectedRhythmName = chosen.Template.RhythmName;
+        result.RhythmBaseFactor = chosen.EffectiveRhythmFactor;
+        result.DigitQualityFactor = chosen.DigitQualityFactor;
+        result.DetectedCategories = chosen.Categories;
+
+        var nonDefaultCats = chosen.Categories
+            .Where(c => c.CategoryCode != fallbackRule.CategoryCode)
+            .ToList();
+
+        if (chosen.Template.RhythmValue != "3.3.4" && default334Evaluation != null && nonDefaultCats.Count > 0)
+        {
+            var sb = new StringBuilder();
+            sb.Append($"Khi tách theo nhịp tối ưu **{chosen.FormattedNumber}** ({chosen.Template.RhythmName}), dãy số bộc lộ trọn vẹn các tổ hợp giá trị cao: ");
+            sb.Append($"{string.Join(", ", nonDefaultCats.Select(c => $"{c.CategoryName} (x{c.Multiplier:0.##})"))} ");
+            sb.Append($"(điểm tổ hợp S={chosen.ComboScore:F2}, hệ số nhịp hiệu dụng={chosen.EffectiveRhythmFactor:F2}). ");
+            sb.Append($"So với nhịp mặc định `{default334Evaluation.FormattedNumber}` (3.3.4, S={default334Evaluation.ComboScore:F2}), phương án `{chosen.Template.RhythmValue}` tối đa hóa giá trị định giá của SIM.");
+            result.AlternativeRhythmsComparison = sb.ToString();
+        }
+        else
+        {
+            result.AlternativeRhythmsComparison = $"Số SIM đạt cấu trúc tối ưu theo nhịp chuẩn `{chosen.FormattedNumber}` (3.3.4), các cụm số cân đối, dễ đọc và dễ ghi nhớ.";
+        }
+
+        var topSummary = string.Join(" | ", ranked.Take(3).Select(r =>
+            $"{r.Template.RhythmValue}->{r.FormattedNumber}(V={r.TotalValuationIndex:F2}, S={r.ComboScore:F2}, R={r.EffectiveRhythmFactor:F2})"));
+        var catSummary = string.Join(", ", chosen.Categories.Select(c =>
+            $"{c.CategoryCode}(M={c.Multiplier:0.##}, w={c.ScoreContribution:F2})"));
+
+        _logger.LogInformation(
+            "[SIM-VALUATION][1/5 EXTRACT] Phone={Phone} | Carrier={Carrier} | Prefix={Prefix}(Score={PrefixScore:F2}, Src={Src}) | Winner={Winner} ({Formatted}) | Categories=[{Categories}] | Top3=[{Top3}]",
+            clean, result.CarrierName, result.Prefix, result.PrefixReputationScore, prefixSource,
+            result.SelectedRhythmValue, result.FormattedNumber, catSummary, topSummary);
+    }
+
+    private CadenceEvaluationResult EvaluateCadenceTemplate(
+        string clean,
+        CadenceTemplate template,
+        IReadOnlyList<CompiledCategoryRule> categoryRules,
+        CompiledCategoryRule fallbackRule)
+    {
+        var blocks = SplitIntoBlocks(clean, template.Partitions);
+        var formatted = string.Join(".", blocks);
+
+        int prefixDigitsConsumed = Math.Min(3, blocks[0].Length);
+        int totalPostPrefixDigits = Math.Max(1, clean.Length - prefixDigitsConsumed);
+
+        // 1. Khảo sát phạm vi FORMATTED_CADENCE (tổ hợp liên cụm toàn dãy như Đại Taxi 09.86.86.86.86)
+        BlockCandidateMatch? bestCadenceWideMatch = null;
+        foreach (var rule in categoryRules)
+        {
+            if (rule.MatchScope != SimCategoryMatchScope.FORMATTED_CADENCE || rule.CompiledRegex == null)
+            {
+                continue;
+            }
+
+            if (SafeIsMatch(rule.CompiledRegex, formatted))
+            {
+                var candidate = new BlockCandidateMatch
+                {
+                    Rule = rule,
+                    Weight = _options.TailBlockWeight,
+                    MatchedPostPrefixDigits = totalPostPrefixDigits,
+                    MatchedSegment = clean.Substring(2)
+                };
+                if (bestCadenceWideMatch == null || candidate.Contribution > bestCadenceWideMatch.Contribution)
+                {
+                    bestCadenceWideMatch = candidate;
+                }
+            }
+        }
+
+        // 2. Khảo sát từng cụm rời nhau B_0 .. B_{m-1} (Disjoint Block Assignment: mỗi cụm chỉ giữ TỐI ĐA 1 danh mục điểm cao nhất)
+        var disjointBlockMatches = new List<BlockCandidateMatch>();
+        int matchedPostPrefixDigits = 0;
+        bool tailBlockMatched = false;
+
+        for (int i = 0; i < blocks.Length; i++)
+        {
+            string block = blocks[i];
+            bool isHead = i == 0;
+            bool isTail = i == blocks.Length - 1;
+
+            // Cụm đầu <= 3 chữ số thuần túy là đầu số nhà mạng (đã tính vào PrefixReputationScore)
+            if (isHead && block.Length <= 3)
+            {
+                continue;
+            }
+
+            // Khi nhịp mở đầu chỉ lấy 2 chữ số (VD 08.xx, 03.xx, 09.xx) và block kế tiếp dài đúng 2 chữ số,
+            // chữ số đầu tiên của block này thực chất thuộc đầu số nhà mạng 3 chữ số (089, 033, 088, 096).
+            // Không cắt rời cặp 2 số cắt ngang đầu mạng (các mẫu 4 số như 0968 hay liên cụm FORMATTED_CADENCE 09.86.86.86.86 vẫn giữ nguyên).
+            if (i == 1 && blocks[0].Length == 2 && block.Length == 2)
+            {
+                continue;
+            }
+
+            float posWeight = isTail
+                ? _options.TailBlockWeight
+                : (isHead ? _options.HeadBlockWeight : _options.MiddleBlockWeight);
+
+            BlockCandidateMatch? bestForThisBlock = FindBestCategoryForBlock(block, isHead, isTail, posWeight, categoryRules);
+
+            // Nếu cụm đầu dài >= 4 (VD: "0968" trong 4.4.2), kiểm tra thêm hậu tố sau 2 chữ số đầu mạng ("68")
+            if (isHead && block.Length >= 4)
+            {
+                string postTrunkSubBlock = block.Substring(2);
+                var subCandidate = FindBestCategoryForBlock(postTrunkSubBlock, isHead: false, isTail: false, posWeight, categoryRules);
+                if (subCandidate != null && (bestForThisBlock == null || subCandidate.Contribution > bestForThisBlock.Contribution))
+                {
+                    bestForThisBlock = subCandidate;
+                }
+            }
+
+            if (bestForThisBlock != null)
+            {
+                disjointBlockMatches.Add(bestForThisBlock);
+                matchedPostPrefixDigits += bestForThisBlock.MatchedPostPrefixDigits;
+                if (isTail)
+                {
+                    tailBlockMatched = true;
+                }
+            }
+        }
+
+        // 3. Đối chiếu phương án Liên cụm (FORMATTED_CADENCE) vs Tổng các cụm rời (không cộng chồng cả hai)
+        var mergedBlockCategories = MergeDisjointBlockMatches(disjointBlockMatches, out double disjointComboScore, out string dominantSegment);
+        List<SimCategoryFeature> selectedCategories;
+        double structuralComboScore;
+        int effectiveMatchedDigits;
+        string primarySegmentForDigitQuality;
+        bool cadenceWideMatched = false;
+
+        if (bestCadenceWideMatch != null && bestCadenceWideMatch.Contribution >= disjointComboScore)
+        {
+            cadenceWideMatched = true;
+            selectedCategories = new List<SimCategoryFeature>
+            {
+                new()
+                {
+                    CategoryCode = bestCadenceWideMatch.Rule.CategoryCode,
+                    CategoryName = bestCadenceWideMatch.Rule.CategoryName,
+                    Multiplier = bestCadenceWideMatch.Rule.Multiplier,
+                    ScoreContribution = (float)Math.Round(bestCadenceWideMatch.Weight, 3),
+                    Description = bestCadenceWideMatch.Rule.Description
+                }
+            };
+            structuralComboScore = bestCadenceWideMatch.Contribution;
+            effectiveMatchedDigits = bestCadenceWideMatch.MatchedPostPrefixDigits;
+            primarySegmentForDigitQuality = bestCadenceWideMatch.MatchedSegment;
+        }
+        else
+        {
+            selectedCategories = mergedBlockCategories;
+            structuralComboScore = disjointComboScore;
+            effectiveMatchedDigits = Math.Min(totalPostPrefixDigits, matchedPostPrefixDigits);
+            primarySegmentForDigitQuality = dominantSegment;
+        }
+
+        // 4. Cộng các đặc tính phạm vi FULL_NUMBER (VD: KHONG_THAT_BAT, PHONG_THUY) không phụ thuộc nhịp
+        double globalComboScore = 0.0;
+        foreach (var rule in categoryRules)
+        {
+            if (rule.MatchScope != SimCategoryMatchScope.FULL_NUMBER || rule.CompiledRegex == null)
+            {
+                continue;
+            }
+
+            if (SafeIsMatch(rule.CompiledRegex, clean) &&
+                selectedCategories.All(c => c.CategoryCode != rule.CategoryCode))
+            {
+                float weight = _options.FullNumberScopeWeight;
+                selectedCategories.Add(new SimCategoryFeature
+                {
+                    CategoryCode = rule.CategoryCode,
+                    CategoryName = rule.CategoryName,
+                    Multiplier = rule.Multiplier,
+                    ScoreContribution = weight,
+                    Description = rule.Description
+                });
+                if (rule.Multiplier > 1.0f)
+                {
+                    globalComboScore += (rule.Multiplier - 1.0) * weight;
+                }
+            }
+        }
+
+        if (selectedCategories.Count == 0)
+        {
+            selectedCategories.Add(new SimCategoryFeature
+            {
+                CategoryCode = fallbackRule.CategoryCode,
+                CategoryName = fallbackRule.CategoryName,
+                Multiplier = fallbackRule.Multiplier,
+                ScoreContribution = 1.0f,
+                Description = fallbackRule.Description
+            });
+        }
+
+        float coherenceRatio = Math.Clamp(effectiveMatchedDigits / (float)totalPostPrefixDigits, 0f, 1f);
+        // Nếu nhịp chuyên biệt tự chia nhỏ cụm đuôi (<4 chữ số) mà cụm đuôi lại không khớp danh mục nào,
+        // không thưởng thêm hệ số nhịp BasePriceFactor để tránh tách vụn vô nghĩa trên nhịp chuẩn 3.3.4.
+        bool unjustifiedTailSplit = !cadenceWideMatched &&
+                                    template.RhythmValue != "3.3.4" &&
+                                    blocks[^1].Length < 4 &&
+                                    !tailBlockMatched;
+        float effectiveRhythmFactor = unjustifiedTailSplit
+            ? 1.0f
+            : 1.0f + (template.BaseFactor - 1.0f) * coherenceRatio;
+
+        double totalComboScore = Math.Max(0.0, structuralComboScore + globalComboScore);
+        double categoryFactor = Math.Pow(1.0 + totalComboScore, _options.CategoryPowerAlpha)
+                                * Math.Exp(_options.CategoryExponentialBeta * totalComboScore);
+        double totalValuationIndex = effectiveRhythmFactor * categoryFactor;
+
+        float digitQualityFactor = EvaluateDigitQualityFactor(primarySegmentForDigitQuality);
+
+        return new CadenceEvaluationResult
+        {
+            Template = template,
+            FormattedNumber = formatted,
+            Categories = selectedCategories,
+            EffectiveRhythmFactor = (float)Math.Round(effectiveRhythmFactor, 4),
+            CoherenceRatio = coherenceRatio,
+            DigitQualityFactor = digitQualityFactor,
+            ComboScore = totalComboScore,
+            TotalValuationIndex = totalValuationIndex
+        };
+    }
+
+    private BlockCandidateMatch? FindBestCategoryForBlock(
+        string segment,
+        bool isHead,
+        bool isTail,
+        float posWeight,
+        IReadOnlyList<CompiledCategoryRule> categoryRules)
+    {
+        BlockCandidateMatch? best = null;
+        int postPrefixDigitsInBlock = isHead ? Math.Max(1, segment.Length - 2) : segment.Length;
+
+        foreach (var rule in categoryRules)
+        {
+            if (rule.CompiledRegex == null)
+            {
+                continue;
+            }
+
+            bool scopeAllowed = rule.MatchScope == SimCategoryMatchScope.ANY_BLOCK
+                                || (rule.MatchScope == SimCategoryMatchScope.TAIL_BLOCK && isTail);
+            if (!scopeAllowed)
+            {
+                continue;
+            }
+
+            if (!SafeIsMatch(rule.CompiledRegex, segment))
+            {
+                continue;
+            }
+
+            // Nếu mẫu tự đồng dạng cho phép khớp cả đoạn con 4 số (như Sảnh tiến/Sảnh lùi dài 5..8 chữ số),
+            // thưởng tỷ lệ độ dài liên tục để chuỗi nguyên khối thắng chuỗi bị cắt vụn
+            float spanScale = 1.0f;
+            float refLen = _options.ReferenceSequenceLength > 0 ? _options.ReferenceSequenceLength : 4.0f;
+            if (rule.MatchScope == SimCategoryMatchScope.ANY_BLOCK && segment.Length > 4)
+            {
+                string tail4 = segment.Substring(segment.Length - 4);
+                if (SafeIsMatch(rule.CompiledRegex, tail4))
+                {
+                    spanScale = (float)Math.Pow(segment.Length / refLen, 1.15);
+                }
+            }
+            else if (rule.MatchScope == SimCategoryMatchScope.ANY_BLOCK && segment.Length == 3)
+            {
+                string paddedCheck = segment == "012" ? "0123"
+                    : (segment[2] < '9' ? segment + (char)(segment[2] + 1) : (char)(segment[0] - 1) + segment);
+                if (paddedCheck.Length == 4 && SafeIsMatch(rule.CompiledRegex, paddedCheck))
+                {
+                    spanScale = segment.Length / refLen;
+                }
+            }
+
+            // Nếu khớp TAIL_BLOCK trên cụm dài >= 3 (như đuôi lẻ xx68/xx79), số chữ số thực khớp trọn chỉ tính 2 số cuối
+            int effectiveDigits = (rule.MatchScope == SimCategoryMatchScope.TAIL_BLOCK && segment.Length >= 3 && rule.Multiplier < 1.7f)
+                ? 2
+                : Math.Min(postPrefixDigitsInBlock, segment.Length);
+
+            float weight = posWeight * spanScale;
+            var candidate = new BlockCandidateMatch
+            {
+                Rule = rule,
+                Weight = weight,
+                MatchedPostPrefixDigits = effectiveDigits,
+                MatchedSegment = segment
+            };
+
+            if (best == null ||
+                candidate.Contribution > best.Contribution ||
+                (Math.Abs(candidate.Contribution - best.Contribution) < 1e-6 && rule.Multiplier > best.Rule.Multiplier))
+            {
+                best = candidate;
+            }
+        }
+
+        return best;
+    }
+
+    private List<SimCategoryFeature> MergeDisjointBlockMatches(
+        List<BlockCandidateMatch> matches,
+        out double totalComboScore,
+        out string dominantSegment)
+    {
+        totalComboScore = 0.0;
+        dominantSegment = string.Empty;
+        if (matches.Count == 0)
+        {
+            return new List<SimCategoryFeature>();
+        }
+
+        var dominant = matches.OrderByDescending(m => m.Contribution).First();
+        dominantSegment = dominant.MatchedSegment;
+
+        var merged = new List<SimCategoryFeature>();
+        foreach (var group in matches.GroupBy(m => m.Rule.CategoryCode))
+        {
+            var ordered = group.OrderByDescending(x => x.Weight).ToList();
+            var primary = ordered[0];
+            float combinedWeight = primary.Weight;
+            for (int i = 1; i < ordered.Count; i++)
+            {
+                combinedWeight += _options.DuplicateCategoryDecay * ordered[i].Weight;
+            }
+
+            combinedWeight = (float)Math.Round(combinedWeight, 3);
+            merged.Add(new SimCategoryFeature
+            {
+                CategoryCode = primary.Rule.CategoryCode,
+                CategoryName = primary.Rule.CategoryName,
+                Multiplier = primary.Rule.Multiplier,
+                ScoreContribution = combinedWeight,
+                Description = primary.Rule.Description
+            });
+
+            if (primary.Rule.Multiplier > 1.0f)
+            {
+                totalComboScore += (primary.Rule.Multiplier - 1.0) * combinedWeight;
+            }
+        }
+
+        return merged.OrderByDescending(c => (c.Multiplier - 1.0f) * c.ScoreContribution).ToList();
+    }
+
+    private float EvaluateDigitQualityFactor(string segment)
+    {
+        if (string.IsNullOrEmpty(segment))
+        {
+            return 1.0f;
+        }
+
+        int len = segment.Length;
+        int count89 = segment.Count(c => c == '8' || c == '9');
+        int count689 = segment.Count(c => c == '6' || c == '8' || c == '9');
+        int count47 = segment.Count(c => c == '4' || c == '7');
+
+        if (count89 == len || (count689 == len && count89 * 2 >= len && len >= 3))
+        {
+            return _options.SuperAuspiciousDigitFactor;
+        }
+
+        if (count689 == len)
+        {
+            return _options.AuspiciousSixDigitFactor;
+        }
+
+        // Các bộ Quý/Tam hoa toàn chữ số 4 hoặc 7 (loại trừ Thần Tài 79/39, Ông Địa 78/38)
+        if (len >= 3 && count47 * 4 >= len * 3 && !segment.EndsWith("79", StringComparison.Ordinal) && !segment.EndsWith("78", StringComparison.Ordinal))
+        {
+            return _options.InauspiciousDigitFactor;
+        }
+
+        return 1.0f;
+    }
+
+    private IReadOnlyList<CompiledCategoryRule> LoadCompiledCategoryRules()
+    {
+        long currentVersion = SimCategoryPatternHelper.CatalogCacheVersion;
+        if (Interlocked.Exchange(ref _lastObservedCatalogVersion, currentVersion) != currentVersion)
+        {
+            _compiledRegexCache.Clear();
+        }
+
+        List<SimCategory>? dbCategories = null;
+        try
+        {
+            dbCategories = _context.SimCategories
+                .AsNoTracking()
+                .Where(c => c.IsActive && !c.IsDeleted)
+                .ToList();
+        }
+        catch
+        {
+            // Fallback cho môi trường unit test offline không kết nối DB
+        }
+
+        // Nếu DB chưa seed SimCategories hoặc các bản ghi cũ chưa cập nhật PatternRegex, bổ sung từ SimCatalogDefaults
+        var defaultMap = SimCatalogDefaults.BuildDefaultSimCategories()
+            .ToDictionary(c => c.CategoryCode, StringComparer.OrdinalIgnoreCase);
+
+        var sourceCategories = (dbCategories != null && dbCategories.Count > 0)
+            ? dbCategories
+            : defaultMap.Values.ToList();
+
+        int timeoutMs = _options.RegexMatchTimeoutMs > 0 ? _options.RegexMatchTimeoutMs : 50;
+        var rules = new List<CompiledCategoryRule>(sourceCategories.Count);
+
+        foreach (var cat in sourceCategories)
+        {
+            string? effectivePattern = cat.PatternRegex;
+            SimCategoryMatchScope effectiveScope = cat.MatchScope;
+
+            if (string.IsNullOrWhiteSpace(effectivePattern) &&
+                cat.MatchScope != SimCategoryMatchScope.FALLBACK_DEFAULT &&
+                defaultMap.TryGetValue(cat.CategoryCode, out var defCat) &&
+                !string.IsNullOrWhiteSpace(defCat.PatternRegex))
+            {
+                effectivePattern = defCat.PatternRegex;
+                effectiveScope = defCat.MatchScope;
+            }
+
+            Regex? compiled = null;
+            if (!string.IsNullOrWhiteSpace(effectivePattern))
+            {
+                string cacheKey = $"{timeoutMs}:{effectivePattern.Trim()}";
+                try
+                {
+                    compiled = _compiledRegexCache.GetOrAdd(
+                        cacheKey,
+                        _ => new Regex(
+                            effectivePattern.Trim(),
+                            RegexOptions.Compiled | RegexOptions.CultureInvariant,
+                            TimeSpan.FromMilliseconds(timeoutMs)));
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "[SIM-VALUATION] Bỏ qua PatternRegex lỗi của danh mục '{Code}': {Pattern}", cat.CategoryCode, effectivePattern);
+                }
+            }
+
+            rules.Add(new CompiledCategoryRule(
+                cat.CategoryCode,
+                cat.CategoryName,
+                cat.Description,
+                cat.ValuationMultiplier,
+                effectiveScope,
+                compiled));
+        }
+
+        return rules;
+    }
+
+    private IReadOnlyList<CadenceTemplate> LoadCadenceTemplates()
     {
         try
         {
             var dbRhythms = _context.FormatRhythms
                 .AsNoTracking()
-                .Where(r => r.IsActive)
+                .Where(r => r.IsActive && !r.IsDeleted)
                 .ToList();
 
             if (dbRhythms != null && dbRhythms.Count > 0)
             {
-                var templates = new List<CadenceTemplate>();
-                foreach (var r in dbRhythms)
-                {
-                    var partitions = ParsePartitionString(r.Value);
-                    if (partitions != null && partitions.Length > 0)
-                    {
-                        var code = string.IsNullOrWhiteSpace(r.Value) ? "SIM_THUONG" : r.Value.Replace(".", "_");
-                        templates.Add(new CadenceTemplate(r.Value, code, r.FormatRhythmName, partitions, r.BasePriceFactor));
-                    }
-                }
-
+                var templates = BuildTemplatesFromEntities(dbRhythms);
                 if (templates.Count > 0)
                 {
                     return templates;
@@ -65,10 +669,86 @@ public class SimFeatureExtractor : ISimFeatureExtractor
         }
         catch
         {
-            // Dự phòng Fallback khi chưa kết nối được DB
+            // Dự phòng khi chưa kết nối được DB
         }
 
-        return FallbackCadenceTemplates;
+        return BuildTemplatesFromEntities(SimCatalogDefaults.BuildDefaultFormatRhythms());
+    }
+
+    private static List<CadenceTemplate> BuildTemplatesFromEntities(IEnumerable<FormatRhythm> rhythms)
+    {
+        var list = new List<CadenceTemplate>();
+        var seenValues = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var r in rhythms)
+        {
+            if (string.Equals(r.Value, "NORMAL", StringComparison.OrdinalIgnoreCase))
+            {
+                continue; // NORMAL trùng cấu trúc ngắt [3, 3, 4] với nhịp chuẩn 3.3.4
+            }
+
+            var partitions = ParsePartitionString(r.Value);
+            if (partitions != null && partitions.Length > 0 && seenValues.Add(r.Value))
+            {
+                var code = string.IsNullOrWhiteSpace(r.Value) ? "3_3_4" : r.Value.Replace(".", "_");
+                list.Add(new CadenceTemplate(r.Value, code, r.FormatRhythmName, partitions, r.BasePriceFactor));
+            }
+        }
+
+        if (!seenValues.Contains("3.3.4"))
+        {
+            list.Add(new CadenceTemplate("3.3.4", "3_3_4", "Nhịp chuẩn viễn thông", new[] { 3, 3, 4 }, 1.00f));
+        }
+
+        return list;
+    }
+
+    private (string Prefix, string CarrierName, float Score, bool FromDb) ResolvePrefixAndCarrier(string clean)
+    {
+        try
+        {
+            var candidates = new List<string>();
+            if (clean.Length >= 4) candidates.Add(clean.Substring(0, 4));
+            if (clean.Length >= 3) candidates.Add(clean.Substring(0, 3));
+
+            var dbPrefixes = _context.PhonePrefixes
+                .AsNoTracking()
+                .Include(p => p.SimCarrier)
+                .Where(p => p.IsActive && !p.IsDeleted && candidates.Contains(p.PrefixValue))
+                .ToList();
+
+            var matched = dbPrefixes
+                .OrderByDescending(p => p.PrefixValue.Length)
+                .FirstOrDefault();
+
+            if (matched != null)
+            {
+                return (
+                    matched.PrefixValue,
+                    matched.SimCarrier?.CarrierName ?? DetectCarrierFallback(clean),
+                    matched.PrefixReputationScore,
+                    true);
+            }
+        }
+        catch
+        {
+            // Fallback khi chạy không có DB
+        }
+
+        string p3 = clean.Substring(0, 3);
+        return (p3, DetectCarrierFallback(clean), CalculatePrefixScoreFallback(p3), false);
+    }
+
+    private static bool SafeIsMatch(Regex regex, string input)
+    {
+        try
+        {
+            return regex.IsMatch(input);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
     }
 
     private static int[]? ParsePartitionString(string? rhythmValue)
@@ -79,7 +759,7 @@ public class SimFeatureExtractor : ISimFeatureExtractor
         }
 
         var parts = rhythmValue.Split(new[] { '.', '-', ' ' }, StringSplitOptions.RemoveEmptyEntries);
-        var partitions = new List<int>();
+        var partitions = new List<int>(parts.Length);
         int total = 0;
         foreach (var part in parts)
         {
@@ -97,541 +777,81 @@ public class SimFeatureExtractor : ISimFeatureExtractor
         return total == 10 ? partitions.ToArray() : null;
     }
 
-    public SimExtractedFeatures ExtractFeatures(string phoneNumber, string? carrierName = null, float prefixScore = 1.0f)
+    private static string[] SplitIntoBlocks(string clean, int[] partitions)
     {
-        var raw = phoneNumber ?? string.Empty;
-        var clean = Regex.Replace(raw, @"[^\d]", "");
-
-        if (!clean.StartsWith("0") && clean.Length == 9)
-        {
-            clean = "0" + clean;
-        }
-
-        var result = new SimExtractedFeatures
-        {
-            RawPhoneNumber = raw,
-            CleanPhoneNumber = clean,
-            CarrierName = carrierName ?? DetectCarrierFromPrefix(clean),
-            PrefixReputationScore = prefixScore
-        };
-
-        if (clean.Length >= 3)
-        {
-            result.Prefix = clean.Substring(0, 3);
-            if (prefixScore <= 1.0f)
-            {
-                result.PrefixReputationScore = CalculatePrefixReputationScore(result.Prefix);
-            }
-        }
-
-        if (clean.Length == 10)
-        {
-            result.PrefixGroup = $"{clean.Substring(0, 3)} ({result.CarrierName})";
-            result.MiddleGroup = clean.Substring(3, 3);
-            result.TailGroup = clean.Substring(6, 4);
-
-            int sumDigits = clean.Sum(c => c - '0');
-            int pts = sumDigits % 10;
-            result.TotalPoints = pts == 0 ? 10 : pts;
-        }
-
-        // Khảo sát đa nhịp ngắt và chọn nhịp tối ưu bộc lộ tổ hợp giá trị cực đại
-        EvaluateMultiRhythmCadence(clean, result);
-
-        // Phân tích yếu tố kiêng kỵ & phong thủy tổng quan
-        ExtractFengShuiModifiers(clean, result);
-
-        return result;
-    }
-
-    private void EvaluateMultiRhythmCadence(string clean, SimExtractedFeatures result)
-    {
-        if (clean.Length != 10)
-        {
-            result.FormattedNumber = clean;
-            result.SelectedRhythmValue = "3.3.4";
-            result.DetectedRhythmCode = "SIM_THUONG";
-            result.DetectedRhythmName = "SIM Thường";
-            result.RhythmBaseFactor = 1.0f;
-            ExtractCategoriesForString(clean, result.DetectedCategories);
-            return;
-        }
-
-        var templates = LoadCadenceTemplatesFromDb();
-        CadenceEvaluationResult? bestEvaluation = null;
-        CadenceEvaluationResult? default334Evaluation = null;
-
-        foreach (var template in templates)
-        {
-            var eval = EvaluateCadenceTemplate(clean, template);
-            if (template.RhythmValue == "3.3.4")
-            {
-                default334Evaluation = eval;
-            }
-
-            if (bestEvaluation == null || eval.TotalScore > bestEvaluation.TotalScore)
-            {
-                bestEvaluation = eval;
-            }
-        }
-
-        var chosen = bestEvaluation ?? default334Evaluation ?? EvaluateCadenceTemplate(clean, templates.LastOrDefault() ?? FallbackCadenceTemplates.Last());
-
-        result.FormattedNumber = chosen.FormattedNumber;
-        result.SelectedRhythmValue = chosen.Template.RhythmValue;
-        result.DetectedRhythmCode = chosen.Template.RhythmCode;
-        result.DetectedRhythmName = chosen.Template.RhythmName;
-        result.RhythmBaseFactor = chosen.Template.BaseFactor;
-        result.DetectedCategories = chosen.Categories;
-
-        // Sinh giải trình so sánh thế số giữa nhịp tối ưu và nhịp chuẩn 3.3.4
-        if (chosen.Template.RhythmValue != "3.3.4" && default334Evaluation != null)
-        {
-            var sb = new StringBuilder();
-            sb.Append($"Khi định dạng theo nhịp **{chosen.FormattedNumber}** ({chosen.Template.RhythmName}), số SIM bộc lộ thế số vượt trội ");
-            sb.Append($"với các tổ hợp tài lộc: {string.Join(", ", chosen.Categories.Select(c => c.CategoryName))}. ");
-            sb.Append($"So với nhịp chuẩn mặc định `{default334Evaluation.FormattedNumber}` (3.3.4) làm phân đoạn số bị đứt quãng, nhịp tối ưu nâng cao cảm giác phát âm dồn dập, uy lực và gia tăng giá trị thương hiệu lên mức tối đa.");
-            result.AlternativeRhythmsComparison = sb.ToString();
-        }
-        else
-        {
-            result.AlternativeRhythmsComparison = $"Số SIM đạt sự cân bằng tối ưu theo nhịp chuẩn `{chosen.FormattedNumber}` (3.3.4), các cụm số dễ đọc, dễ nhớ và thanh khoản tốt.";
-        }
-    }
-
-    private class CadenceEvaluationResult
-    {
-        public CadenceTemplate Template { get; set; } = null!;
-        public string FormattedNumber { get; set; } = string.Empty;
-        public List<SimCategoryFeature> Categories { get; set; } = new();
-        public double TotalScore { get; set; }
-    }
-
-    private CadenceEvaluationResult EvaluateCadenceTemplate(string clean, CadenceTemplate template)
-    {
-        var formatted = FormatWithPartitions(clean, template.Partitions);
-        var categories = new List<SimCategoryFeature>();
-
-        // 1. Kiểm tra Đại Taxi 4 cặp lặp liên tiếp (VD: 09.86.86.86.86 hoặc 09.68.68.68.68)
-        if (template.RhythmValue == "2.2.2.2.2" || template.RhythmValue == "2.4.4")
-        {
-            var tail8 = clean.Substring(2); // 8 số đuôi
-            if (tail8 == "86868686")
-            {
-                categories.Add(new SimCategoryFeature
-                {
-                    CategoryCode = "DAI_TAXI_86",
-                    CategoryName = "Đại Taxi 4 Cặp Lộc Phát 86 (86.86.86.86)",
-                    Multiplier = 10.0f,
-                    ScoreContribution = 1.0f,
-                    Description = "Siêu phẩm Đại Taxi 4 cặp Phát Lộc lặp lại liên tiếp 4 lần, nhận diện Hotline VIP đỉnh cao"
-                });
-                categories.Add(new SimCategoryFeature
-                {
-                    CategoryCode = "LOC_PHAT_86",
-                    CategoryName = "Cặp Phát Lộc 86",
-                    Multiplier = 2.2f,
-                    ScoreContribution = 0.9f,
-                    Description = "Cặp Bát Lục phát tài lộc hanh thông"
-                });
-            }
-            else if (tail8 == "68686868")
-            {
-                categories.Add(new SimCategoryFeature
-                {
-                    CategoryCode = "DAI_TAXI_68",
-                    CategoryName = "Đại Taxi 4 Cặp Lộc Phát 68 (68.68.68.68)",
-                    Multiplier = 9.0f,
-                    ScoreContribution = 1.0f,
-                    Description = "Siêu phẩm Đại Taxi 4 cặp Lộc Phát liên hoàn cực kỳ quý hiếm"
-                });
-                categories.Add(new SimCategoryFeature
-                {
-                    CategoryCode = "LOC_PHAT_68",
-                    CategoryName = "Cặp Lộc Phát 68",
-                    Multiplier = 2.0f,
-                    ScoreContribution = 0.9f,
-                    Description = "Cặp Lục Bát tài lộc vượng khí"
-                });
-            }
-            else if (tail8[0] == tail8[2] && tail8[2] == tail8[4] && tail8[4] == tail8[6] &&
-                     tail8[1] == tail8[3] && tail8[3] == tail8[5] && tail8[5] == tail8[7] && tail8[0] != tail8[1])
-            {
-                categories.Add(new SimCategoryFeature
-                {
-                    CategoryCode = "DAI_TAXI_4_CAP",
-                    CategoryName = $"Đại Taxi 4 Cặp ({tail8.Substring(0, 2)})",
-                    Multiplier = 7.0f,
-                    ScoreContribution = 0.95f,
-                    Description = "Dạng Đại Taxi lặp 4 cặp số liên tiếp"
-                });
-            }
-        }
-
-        // 2. Bóc tách các tổ hợp số học & phong thủy chung
-        ExtractCategoriesForString(clean, categories);
-
-        // 3. Tính tổng điểm giá trị bộc lộ của nhịp: Score = BaseFactor * Product(1 + (Multiplier - 1) * Weight)
-        double score = template.BaseFactor;
-        foreach (var cat in categories)
-        {
-            score *= (1.0 + (cat.Multiplier - 1.0) * cat.ScoreContribution);
-        }
-
-        return new CadenceEvaluationResult
-        {
-            Template = template,
-            FormattedNumber = formatted,
-            Categories = categories,
-            TotalScore = score
-        };
-    }
-
-    private void ExtractCategoriesForString(string clean, List<SimCategoryFeature> categories)
-    {
-        // Tránh trùng lặp mã danh mục
-        void AddIfNotExists(SimCategoryFeature feature)
-        {
-            if (!categories.Any(c => c.CategoryCode == feature.CategoryCode))
-            {
-                categories.Add(feature);
-            }
-        }
-
-        // Bát quý (8 số đuôi giống nhau)
-        if (clean.Length == 10 && clean.Substring(2) is var b8 && b8.All(c => c == b8[0]))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "BAT_QUY",
-                CategoryName = $"Bát Quý {b8[0]}",
-                Multiplier = 20.0f,
-                ScoreContribution = 1.0f,
-                Description = "Đỉnh cao tuyệt đối Bát Quý 8 số đồng nhất"
-            });
-        }
-
-        // Lục quý (6 số đuôi giống nhau)
-        if (Regex.IsMatch(clean, @"(\d)\1{5}$"))
-        {
-            var digit = clean[^1];
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "LUC_QUY",
-                CategoryName = $"Lục Quý {digit}",
-                Multiplier = (digit == '8' || digit == '9') ? 14.0f : 12.0f,
-                ScoreContribution = 1.0f,
-                Description = "6 chữ số cuối giống nhau liên tiếp"
-            });
-        }
-
-        // Ngũ quý (5 số đuôi giống nhau)
-        if (Regex.IsMatch(clean, @"(\d)\1{4}$"))
-        {
-            var digit = clean[^1];
-            bool isVintagePrefix = clean.StartsWith("098") || clean.StartsWith("090") || clean.StartsWith("091") || clean.StartsWith("097");
-            bool isSuperVipDigit = digit == '6' || digit == '8' || digit == '9';
-
-            if (isVintagePrefix && isSuperVipDigit)
-            {
-                AddIfNotExists(new SimCategoryFeature
-                {
-                    CategoryCode = "NGU_QUY_VIP_DAU_CO",
-                    CategoryName = $"Ngũ Quý {digit} Đầu Cổ VIP",
-                    Multiplier = 18.0f,
-                    ScoreContribution = 1.0f,
-                    Description = $"Ngũ quý {digit} (Ngũ Đại Cát) kết hợp đầu số cổ Tam Đại Nhà Mạng đẳng cấp Siêu VIP tiền tỷ"
-                });
-            }
-            else
-            {
-                AddIfNotExists(new SimCategoryFeature
-                {
-                    CategoryCode = "NGU_QUY",
-                    CategoryName = $"Ngũ Quý {digit}",
-                    Multiplier = isSuperVipDigit ? 10.0f : 7.0f,
-                    ScoreContribution = 0.95f,
-                    Description = "5 chữ số cuối giống nhau liên tiếp"
-                });
-            }
-        }
-
-        // Tứ quý (4 số đuôi giống nhau)
-        if (Regex.IsMatch(clean, @"(\d)\1{3}$"))
-        {
-            var digit = clean[^1];
-            bool isVintagePrefix = clean.StartsWith("098") || clean.StartsWith("090") || clean.StartsWith("091") || clean.StartsWith("097");
-            bool isSuperVipDigit = digit == '6' || digit == '8' || digit == '9';
-
-            if (isVintagePrefix && isSuperVipDigit)
-            {
-                AddIfNotExists(new SimCategoryFeature
-                {
-                    CategoryCode = "TU_QUY_VIP_DAU_CO",
-                    CategoryName = $"Tứ Quý {digit} Đầu Cổ VIP",
-                    Multiplier = 8.0f,
-                    ScoreContribution = 0.95f,
-                    Description = $"Tứ Quý {digit} kết hợp đầu cổ danh gia vọng tộc"
-                });
-            }
-            else
-            {
-                AddIfNotExists(new SimCategoryFeature
-                {
-                    CategoryCode = "TU_QUY",
-                    CategoryName = $"Tứ Quý {digit}",
-                    Multiplier = isSuperVipDigit ? 5.5f : 4.0f,
-                    ScoreContribution = 0.9f,
-                    Description = "4 chữ số đuôi giống nhau biểu tượng quyền uy"
-                });
-            }
-        }
-
-        // Sảnh tiến Rồng 6 số (VD: 456789, 123456)
-        if (IsConsecutiveSequence(clean, 6))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "SANH_TIEN_RONG",
-                CategoryName = "Sảnh Tiến Rồng 6 Số",
-                Multiplier = 5.0f,
-                ScoreContribution = 0.95f,
-                Description = "Sảnh rồng 6 bước thăng tiến sự nghiệp không ngừng"
-            });
-        }
-
-        // Sảnh tiến 6789 ("San bằng tất cả")
-        if (clean.EndsWith("6789"))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "SANH_TIEN_6789",
-                CategoryName = "Sảnh Tiến 6789 (San Bằng Tất Cả)",
-                Multiplier = 4.5f,
-                ScoreContribution = 0.9f,
-                Description = "Dãy số kinh điển trong giới kinh doanh: Vượt qua mọi trở ngại"
-            });
-        }
-
-        // Sinh Tài Lộc Phát: 1368
-        if (clean.EndsWith("1368"))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "CAT_TUONG_1368",
-                CategoryName = "Sinh Tài Lộc Phát (1368)",
-                Multiplier = 3.5f,
-                ScoreContribution = 0.9f,
-                Description = "Sinh Tài Lộc Phát trọn vẹn bốn mùa quanh năm"
-            });
-        }
-
-        // Lộc Phát Kép (6868, 8686)
-        if (clean.EndsWith("6868") || clean.EndsWith("8686"))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "LOC_PHAT_KEP",
-                CategoryName = "Lộc Phát Kép (6868/8686)",
-                Multiplier = 3.5f,
-                ScoreContribution = 0.85f,
-                Description = "Đại lộc phát tài, nhân đôi vượng khí thương trường"
-            });
-        }
-        else if (clean.EndsWith("86"))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "LOC_PHAT_86",
-                CategoryName = "Cặp Phát Lộc (86)",
-                Multiplier = 2.2f,
-                ScoreContribution = 0.8f,
-                Description = "Cặp Phát Lộc Bát Lục tài lộc may mắn"
-            });
-        }
-        else if (clean.EndsWith("68"))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "LOC_PHAT_68",
-                CategoryName = "Cặp Lộc Phát (68)",
-                Multiplier = 2.0f,
-                ScoreContribution = 0.8f,
-                Description = "Cặp Lộc Phát Lục Bát vượng tài"
-            });
-        }
-
-        // Thần Tài Kép (3979, 7939)
-        if (clean.EndsWith("3979") || clean.EndsWith("7939"))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "THAN_TAI_KEP",
-                CategoryName = "Thần Tài Lớn Nhỏ Kép (3979)",
-                Multiplier = 3.0f,
-                ScoreContribution = 0.85f,
-                Description = "Thần tài lớn nhỏ tương hỗ mang lại đại cát đại lợi"
-            });
-        }
-        else if (clean.EndsWith("79"))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "THAN_TAI_LON",
-                CategoryName = "Thần Tài Lớn (79)",
-                Multiplier = 2.2f,
-                ScoreContribution = 0.8f,
-                Description = "Thần tài lớn phù trợ kinh doanh buôn bán"
-            });
-        }
-        else if (clean.EndsWith("39"))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "THAN_TAI_NHO",
-                CategoryName = "Thần Tài Nhỏ (39)",
-                Multiplier = 1.8f,
-                ScoreContribution = 0.75f,
-                Description = "Thần tài nhỏ may mắn hanh thông"
-            });
-        }
-
-        // Ông Địa Kép (3878, 7838)
-        if (clean.EndsWith("3878") || clean.EndsWith("7838"))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "ONG_DIA_KEP",
-                CategoryName = "Ông Địa Kép (3878)",
-                Multiplier = 2.2f,
-                ScoreContribution = 0.8f,
-                Description = "Vượng khí đất đai, đắc lợi cho giới bất động sản"
-            });
-        }
-
-        // Tam hoa kép (VD: 666888)
-        if (clean.Length >= 6 && clean.Substring(clean.Length - 6) is var t6 &&
-            t6[0] == t6[1] && t6[1] == t6[2] &&
-            t6[3] == t6[4] && t6[4] == t6[5] && t6[0] != t6[3])
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "TAM_HOA_KEP",
-                CategoryName = $"Tam Hoa Kép ({t6.Substring(0, 3)}.{t6.Substring(3, 3)})",
-                Multiplier = 3.0f,
-                ScoreContribution = 0.8f,
-                Description = "Hai cụm tam hoa liên tiếp vững chãi như bàn thạch"
-            });
-        }
-
-        // Sạch số không 4 và 7
-        if (!clean.Contains('4') && !clean.Contains('7'))
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "KHONG_THAT_BAT",
-                CategoryName = "Số Sạch Không 4-7 (Bất Tử - Bất Thất)",
-                Multiplier = 1.35f,
-                ScoreContribution = 0.7f,
-                Description = "Số sạch hoàn toàn không dính 4 và 7, mang vượng khí thuần khiết"
-            });
-        }
-
-        // Năm sinh (1950 - 2030)
-        var last4 = clean.Length >= 4 ? clean.Substring(clean.Length - 4) : "";
-        if (int.TryParse(last4, out int year) && year >= 1950 && year <= 2030)
-        {
-            AddIfNotExists(new SimCategoryFeature
-            {
-                CategoryCode = "SIM_NAM_SINH",
-                CategoryName = $"SIM Năm Sinh {year}",
-                Multiplier = 1.7f,
-                ScoreContribution = 0.75f,
-                Description = $"Gắn liền với năm sinh {year}, khẳng định dấu ấn cá nhân"
-            });
-        }
-    }
-
-    private void ExtractFengShuiModifiers(string clean, SimExtractedFeatures result)
-    {
-        if (clean.EndsWith("49") || clean.EndsWith("53") || clean.Contains("4953") || clean.Contains("5349"))
-        {
-            result.HasAvoidNumbers = true;
-            result.FengShuiNotes = "Đuôi dính số hạn 49/53 theo quan niệm dân gian, cần chiết khấu giá.";
-        }
-
-        if (clean.EndsWith("8") || clean.EndsWith("9") || clean.EndsWith("68") || clean.EndsWith("86") || clean.EndsWith("79") || clean.EndsWith("39"))
-        {
-            result.HasLuckyEnd = true;
-            if (string.IsNullOrEmpty(result.FengShuiNotes))
-            {
-                result.FengShuiNotes = "Đuôi kết thúc bằng số vượng khí tài lộc (8 - Phát, 9 - Cửu đỉnh, 68/86 - Lộc phát).";
-            }
-        }
-    }
-
-    private static string FormatWithPartitions(string clean, int[] partitions)
-    {
-        var sb = new StringBuilder();
+        var blocks = new List<string>(partitions.Length + 1);
         int offset = 0;
-        for (int i = 0; i < partitions.Length; i++)
+        foreach (int len in partitions)
         {
-            int len = partitions[i];
             if (offset + len <= clean.Length)
             {
-                if (sb.Length > 0) sb.Append('.');
-                sb.Append(clean.Substring(offset, len));
+                blocks.Add(clean.Substring(offset, len));
                 offset += len;
             }
         }
         if (offset < clean.Length)
         {
-            if (sb.Length > 0) sb.Append('.');
-            sb.Append(clean.Substring(offset));
+            blocks.Add(clean.Substring(offset));
         }
-        return sb.ToString();
+        return blocks.ToArray();
     }
 
-    private static bool IsConsecutiveSequence(string clean, int length)
+    private static void ExtractFengShuiModifiers(string clean, SimExtractedFeatures result)
     {
-        if (clean.Length < length) return false;
-        var sub = clean.Substring(clean.Length - length);
-        for (int i = 0; i < sub.Length - 1; i++)
+        if (clean.EndsWith("49", StringComparison.Ordinal) ||
+            clean.EndsWith("53", StringComparison.Ordinal) ||
+            clean.Contains("4953", StringComparison.Ordinal) ||
+            clean.Contains("5349", StringComparison.Ordinal))
         {
-            if (sub[i + 1] - sub[i] != 1) return false;
+            result.HasAvoidNumbers = true;
+            result.FengShuiNotes = "Đuôi dính số hạn 49/53 theo quan niệm dân gian, cần chiết khấu giá.";
         }
-        return true;
+
+        if (clean.EndsWith("8", StringComparison.Ordinal) ||
+            clean.EndsWith("9", StringComparison.Ordinal) ||
+            clean.EndsWith("68", StringComparison.Ordinal) ||
+            clean.EndsWith("86", StringComparison.Ordinal) ||
+            clean.EndsWith("79", StringComparison.Ordinal) ||
+            clean.EndsWith("39", StringComparison.Ordinal))
+        {
+            result.HasLuckyEnd = true;
+            if (string.IsNullOrEmpty(result.FengShuiNotes))
+            {
+                result.FengShuiNotes = "Đuôi kết thúc bằng số vượng khí tài lộc (8 - Phát, 9 - Cửu đỉnh, 68/86 - Lộc phát, 39/79 - Thần tài).";
+            }
+        }
     }
 
-    private static float CalculatePrefixReputationScore(string prefix)
+    private static float CalculatePrefixScoreFallback(string prefix)
     {
         return prefix switch
         {
-            "098" or "097" or "096" => 1.5f, // Viettel cổ
-            "090" or "093" => 1.45f,         // Mobi cổ
-            "091" or "094" => 1.4f,          // Vina cổ
-            "088" or "086" or "089" => 1.25f,// Đầu số Song phát / Đại phát
-            "070" or "079" or "077" or "076" or "078" => 1.15f,
-            "032" or "033" or "034" or "035" or "036" or "037" or "038" or "039" => 1.1f,
-            "081" or "082" or "083" or "084" or "085" => 1.1f,
-            "092" or "056" or "058" => 0.95f, // Vietnamobile
-            "099" or "059" => 0.95f,          // Gmobile
-            "087" or "055" => 0.9f,           // Wintel, Itelecom
-            _ => 1.0f
+            "098" or "090" => 1.50f,
+            "097" or "091" or "093" => 1.45f,
+            "096" or "094" => 1.40f,
+            "088" => 1.30f,
+            "086" or "089" => 1.25f,
+            "079" => 1.20f,
+            "070" or "076" or "077" or "078" or "099" => 1.15f,
+            "032" or "033" or "034" or "035" or "036" or "037" or "038" or "039" => 1.10f,
+            "081" or "082" or "083" or "084" or "085" => 1.10f,
+            "092" => 1.00f,
+            "052" or "054" or "055" or "056" or "058" or "059" or "087" => 0.95f,
+            _ => 1.00f
         };
     }
 
-    private static string DetectCarrierFromPrefix(string clean)
+    private static string DetectCarrierFallback(string clean)
     {
         if (clean.Length < 3) return "Viễn thông Việt Nam";
         var p = clean.Substring(0, 3);
-        if (p is "096" or "097" or "098" or "086" || (p.StartsWith("03") && clean.Length >= 3)) return "Viettel Telecom";
-        if (p is "090" or "093" or "089" || (p.StartsWith("07") && clean.Length >= 3)) return "MobiFone";
-        if (p is "091" or "094" or "088" || (p.StartsWith("08") && p != "086" && p != "089" && p != "087")) return "VinaPhone";
-        if (p is "092" or "056" or "058") return "Vietnamobile";
+        if (p is "096" or "097" or "098" or "086" || p.StartsWith("03", StringComparison.Ordinal)) return "Viettel Telecom";
+        if (p is "090" or "093" or "089" || p.StartsWith("07", StringComparison.Ordinal)) return "MobiFone";
+        if (p is "091" or "094" or "088" || (p.StartsWith("08", StringComparison.Ordinal) && p != "086" && p != "089" && p != "087")) return "VinaPhone";
+        if (p is "092" or "052" or "054" or "056" or "058") return "Vietnamobile";
         if (p is "099" or "059") return "Gmobile";
-        if (p is "087") return "Wintel";
-        if (p is "055") return "Reddi (FPT)";
+        if (p is "087") return "Indochina Telecom (ITelecom)";
+        if (p is "055") return "Wintel (Reddi)";
         return "Viễn thông Việt Nam";
     }
 }

@@ -1,5 +1,6 @@
 using MediatR;
 using TrustSimBackend.Application.Common.Exceptions;
+using TrustSimBackend.Application.Common.Helpers;
 using TrustSimBackend.Application.Features.Sim.DTOs.Requests;
 using TrustSimBackend.Domain.Repositories;
 
@@ -27,6 +28,7 @@ public class DeleteCategoryCommandHandler : IRequestHandler<DeleteCategoryComman
 
         _unitOfWork.SimCategories.Update(category);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        SimCategoryPatternHelper.InvalidateCatalogCache();
 
         return true;
     }

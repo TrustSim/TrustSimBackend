@@ -28,6 +28,7 @@ public class SimExtractedFeatures
 
     public bool HasAvoidNumbers { get; set; } = false; // Có chứa 49, 53 hoặc nhiều 4, 7 kỵ
     public bool HasLuckyEnd { get; set; } = false; // Đuôi 68, 86, 79, 39, 88, 99
+    public float DigitQualityFactor { get; set; } = 1.0f; // Hệ số phẩm chất chữ số chủ đạo của các cụm tổ hợp
     public string FengShuiNotes { get; set; } = string.Empty;
 
     /// <summary>Bóc tách 3 cụm cấu trúc chính</summary>
@@ -52,12 +53,56 @@ public class SimCategoryFeature
 public class SimMathValuationResult
 {
     public decimal BaselinePrice { get; set; }
-    public decimal BasePriceStandard { get; set; } = 150000m;
+    public decimal BasePriceStandard { get; set; } = 200000m;
     public float PrefixFactor { get; set; } = 1.0f;
     public float RhythmFactor { get; set; } = 1.0f;
+    public float ComboScore { get; set; } = 0.0f;
     public float CategoryFactor { get; set; } = 1.0f;
+    public float DigitQualityFactor { get; set; } = 1.0f;
     public float FengShuiFactor { get; set; } = 1.0f;
     public string FormulaExplanation { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Kết quả tham khảo mặt bằng giá thị trường SIM thực tế từ bên ngoài Internet (Tầng 3B).
+/// </summary>
+public class ExternalMarketReferenceResult
+{
+    public static ExternalMarketReferenceResult Empty => new();
+
+    public bool Found { get; set; }
+    public bool CacheHit { get; set; }
+    public string SearchQuery { get; set; } = string.Empty;
+    public decimal? ReferenceMinPrice { get; set; }
+    public decimal? ReferenceMaxPrice { get; set; }
+    public decimal? ReferenceMedianPrice { get; set; }
+    public string MarketSummary { get; set; } = string.Empty;
+    public string SourceEngine { get; set; } = "NONE";
+    public long ExecutionTimeMs { get; set; }
+    public List<ExternalMarketSourceDto> Sources { get; set; } = new();
+}
+
+public class ExternalMarketSourceDto
+{
+    public string Title { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+}
+
+public class WebSearchItemDto
+{
+    public string Title { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+    public string Content { get; set; } = string.Empty;
+    public string Engine { get; set; } = string.Empty;
+}
+
+public class WebSearchResponseDto
+{
+    public bool Found { get; set; }
+    public string Query { get; set; } = string.Empty;
+    public string SourceEngine { get; set; } = "NONE";
+    public long ExecutionTimeMs { get; set; }
+    public List<WebSearchItemDto> Items { get; set; } = new();
 }
 
 /// <summary>

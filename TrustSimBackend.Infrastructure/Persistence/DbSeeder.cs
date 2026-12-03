@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using TrustSimBackend.Infrastructure.Services.Ai;
 using Microsoft.Extensions.Logging.Abstractions;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Domain.Entities.Ai;
@@ -88,20 +89,7 @@ public static class DbSeeder
     private static async Task SeedMasterCatalogAsync(TrustSimDbContext context)
     {
         // 1. FormatRhythms (f1000000-...) - Danh mục các mẫu ngắt nhịp số (Cadence Partition Templates)
-        var rhythms = new List<FormatRhythm>
-        {
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000001"), FormatRhythmName = "Nhịp đều 5 cặp (Đại Taxi / Lặp 5)", Value = "2.2.2.2.2", BasePriceFactor = 1.30f, Description = "Ngắt 5 block 2 số (09.xx.xx.xx.xx) làm nổi bật 4 cặp thế số hoặc lặp đôi liên tiếp. VD: 09.86.86.86.86" },
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000002"), FormatRhythmName = "Nhịp cụm đôi 4-4 (Đôi Bát Tứ)",   Value = "2.4.4",     BasePriceFactor = 1.25f, Description = "Ngắt 09.xxxx.xxxx làm nổi bật 2 cụm tứ quý hoặc 2 cụm sảnh 4. VD: 09.6666.8888" },
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000003"), FormatRhythmName = "Nhịp Bát quý / Sảnh dài",         Value = "2.8",       BasePriceFactor = 1.35f, Description = "Ngắt 09.xxxxxxxx phô diễn toàn bộ 8 số VIP liên tiếp phía sau. VD: 09.88888888, 09.12345678" },
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000004"), FormatRhythmName = "Nhịp Lục quý đuôi",             Value = "4.6",       BasePriceFactor = 1.25f, Description = "Ngắt 09xx.xxxxxx làm nổi bật trọn vẹn cụm lục quý 6 số đuôi. VD: 0909.999999" },
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000005"), FormatRhythmName = "Nhịp Tam hoa kép",                 Value = "4.3.3",     BasePriceFactor = 1.20f, Description = "Ngắt 09xx.xxx.xxx làm nổi bật 2 bộ tam hoa liên tiếp. VD: 0988.666.888" },
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000006"), FormatRhythmName = "Nhịp 3 cặp + Tứ quý đuôi",        Value = "2.2.2.4",   BasePriceFactor = 1.20f, Description = "Ngắt 09.xx.xx.xxxx làm nổi bật tứ quý đuôi. VD: 09.12.34.8888" },
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000007"), FormatRhythmName = "Nhịp kẹp Tứ quý giữa",          Value = "3.4.3",     BasePriceFactor = 1.15f, Description = "Ngắt 09x.xxxx.xxx làm nổi bật cụm 4 số ở giữa. VD: 098.8888.686" },
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000008"), FormatRhythmName = "Nhịp Gánh đôi cân xứng",         Value = "3.2.2.3",   BasePriceFactor = 1.10f, Description = "Ngắt 09x.xx.xx.xxx cấu trúc gánh đối xứng. VD: 098.68.68.098" },
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000009"), FormatRhythmName = "Nhịp Song long / Cân bằng",       Value = "5.5",       BasePriceFactor = 1.15f, Description = "Ngắt 09xxx.xxxxx chia đều 2 nửa cân bằng. VD: 09888.88888" },
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000010"), FormatRhythmName = "Nhịp chuẩn viễn thông",          Value = "3.3.4",     BasePriceFactor = 1.00f, Description = "Định dạng ngắt mặc định tiêu chuẩn 09x.xxx.xxxx" },
-            new() { Id = Guid.Parse("f1000000-0000-0000-0000-000000000011"), FormatRhythmName = "Nhịp Phổ thông",                 Value = "NORMAL",    BasePriceFactor = 1.00f, Description = "Số thông thường không thuộc các thế nhịp đặc thù" }
-        };
+        var rhythms = SimCatalogDefaults.BuildDefaultFormatRhythms();
 
         foreach (var r in rhythms)
         {
@@ -119,35 +107,8 @@ public static class DbSeeder
         }
         await context.SaveChangesAsync();
 
-        // 2. SimCategories (ca000000-...) - Danh mục tổ hợp số & ý nghĩa phong thủy
-        var categories = new List<SimCategory>
-        {
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000001"), CategoryCode = "BAT_QUY",        CategoryName = "SIM Bát quý",                   Description = "Đẳng cấp siêu VIP 8 số trùng lặp", ValuationMultiplier = 20.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000002"), CategoryCode = "LUC_QUY",        CategoryName = "SIM Lục quý",                   Description = "6 chữ số giống nhau liên tiếp", ValuationMultiplier = 12.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000003"), CategoryCode = "NGU_QUY",        CategoryName = "SIM Ngũ quý",                   Description = "5 chữ số giống nhau liên tiếp", ValuationMultiplier = 7.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000004"), CategoryCode = "TU_QUY",         CategoryName = "SIM Tứ quý",                    Description = "4 chữ số giống nhau đuôi số", ValuationMultiplier = 4.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000005"), CategoryCode = "SANH_TIEN",      CategoryName = "SIM Sảnh tiến",                 Description = "Chuỗi số tiến đều mang ý nghĩa thăng tiến", ValuationMultiplier = 3.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000006"), CategoryCode = "THAN_TAI",       CategoryName = "SIM Thần tài",                  Description = "Số đuôi 79, 39 mang lại may mắn", ValuationMultiplier = 2.2f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000007"), CategoryCode = "LOC_PHAT",       CategoryName = "SIM Lộc phát",                  Description = "Chứa số 68, 86 phát tài phát lộc", ValuationMultiplier = 2.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000008"), CategoryCode = "LAP_DOI",        CategoryName = "SIM Lặp đôi",                   Description = "Hai cặp số lặp lại nhịp nhàng", ValuationMultiplier = 2.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000009"), CategoryCode = "PHONG_THUY",     CategoryName = "SIM Phong thủy",                Description = "Chứa nhiều chữ số hợp mệnh ngũ hành", ValuationMultiplier = 1.8f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000010"), CategoryCode = "SIM_THUONG",     CategoryName = "SIM Phổ thông",                 Description = "Số điện thoại thông thường", ValuationMultiplier = 1.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000011"), CategoryCode = "LOC_PHAT_KEP",   CategoryName = "SIM Lộc phát kép (6868)",       Description = "Đại lộc phát tài, nhân đôi vượng khí thương trường", ValuationMultiplier = 3.5f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000012"), CategoryCode = "CAT_TUONG_1368", CategoryName = "SIM Sinh tài lộc phát (1368)", Description = "Cát tường đỉnh cao: Sinh tài lộc phát trọn vẹn bốn mùa", ValuationMultiplier = 3.5f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000013"), CategoryCode = "THAN_TAI_KEP",   CategoryName = "SIM Thần tài kép (3979)",       Description = "Thần tài lớn nhỏ tương hỗ, công danh rực rỡ", ValuationMultiplier = 3.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000014"), CategoryCode = "THAN_TAI_LON",   CategoryName = "SIM Thần tài lớn (79)",         Description = "Đuôi 79 phù trợ kinh doanh buôn bán đại thắng", ValuationMultiplier = 2.2f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000015"), CategoryCode = "THAN_TAI_NHO",   CategoryName = "SIM Thần tài nhỏ (39)",         Description = "Đuôi 39 hanh thông may mắn tài lộc", ValuationMultiplier = 1.8f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000016"), CategoryCode = "ONG_DIA_KEP",   CategoryName = "SIM Ông Địa kép (3878)",        Description = "Vượng khí đất đai, đắc lợi cho giới bất động sản", ValuationMultiplier = 2.2f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000017"), CategoryCode = "ONG_DIA",       CategoryName = "SIM Ông Địa (38/78)",           Description = "Đuôi 38 hoặc 78 bảo hộ gia đạo và điền trạch", ValuationMultiplier = 1.6f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000018"), CategoryCode = "SIM_NAM_SINH",   CategoryName = "SIM Năm sinh",                  Description = "Dãy số mang mốc năm sinh thể hiện bản sắc cá nhân", ValuationMultiplier = 1.7f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000019"), CategoryCode = "KHONG_THAT_BAT", CategoryName = "SIM Không 4-7 (Sạch số)",      Description = "Số sạch hoàn toàn không dính 4 và 7, vượng khí thuần khiết", ValuationMultiplier = 1.35f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000020"), CategoryCode = "TAM_HOA",        CategoryName = "SIM Tam hoa",                   Description = "Bộ ba số giống nhau vững chãi như kiềng ba chân", ValuationMultiplier = 1.8f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000021"), CategoryCode = "GANH_DAO",       CategoryName = "SIM Gánh đảo",                  Description = "Cấu trúc gánh đối xứng cân bằng âm dương", ValuationMultiplier = 1.4f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000022"), CategoryCode = "DAI_TAXI_86",     CategoryName = "SIM Đại Taxi Lộc Phát (86)",    Description = "Cực phẩm 4 cặp 86 liên tiếp, đại phú đại quý tột đỉnh", ValuationMultiplier = 10.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000023"), CategoryCode = "DAI_TAXI_68",     CategoryName = "SIM Đại Taxi Phát Lộc (68)",    Description = "Cực phẩm 4 cặp 68 liên tiếp, vượng khí kinh doanh ngút trời", ValuationMultiplier = 9.0f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000024"), CategoryCode = "LOC_PHAT_86",     CategoryName = "SIM Phát Lộc (86)",             Description = "Cặp số 86 tượng trưng cho sự phát triển tài lộc", ValuationMultiplier = 2.2f },
-            new() { Id = Guid.Parse("ca000000-0000-0000-0000-000000000025"), CategoryCode = "LOC_PHAT_68",     CategoryName = "SIM Lộc Phát (68)",             Description = "Cặp số 68 tượng trưng cho lộc tài hưng vượng", ValuationMultiplier = 2.0f }
-        };
+        // 2. SimCategories (ca000000-...) - Danh mục tổ hợp số kèm PatternRegex & MatchScope
+        var categories = SimCatalogDefaults.BuildDefaultSimCategories();
 
         foreach (var c in categories)
         {
@@ -161,25 +122,38 @@ public static class DbSeeder
                 existing.CategoryName = c.CategoryName;
                 existing.ValuationMultiplier = c.ValuationMultiplier;
                 existing.Description = c.Description;
+                existing.PatternRegex = c.PatternRegex;
+                existing.MatchScope = c.MatchScope;
             }
         }
         await context.SaveChangesAsync();
 
         // 3. SimCarriers (c1000000-...)
-        if (!await context.SimCarriers.AnyAsync())
+        var carriers = new List<SimCarrier>
         {
-            var carriers = new List<SimCarrier>
+            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000001"), CarrierName = "Viettel Telecom",              CarrierCode = "VTT", LogoImg = "https://assets.trustsim.vn/carriers/viettel.png" },
+            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000002"), CarrierName = "VinaPhone",                    CarrierCode = "VNP", LogoImg = "https://assets.trustsim.vn/carriers/vinaphone.png" },
+            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000003"), CarrierName = "MobiFone",                     CarrierCode = "MBF", LogoImg = "https://assets.trustsim.vn/carriers/mobifone.png" },
+            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000004"), CarrierName = "Vietnamobile",                 CarrierCode = "VNM", LogoImg = "https://assets.trustsim.vn/carriers/vietnamobile.png" },
+            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000005"), CarrierName = "Wintel (Reddi)",               CarrierCode = "RDD", LogoImg = "https://assets.trustsim.vn/carriers/wintel.png" },
+            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000006"), CarrierName = "Indochina Telecom (ITelecom)", CarrierCode = "ICT", LogoImg = "https://assets.trustsim.vn/carriers/itelecom.png" },
+            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000007"), CarrierName = "Gmobile",                      CarrierCode = "GMB", LogoImg = "https://assets.trustsim.vn/carriers/gmobile.png" }
+        };
+
+        foreach (var carrier in carriers)
+        {
+            var existingCarrier = await context.SimCarriers.FirstOrDefaultAsync(x => x.Id == carrier.Id || x.CarrierCode == carrier.CarrierCode);
+            if (existingCarrier == null)
             {
-                new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000001"), CarrierName = "Viettel Telecom",          CarrierCode = "VTT", LogoImg = "https://assets.trustsim.vn/carriers/viettel.png" },
-                new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000002"), CarrierName = "VinaPhone",                CarrierCode = "VNP", LogoImg = "https://assets.trustsim.vn/carriers/vinaphone.png" },
-                new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000003"), CarrierName = "MobiFone",                 CarrierCode = "MBF", LogoImg = "https://assets.trustsim.vn/carriers/mobifone.png" },
-                new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000004"), CarrierName = "Vietnamobile",             CarrierCode = "VNM", LogoImg = "https://assets.trustsim.vn/carriers/vietnamobile.png" },
-                new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000005"), CarrierName = "Wintel (Reddi)",           CarrierCode = "RDD", LogoImg = "https://assets.trustsim.vn/carriers/wintel.png" },
-                new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000006"), CarrierName = "Indochina Telecom (ITelecom)", CarrierCode = "ICT", LogoImg = "https://assets.trustsim.vn/carriers/itelecom.png" }
-            };
-            await context.SimCarriers.AddRangeAsync(carriers);
-            await context.SaveChangesAsync();
+                await context.SimCarriers.AddAsync(carrier);
+            }
+            else
+            {
+                existingCarrier.CarrierName = carrier.CarrierName;
+                existingCarrier.LogoImg = carrier.LogoImg;
+            }
         }
+        await context.SaveChangesAsync();
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -193,6 +167,7 @@ public static class DbSeeder
         var vnmId = Guid.Parse("c1000000-0000-0000-0000-000000000004");
         var rddId = Guid.Parse("c1000000-0000-0000-0000-000000000005");
         var ictId = Guid.Parse("c1000000-0000-0000-0000-000000000006");
+        var gmbId = Guid.Parse("c1000000-0000-0000-0000-000000000007");
 
         var prefixes = new List<PhonePrefix>
         {
@@ -241,7 +216,11 @@ public static class DbSeeder
             new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000034"), PrefixValue = "055", PrefixReputationScore = 0.95f, SimCarrierId = rddId },
 
             // ─── ITelecom (ICT) ─────────────────────────────────
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000035"), PrefixValue = "087", PrefixReputationScore = 0.95f, SimCarrierId = ictId }
+            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000035"), PrefixValue = "087", PrefixReputationScore = 0.95f, SimCarrierId = ictId },
+
+            // ─── Gmobile (GMB) ──────────────────────────────────
+            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000036"), PrefixValue = "099", PrefixReputationScore = 1.15f, SimCarrierId = gmbId },
+            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000037"), PrefixValue = "059", PrefixReputationScore = 0.95f, SimCarrierId = gmbId }
         };
 
         foreach (var p in prefixes)
@@ -887,6 +866,7 @@ public static class DbSeeder
         var defaultPrefix = await context.PhonePrefixes.Select(p => p.Id).FirstOrDefaultAsync();
         var pr098 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "098"))?.Id ?? defaultPrefix;
         var pr097 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "097"))?.Id ?? defaultPrefix;
+        var pr096 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "096"))?.Id ?? defaultPrefix;
         var pr086 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "086"))?.Id ?? defaultPrefix;
         var pr033 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "033"))?.Id ?? defaultPrefix;
         var pr091 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "091"))?.Id ?? defaultPrefix;
@@ -895,26 +875,18 @@ public static class DbSeeder
         var pr079 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "079"))?.Id ?? defaultPrefix;
         var pr089 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "089"))?.Id ?? Guid.Parse("cb000000-0000-0000-0000-000000000024");
 
-        var defaultRhythm = await context.FormatRhythms.Select(r => r.Id).FirstOrDefaultAsync();
-        var f22222 = (await context.FormatRhythms.FirstOrDefaultAsync(r => r.Value == "2.2.2.2.2"))?.Id ?? defaultRhythm;
-        var f244 = (await context.FormatRhythms.FirstOrDefaultAsync(r => r.Value == "2.4.4"))?.Id ?? defaultRhythm;
-        var f28 = (await context.FormatRhythms.FirstOrDefaultAsync(r => r.Value == "2.8"))?.Id ?? defaultRhythm;
-        var f46 = (await context.FormatRhythms.FirstOrDefaultAsync(r => r.Value == "4.6"))?.Id ?? defaultRhythm;
-        var f334 = (await context.FormatRhythms.FirstOrDefaultAsync(r => r.Value == "3.3.4"))?.Id ?? defaultRhythm;
+        var rhythmsByValue = await context.FormatRhythms
+            .Where(r => r.IsActive)
+            .ToDictionaryAsync(r => r.Value, r => r.Id, StringComparer.OrdinalIgnoreCase);
+        var defaultRhythm = rhythmsByValue.TryGetValue("3.3.4", out var r334Id)
+            ? r334Id
+            : rhythmsByValue.Values.FirstOrDefault();
 
-        var defaultCategory = await context.SimCategories.Select(c => c.Id).FirstOrDefaultAsync();
-        var caBatQuy = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "BAT_QUY"))?.Id ?? defaultCategory;
-        var caLucQuy = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "LUC_QUY"))?.Id ?? defaultCategory;
-        var caTuQuy = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "TU_QUY"))?.Id ?? defaultCategory;
-        var caSanhTien = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "SANH_TIEN"))?.Id ?? defaultCategory;
-        var caDaiTaxi86 = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "DAI_TAXI_86"))?.Id ?? defaultCategory;
-        var caLocPhatKep = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "LOC_PHAT_KEP"))?.Id ?? defaultCategory;
-        var caLocPhat86 = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "LOC_PHAT_86"))?.Id ?? defaultCategory;
-        var caThanTai = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "THAN_TAI"))?.Id ?? defaultCategory;
-        var caThanTaiLon = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "THAN_TAI_LON"))?.Id ?? defaultCategory;
-        var caKhongThatBat = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "KHONG_THAT_BAT"))?.Id ?? defaultCategory;
-        var caGanhDao = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "GANH_DAO"))?.Id ?? defaultCategory;
-        var caLapDoi = (await context.SimCategories.FirstOrDefaultAsync(c => c.CategoryCode == "LAP_DOI"))?.Id ?? defaultCategory;
+        var categoriesByCode = await context.SimCategories
+            .Where(c => c.IsActive)
+            .ToDictionaryAsync(c => c.CategoryCode, c => c.Id, StringComparer.OrdinalIgnoreCase);
+
+        var extractor = new SimFeatureExtractor(context);
 
         var sellerPhuQuy = Guid.Parse("11000000-0000-0000-0000-000000000003");
         var sellerDaiPhat = Guid.Parse("11000000-0000-0000-0000-000000000004");
@@ -923,34 +895,39 @@ public static class DbSeeder
 
         var simDefinitions = new[]
         {
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000001"), Phone = "0988888888", Price = 1800000000m, Status = SimStatus.IN_AUCTION, Prefix = pr098, Rhythm = f28, Seller = sellerPhuQuy, Categories = new[] { caBatQuy, caKhongThatBat } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000002"), Phone = "0909999999", Price = 550000000m,  Status = SimStatus.TRANSFERRED, Prefix = pr090, Rhythm = f46, Seller = sellerPhuQuy, Categories = new[] { caLucQuy, caKhongThatBat } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000003"), Phone = "0912345678", Price = 105000000m,  Status = SimStatus.IN_AUCTION, Prefix = pr091, Rhythm = f28, Seller = sellerDaiPhat, Categories = new[] { caSanhTien } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000004"), Phone = "0888686868", Price = 72000000m,   Status = SimStatus.IN_AUCTION, Prefix = pr088, Rhythm = f22222, Seller = sellerDaiPhat, Categories = new[] { caLocPhatKep, caKhongThatBat } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000005"), Phone = "0797979799", Price = 35000000m,   Status = SimStatus.TRANSFERRED,  Prefix = pr079, Rhythm = f22222, Seller = sellerPhuQuy, Categories = new[] { caThanTaiLon } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000006"), Phone = "0966668888", Price = 120000000m,  Status = SimStatus.TRANSFERRED, Prefix = pr097, Rhythm = f244, Seller = sellerPhuQuy, Categories = new[] { caTuQuy, caKhongThatBat } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000007"), Phone = "0986868686", Price = 2200000000m, Status = SimStatus.IN_AUCTION, Prefix = pr098, Rhythm = f22222, Seller = sellerPhuQuy, Categories = new[] { caDaiTaxi86, caLocPhat86, caKhongThatBat } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000008"), Phone = "0869192776", Price = 450000m,       Status = SimStatus.AVAILABLE,  Prefix = pr086, Rhythm = f334, Seller = userNguyenQuan, Categories = new[] { caGanhDao } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000009"), Phone = "0903123678", Price = 2500000m,     Status = SimStatus.AVAILABLE,  Prefix = pr090, Rhythm = f334, Seller = sellerDaiPhat, Categories = new[] { caSanhTien } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000010"), Phone = "0977889900", Price = 8500000m,     Status = SimStatus.AVAILABLE,  Prefix = pr097, Rhythm = f22222, Seller = sellerPhuQuy, Categories = new[] { caLapDoi } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000011"), Phone = "0339393939", Price = 18000000m,    Status = SimStatus.AVAILABLE,  Prefix = pr033, Rhythm = f22222, Seller = sellerPhuQuy, Categories = new[] { caThanTai } },
-            
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000001"), Phone = "0988888888", Price = 1800000000m, Status = SimStatus.IN_AUCTION,  Prefix = pr098, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000002"), Phone = "0909999999", Price = 550000000m,  Status = SimStatus.TRANSFERRED, Prefix = pr090, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000003"), Phone = "0912345678", Price = 105000000m,  Status = SimStatus.IN_AUCTION,  Prefix = pr091, Seller = sellerDaiPhat },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000004"), Phone = "0888686868", Price = 72000000m,   Status = SimStatus.IN_AUCTION,  Prefix = pr088, Seller = sellerDaiPhat },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000005"), Phone = "0797979799", Price = 35000000m,   Status = SimStatus.TRANSFERRED, Prefix = pr079, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000006"), Phone = "0966668888", Price = 120000000m,  Status = SimStatus.TRANSFERRED, Prefix = pr096, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000007"), Phone = "0986868686", Price = 2200000000m, Status = SimStatus.IN_AUCTION,  Prefix = pr098, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000008"), Phone = "0869192776", Price = 450000m,     Status = SimStatus.AVAILABLE,   Prefix = pr086, Seller = userNguyenQuan },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000009"), Phone = "0903123678", Price = 2500000m,    Status = SimStatus.AVAILABLE,   Prefix = pr090, Seller = sellerDaiPhat },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000010"), Phone = "0977889900", Price = 8500000m,    Status = SimStatus.AVAILABLE,   Prefix = pr097, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000011"), Phone = "0339393939", Price = 18000000m,   Status = SimStatus.AVAILABLE,   Prefix = pr033, Seller = sellerPhuQuy },
+
             // SIMs mới thêm có sẵn (AVAILABLE) & đã xác minh đầy đủ cho 2 Seller để test tạo phiên đấu giá
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000012"), Phone = "0989999999", Price = 1200000000m, Status = SimStatus.AVAILABLE,  Prefix = pr098, Rhythm = f46,   Seller = sellerPhuQuy, Categories = new[] { caLucQuy, caKhongThatBat } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000013"), Phone = "0908888888", Price = 1500000000m, Status = SimStatus.AVAILABLE,  Prefix = pr090, Rhythm = f46,   Seller = sellerPhuQuy, Categories = new[] { caLucQuy, caKhongThatBat } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000014"), Phone = "0918888999", Price = 95000000m,   Status = SimStatus.AVAILABLE,  Prefix = pr091, Rhythm = f334,  Seller = sellerDaiPhat, Categories = new[] { caThanTaiLon } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000015"), Phone = "0886668888", Price = 180000000m,  Status = SimStatus.AVAILABLE,  Prefix = pr088, Rhythm = f244,  Seller = sellerDaiPhat, Categories = new[] { caTuQuy, caLocPhat86 } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000016"), Phone = "0799998888", Price = 250000000m,  Status = SimStatus.AVAILABLE,  Prefix = pr079, Rhythm = f244,  Seller = sellerPhuQuy, Categories = new[] { caTuQuy, caThanTaiLon } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000017"), Phone = "0338889999", Price = 75000000m,   Status = SimStatus.AVAILABLE,  Prefix = pr033, Rhythm = f244,  Seller = sellerDaiPhat, Categories = new[] { caTuQuy, caLocPhat86 } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000018"), Phone = "0868888888", Price = 990000000m,  Status = SimStatus.AVAILABLE,  Prefix = pr086, Rhythm = f28,   Seller = sellerPhuQuy, Categories = new[] { caBatQuy, caKhongThatBat } },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000019"), Phone = "0987654321", Price = 350000000m,  Status = SimStatus.AVAILABLE,  Prefix = pr098, Rhythm = f28,   Seller = sellerDaiPhat, Categories = new[] { caSanhTien } },
-            
-            // SIM 0899488041 chính chủ thuộc sở hữu của user draflame (MobiFone 089)
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000099"), Phone = "0899488041", Price = 88000000m,   Status = SimStatus.AVAILABLE,  Prefix = pr089, Rhythm = f334,  Seller = userDraflame, Categories = new[] { caLocPhat86, caThanTai } }
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000012"), Phone = "0989999999", Price = 1200000000m, Status = SimStatus.AVAILABLE,   Prefix = pr098, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000013"), Phone = "0908888888", Price = 1500000000m, Status = SimStatus.AVAILABLE,   Prefix = pr090, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000014"), Phone = "0918888999", Price = 95000000m,   Status = SimStatus.AVAILABLE,   Prefix = pr091, Seller = sellerDaiPhat },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000015"), Phone = "0886668888", Price = 180000000m,  Status = SimStatus.AVAILABLE,   Prefix = pr088, Seller = sellerDaiPhat },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000016"), Phone = "0799998888", Price = 250000000m,  Status = SimStatus.AVAILABLE,   Prefix = pr079, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000017"), Phone = "0338889999", Price = 75000000m,   Status = SimStatus.AVAILABLE,   Prefix = pr033, Seller = sellerDaiPhat },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000018"), Phone = "0868888888", Price = 990000000m,  Status = SimStatus.AVAILABLE,   Prefix = pr086, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000019"), Phone = "0987654321", Price = 350000000m,  Status = SimStatus.AVAILABLE,   Prefix = pr098, Seller = sellerDaiPhat },
+
+            // SIM 0899488041 chính chủ thuộc sở hữu của user draflame (MobiFone 089 - số phổ thông)
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000099"), Phone = "0899488041", Price = 250000m,     Status = SimStatus.AVAILABLE,   Prefix = pr089, Seller = userDraflame }
         };
 
         foreach (var def in simDefinitions)
         {
+            var extracted = extractor.ExtractFeatures(def.Phone);
+            var optimalRhythmId = rhythmsByValue.TryGetValue(extracted.SelectedRhythmValue, out var matchedRhythmId)
+                ? matchedRhythmId
+                : defaultRhythm;
+
             var sim = await context.SimNumbers.FirstOrDefaultAsync(s => s.PhoneNumber == def.Phone);
             if (sim == null)
             {
@@ -961,12 +938,15 @@ public static class DbSeeder
                     Price = def.Price,
                     SimStatus = def.Status,
                     PhonePrefixId = def.Prefix,
-                    FormatRhythmId = def.Rhythm
+                    FormatRhythmId = optimalRhythmId
                 };
                 await context.SimNumbers.AddAsync(sim);
             }
             else
             {
+                sim.PhonePrefixId = def.Prefix;
+                sim.FormatRhythmId = optimalRhythmId;
+
                 // Nếu SIM đã hoàn tất chuyển nhượng thực tế thì giữ nguyên trạng thái SIM
                 var hasCompletedTrade = await context.TradeTransactions.AnyAsync(t => t.SimNumberId == sim.Id && t.TradeTransactionStatus == TradeTransactionStatus.Completed);
                 if (!hasCompletedTrade)
@@ -976,19 +956,42 @@ public static class DbSeeder
                 }
             }
 
-            foreach (var catId in def.Categories)
+            // Đồng bộ chuẩn SimCategoryMappings theo đúng tổ hợp tối ưu tách được từ PatternRegex
+            var existingMappings = await context.SimCategoryMappings
+                .Where(m => m.SimNumberId == sim.Id)
+                .ToListAsync();
+
+            var desiredMappings = new Dictionary<Guid, float>();
+            foreach (var catFeat in extracted.DetectedCategories)
             {
-                var hasCat = await context.SimCategoryMappings.AnyAsync(m => m.SimNumberId == sim.Id && m.SimCategoryId == catId);
-                if (!hasCat)
+                if (categoriesByCode.TryGetValue(catFeat.CategoryCode, out var catId) && !desiredMappings.ContainsKey(catId))
                 {
-                    await context.SimCategoryMappings.AddAsync(new SimCategoryMapping
-                    {
-                        Id = Guid.NewGuid(),
-                        SimNumberId = sim.Id,
-                        SimCategoryId = catId,
-                        ScoreContribution = 1.0f
-                    });
+                    desiredMappings[catId] = catFeat.ScoreContribution > 0 ? catFeat.ScoreContribution : 1.0f;
                 }
+            }
+
+            foreach (var oldMap in existingMappings)
+            {
+                if (desiredMappings.TryGetValue(oldMap.SimCategoryId, out var newScore))
+                {
+                    oldMap.ScoreContribution = newScore;
+                    desiredMappings.Remove(oldMap.SimCategoryId);
+                }
+                else
+                {
+                    context.SimCategoryMappings.Remove(oldMap);
+                }
+            }
+
+            foreach (var kvp in desiredMappings)
+            {
+                await context.SimCategoryMappings.AddAsync(new SimCategoryMapping
+                {
+                    Id = Guid.NewGuid(),
+                    SimNumberId = sim.Id,
+                    SimCategoryId = kvp.Key,
+                    ScoreContribution = kvp.Value
+                });
             }
 
             var hasTransferredOwnership = await context.SimOwnerships.AnyAsync(o =>
@@ -1156,7 +1159,7 @@ public static class DbSeeder
                     MinPrice = 1500000000m,
                     MaxPrice = 2200000000m,
                     ConfidenceScore = 0.98f,
-                    AiModelName = "deepseek-ai/deepseek-v4-flash-0731",
+                    AiModelName = "gemini-3-flash-preview",
                     ValuationReasoning = "SIM 0988888888 là siêu phẩm Bát Quý 8 thuộc đầu số cổ 098 của Viettel Telecom. Số 8 tượng trưng cho Bát Bạch Phát Tài, mang lại quyền uy và vượng khí tột bậc cho chủ nhân.",
                     FengShuiAnalysis = "Quẻ đại cát, thuộc hành Thổ tương sinh với mệnh Kim và Thổ. Dãy số thuần dương 8 số 8 tạo dòng chảy tài lộc vô tận.",
                     AppliedToSim = true
@@ -1172,7 +1175,7 @@ public static class DbSeeder
                     MinPrice = 480000000m,
                     MaxPrice = 650000000m,
                     ConfidenceScore = 0.95f,
-                    AiModelName = "deepseek-ai/deepseek-v4-flash-0731",
+                    AiModelName = "gemini-3-flash-preview",
                     ValuationReasoning = "SIM 0909999999 là dòng SIM Lục quý 9 đầu gánh 0909 của MobiFone. Số 9 tượng trưng cho Cửu Ngũ Chí Tôn, sự trường thọ và vĩnh cửu.",
                     FengShuiAnalysis = "Hành Hỏa vượng, tương sinh xuất sắc với người mang mệnh Thổ và mệnh Hỏa.",
                     AppliedToSim = true
@@ -1188,7 +1191,7 @@ public static class DbSeeder
                     MinPrice = 85000000m,
                     MaxPrice = 130000000m,
                     ConfidenceScore = 0.92f,
-                    AiModelName = "deepseek-ai/deepseek-v4-flash-0731",
+                    AiModelName = "gemini-3-flash-preview",
                     ValuationReasoning = "SIM 0912345678 sở hữu chuỗi Sảnh Tiến Rồng 8 số liên tiếp (12345678) kết hợp đầu số cổ 091 của VinaPhone, biểu tượng cho sự nghiệp thăng quan tiến chức.",
                     FengShuiAnalysis = "Dãy số tiến liên hoàn mang trường năng lượng phát triển mạnh mẽ và liên tục cho gia chủ kinh doanh.",
                     AppliedToSim = true
@@ -1204,7 +1207,7 @@ public static class DbSeeder
                     MinPrice = 60000000m,
                     MaxPrice = 85000000m,
                     ConfidenceScore = 0.90f,
-                    AiModelName = "deepseek-ai/deepseek-v4-flash-0731",
+                    AiModelName = "gemini-3-flash-preview",
                     ValuationReasoning = "SIM 0888686868 mang đầu số Vina Song Phát 0888 kết hợp đuôi Taxi Lộc Phát kép 686868, dòng số hotline đỉnh cao cho doanh nghiệp thương mại.",
                     FengShuiAnalysis = "Sự phối hợp giữa các chữ số 6 (Lộc) và 8 (Phát) tạo nên thế trận chiêu tài hút lộc không ngừng.",
                     AppliedToSim = false
@@ -1220,7 +1223,7 @@ public static class DbSeeder
                     MinPrice = 30000000m,
                     MaxPrice = 42000000m,
                     ConfidenceScore = 0.88f,
-                    AiModelName = "deepseek-ai/deepseek-v4-flash-0731",
+                    AiModelName = "gemini-3-flash-preview",
                     ValuationReasoning = "SIM 0797979799 thuộc dòng Taxi Thần Tài Lớn 7979799 của MobiFone, mang ý nghĩa Thần tài luôn đồng hành và bảo hộ trong mọi dự án đầu tư.",
                     FengShuiAnalysis = "Số 7 và 9 mang năng lượng Thần tài phù trợ thịnh vượng, hanh thông trong giao dịch mua bán.",
                     AppliedToSim = false
@@ -1236,7 +1239,7 @@ public static class DbSeeder
                     MinPrice = 1900000000m,
                     MaxPrice = 2500000000m,
                     ConfidenceScore = 0.99f,
-                    AiModelName = "deepseek-ai/deepseek-v4-flash-0731",
+                    AiModelName = "gemini-3-flash-preview",
                     ValuationReasoning = "SIM 0986868686 đạt đẳng cấp Siêu VIP Đại Taxi 4 cặp Lộc Phát 86 liên tiếp, thuộc đầu số cổ 098 Viettel Telecom. Khi áp dụng nhịp tối ưu 2.2.2.2.2 (09.86.86.86.86), số điện thoại bộc lộ trọn vẹn 4 thế Phát Lộc kép, hoàn toàn sạch số 4 và 7 (Không Thất Bát). So với nhịp mặc định 3.3.4 (098.686.8686 làm đứt đoạn cặp 86), nhịp 2.2.2.2.2 giúp nâng tầm giá trị SIM vượt trội lên mức 2.2 tỷ VND.",
                     FengShuiAnalysis = "Sự lặp lại hoàn hảo của 4 cặp số 86 (Bát Lộc) trên nền đầu số cổ 098 tạo nên thế phong thủy Đắc Lộc Sinh Tiền vĩnh cửu. Dãy số tương sinh vượng khí tối đa cho gia chủ kinh doanh.",
                     AppliedToSim = true
