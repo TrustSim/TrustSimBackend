@@ -1,10 +1,12 @@
 using MediatR;
 using TrustSimBackend.Application.Common.Exceptions;
+using TrustSimBackend.Application.Common.Helpers;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Sim.DTOs.Requests;
 using TrustSimBackend.Application.Features.Sim.DTOs.Responses;
 using TrustSimBackend.Domain.Entities.Sim;
+using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
 
 namespace TrustSimBackend.Application.Features.Sim.Commands;
@@ -46,10 +48,26 @@ public class ImportCategoriesCommandHandler : IRequestHandler<ImportCategoriesCo
                 continue;
             }
 
-            var code = r.CategoryCode.Trim().ToUpper();
+            var code = r.CategoryCode.Trim().ToUpperInvariant();
             if (await _unitOfWork.SimCategories.ExistsByCodeAsync(code, cancellationToken: cancellationToken))
             {
                 result.Errors.Add(new ImportRowError { RowIndex = idx, FieldName = "CategoryCode", ErrorMessage = $"Mã thể loại '{code}' đã tồn tại." });
+                result.FailedCount++;
+                continue;
+            }
+
+            if (!SimCategoryPatternHelper.TryValidateRegex(r.PatternRegex, out var regexError))
+            {
+                result.Errors.Add(new ImportRowError { RowIndex = idx, FieldName = "PatternRegex", ErrorMessage = regexError ?? "Biểu thức PatternRegex không hợp lệ." });
+                result.FailedCount++;
+                continue;
+            }
+
+            var matchScope = SimCategoryMatchScope.ANY_BLOCK;
+            if (!string.IsNullOrWhiteSpace(r.MatchScope) &&
+                !Enum.TryParse<SimCategoryMatchScope>(r.MatchScope.Trim(), ignoreCase: true, out matchScope))
+            {
+                result.Errors.Add(new ImportRowError { RowIndex = idx, FieldName = "MatchScope", ErrorMessage = $"Phạm vi MatchScope '{r.MatchScope}' không hợp lệ." });
                 result.FailedCount++;
                 continue;
             }
@@ -61,13 +79,29 @@ public class ImportCategoriesCommandHandler : IRequestHandler<ImportCategoriesCo
                 CategoryName = r.CategoryName.Trim(),
                 Description = r.Description?.Trim() ?? string.Empty,
                 ValuationMultiplier = r.ValuationMultiplier > 0 ? r.ValuationMultiplier : 1.0f,
+                PatternRegex = string.IsNullOrWhiteSpace(r.PatternRegex) ? null : r.PatternRegex.Trim(),
+                MatchScope = matchScope,
                 CreatedDate = DateTime.UtcNow
             };
             entities.Add(cat);
-            dtos.Add(new SimCategoryDto { Id = cat.Id, CategoryName = cat.CategoryName, Description = cat.Description, ValuationMultiplier = cat.ValuationMultiplier });
+            dtos.Add(new SimCategoryDto
+            {
+                Id = cat.Id,
+                CategoryCode = cat.CategoryCode,
+                CategoryName = cat.CategoryName,
+                Description = cat.Description,
+                ValuationMultiplier = cat.ValuationMultiplier,
+                PatternRegex = cat.PatternRegex,
+                MatchScope = cat.MatchScope,
+                IsActive = cat.IsActive
+            });
         }
 
-        if (entities.Any()) await _bulkDataService.BulkInsertAsync(entities, cancellationToken: cancellationToken);
+        if (entities.Any())
+        {
+            await _bulkDataService.BulkInsertAsync(entities, cancellationToken: cancellationToken);
+            SimCategoryPatternHelper.InvalidateCatalogCache();
+        }
         result.SuccessCount = dtos.Count;
         result.SuccessItems = dtos;
         return result;

@@ -308,8 +308,15 @@ public static class DependencyInjection
         services.AddScoped<IPkiKeyService, PkiKeyService>();
 
         // ─── 10. AI & RAG Pipeline Services (Semantic Kernel & Gemini) ───────────
+        services.Configure<SimValuationOptions>(configuration.GetSection(SimValuationOptions.SectionName));
         services.AddScoped<ISimFeatureExtractor, SimFeatureExtractor>();
         services.AddScoped<ISimValuationMathEngine, SimValuationMathEngine>();
+        services.AddScoped<ISimValuationProgressSink, ScopedSimValuationProgressSink>();
+        services.AddSingleton<ISimValuationJobCoordinator, SimValuationJobCoordinator>();
+        services.AddHttpClient<IExternalSimMarketSearchService, GeminiExternalSimMarketSearchService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
         services.AddScoped<ITextChunkerService, TextChunkerService>();
         services.AddHttpClient<IWebCrawlerService, WebCrawlerService>(client =>
         {

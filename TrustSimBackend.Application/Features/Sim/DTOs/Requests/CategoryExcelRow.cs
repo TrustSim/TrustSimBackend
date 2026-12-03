@@ -6,4 +6,6 @@ public class CategoryExcelRow
     public string? CategoryName { get; set; }
     public string? Description { get; set; }
     public float ValuationMultiplier { get; set; } = 1.0f;
+    public string? PatternRegex { get; set; }
+    public string? MatchScope { get; set; }
 }

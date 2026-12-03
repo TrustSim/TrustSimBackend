@@ -29,7 +29,10 @@ public class GetCategoryByIdQueryHandler : IRequestHandler<GetCategoryByIdQuery,
             CategoryCode = category.CategoryCode,
             CategoryName = category.CategoryName,
             Description = category.Description,
-            ValuationMultiplier = category.ValuationMultiplier
+            ValuationMultiplier = category.ValuationMultiplier,
+            PatternRegex = category.PatternRegex,
+            MatchScope = category.MatchScope,
+            IsActive = category.IsActive
         };
     }
 }

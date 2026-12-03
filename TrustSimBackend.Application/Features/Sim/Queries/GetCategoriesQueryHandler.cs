@@ -23,7 +23,10 @@ public class GetCategoriesQueryHandler : IRequestHandler<GetCategoriesQuery, IRe
             CategoryCode = c.CategoryCode,
             CategoryName = c.CategoryName,
             Description = c.Description,
-            ValuationMultiplier = c.ValuationMultiplier
+            ValuationMultiplier = c.ValuationMultiplier,
+            PatternRegex = c.PatternRegex,
+            MatchScope = c.MatchScope,
+            IsActive = c.IsActive
         }).ToList();
     }
 }

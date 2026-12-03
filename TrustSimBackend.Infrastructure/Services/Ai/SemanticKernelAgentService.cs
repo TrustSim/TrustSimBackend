@@ -80,7 +80,8 @@ public class SemanticKernelAgentService : ISemanticKernelAgentService
         SimExtractedFeatures features,
         SimMathValuationResult mathResult,
         IReadOnlyList<DocumentChunkSearchResult> ragChunks,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ExternalMarketReferenceResult? externalMarket = null)
     {
         var sw = Stopwatch.StartNew();
         var ragSw = Stopwatch.StartNew();
@@ -92,15 +93,20 @@ public class SemanticKernelAgentService : ISemanticKernelAgentService
             var ragService = scope.ServiceProvider.GetService<IRagRetrievalService>();
             if (ragService != null)
             {
-                var query = $"Thị trường định giá SIM số đẹp {features.CarrierName} đầu số {features.Prefix} thế số {features.DetectedRhythmName} {features.SelectedRhythmValue}";
-                effectiveChunks = await ragService.RetrieveRelevantChunksAsync(query, topK: 3, minSimilarity: 0.3, cancellationToken);
+                var catNames = features.DetectedCategories.Count > 0
+                    ? string.Join(" ", features.DetectedCategories.Select(c => c.CategoryName))
+                    : "SIM phổ thông";
+                var query = $"Quy tắc định giá {catNames} {features.CarrierName} đầu số {features.Prefix} nhịp {features.SelectedRhythmValue} phong thủy tổng nút {features.TotalPoints}";
+                effectiveChunks = await ragService.RetrieveRelevantChunksAsync(query, topK: 4, minSimilarity: 0.30, cancellationToken);
             }
         }
         ragSw.Stop();
 
         if (!IsGeminiApiKeyConfigured())
         {
-            _logger.LogWarning("Gemini API Key chưa được cấu hình. Sử dụng Bộ Định Giá Cục Bộ 4 Tầng.");
+            _logger.LogWarning(
+                "[SIM-VALUATION][4/5 AI-SYNTHESIS][OFFLINE] GeminiSettings.ApiKey chưa được cấu hình -> Sử dụng Bộ Định Giá Cục Bộ (Baseline={Baseline:N0} VNĐ).",
+                mathResult.BaselinePrice);
             var fallbackLocal = GenerateFallbackValuation(features, mathResult);
             fallbackLocal.EngineSource = "LOCAL_FALLBACK_ENGINE";
             fallbackLocal.ExecutionTimeMs = sw.ElapsedMilliseconds;
@@ -109,9 +115,10 @@ public class SemanticKernelAgentService : ISemanticKernelAgentService
         }
 
         var systemPrompt = BuildValuationSystemPrompt();
-        var userPrompt = BuildValuationUserPrompt(features, mathResult, effectiveChunks);
+        var userPrompt = BuildValuationUserPrompt(features, mathResult, effectiveChunks, externalMarket);
         var tokenUsage = new AiTokenUsage();
         var llmSw = Stopwatch.StartNew();
+        string? lastFailureReason = null;
 
         try
         {
@@ -129,6 +136,13 @@ public class SemanticKernelAgentService : ISemanticKernelAgentService
             var valuationAttemptTimeout = TimeSpan.FromSeconds(
                 _settings.ValuationCandidateTimeoutSeconds > 0 ? _settings.ValuationCandidateTimeoutSeconds : 24);
 
+            _logger.LogInformation(
+                "[SIM-VALUATION][4/5 AI-SYNTHESIS] Bắt đầu gọi AI tổng hợp cho {Phone} | Candidates=[{Models}] | RAGChunks={RagCount} | WebMarketFound={WebFound}",
+                features.CleanPhoneNumber,
+                string.Join(", ", candidateModels),
+                effectiveChunks?.Count ?? 0,
+                externalMarket?.Found == true);
+
             var (choice, usedModel, usage) = await ExecuteLlmWithFailoverAsync(
                 chatHistory,
                 candidateModels,
@@ -141,30 +155,82 @@ public class SemanticKernelAgentService : ISemanticKernelAgentService
             tokenUsage.Add(usage);
             llmSw.Stop();
 
-            var parsed = ParseValuationResponse(choice.Content ?? string.Empty);
+            var rawContent = choice.Content ?? string.Empty;
+            var parsed = ParseValuationResponse(rawContent);
 
             if (parsed != null && parsed.SuggestedPrice > 0)
             {
                 if (string.IsNullOrEmpty(parsed.FormattedNumber)) parsed.FormattedNumber = features.FormattedNumber;
                 if (string.IsNullOrEmpty(parsed.RhythmRecommendation)) parsed.RhythmRecommendation = features.SelectedRhythmValue;
                 if (parsed.TotalPoints <= 0) parsed.TotalPoints = features.TotalPoints;
+                if (parsed.CategoryCodes == null || parsed.CategoryCodes.Count == 0)
+                {
+                    parsed.CategoryCodes = features.DetectedCategories.Select(c => c.CategoryCode).ToList();
+                }
+                if (mathResult.BaselinePrice > 0)
+                {
+                    bool hasExternalNumericRange = externalMarket is { Found: true } &&
+                                                   (externalMarket.ReferenceMinPrice > 0 || externalMarket.ReferenceMaxPrice > 0);
+                    decimal minAllowed = hasExternalNumericRange
+                        ? mathResult.BaselinePrice * 0.45m
+                        : mathResult.BaselinePrice * 0.75m;
+                    decimal maxAllowed = hasExternalNumericRange
+                        ? mathResult.BaselinePrice * 8.00m
+                        : mathResult.BaselinePrice * 1.45m;
+
+                    if (parsed.SuggestedPrice < minAllowed || parsed.SuggestedPrice > maxAllowed)
+                    {
+                        decimal clamped = Math.Clamp(parsed.SuggestedPrice, minAllowed, maxAllowed);
+                        decimal ratio = parsed.SuggestedPrice > 0 ? clamped / parsed.SuggestedPrice : 1m;
+                        parsed.SuggestedPrice = Math.Round(clamped / 10_000m, MidpointRounding.AwayFromZero) * 10_000m;
+                        if (parsed.MinPrice > 0)
+                        {
+                            parsed.MinPrice = Math.Round((parsed.MinPrice * ratio) / 10_000m, MidpointRounding.AwayFromZero) * 10_000m;
+                        }
+                        if (parsed.MaxPrice > 0)
+                        {
+                            parsed.MaxPrice = Math.Round((parsed.MaxPrice * ratio) / 10_000m, MidpointRounding.AwayFromZero) * 10_000m;
+                        }
+                    }
+
+                    if (parsed.MarketMultiplier <= 0.01f || Math.Abs(parsed.MarketMultiplier - 1.0f) < 0.0001f || parsed.SuggestedPrice > 0)
+                    {
+                        parsed.MarketMultiplier = (float)Math.Round((double)(parsed.SuggestedPrice / mathResult.BaselinePrice), 3);
+                    }
+                }
 
                 parsed.EngineSource = "SEMANTIC_KERNEL_GEMINI";
                 parsed.ModelUsed = usedModel;
                 parsed.ExecutionTimeMs = sw.ElapsedMilliseconds;
 
-                _logger.LogInformation("[GEMINI VALUATION SUCCESS] Thẩm định thành công số {Phone} với {Model} trong {ElapsedMs}ms! Giá: {Price:N0} VNĐ",
-                    features.CleanPhoneNumber, usedModel, sw.ElapsedMilliseconds, parsed.SuggestedPrice);
+                _logger.LogInformation(
+                    "[SIM-VALUATION][4/5 AI-SYNTHESIS] THÀNH CÔNG! Phone={Phone} | Model={Model} | Latency={LlmMs}ms | Tokens(In={InTok}, Out={OutTok}) | Baseline={Base:N0} -> Suggested={Suggested:N0} VNĐ (Min={Min:N0}, Max={Max:N0}, MarketMult={Mult:F2}, Conf={Conf:P0})",
+                    features.CleanPhoneNumber, usedModel, llmSw.ElapsedMilliseconds,
+                    tokenUsage.PromptTokens, tokenUsage.CompletionTokens,
+                    mathResult.BaselinePrice, parsed.SuggestedPrice, parsed.MinPrice, parsed.MaxPrice,
+                    parsed.MarketMultiplier, parsed.ConfidenceScore);
 
                 await RecordValuationTelemetryAsync(features, effectiveChunks, parsed, tokenUsage, sw.ElapsedMilliseconds, ragSw.ElapsedMilliseconds, llmSw.ElapsedMilliseconds, cancellationToken, usedModel);
                 return parsed;
             }
+
+            string preview = rawContent.Length > 350 ? rawContent.Substring(0, 350) + "..." : rawContent;
+            lastFailureReason = $"Không parse được JSON hợp lệ hoặc SuggestedPrice <= 0 từ model '{usedModel}'. RawPreview: {preview}";
+            _logger.LogError("[SIM-VALUATION][4/5 AI-SYNTHESIS][PARSE-ERROR] {Reason}", lastFailureReason);
         }
         catch (Exception ex)
         {
             llmSw.Stop();
-            _logger.LogWarning(ex, "[GEMINI VALUATION FALLBACK] Lỗi khi gọi Gemini ({ElapsedMs}ms): {Msg}. Kích hoạt Fallback cục bộ.", sw.ElapsedMilliseconds, ex.Message);
+            lastFailureReason = ex.Message;
+            _logger.LogError(
+                ex,
+                "[SIM-VALUATION][AI-ERROR -> FALLBACK] Tất cả model AI định giá cho {Phone} đều thất bại sau {ElapsedMs}ms! Lý do gốc: {Msg}",
+                features.CleanPhoneNumber, sw.ElapsedMilliseconds, ex.Message);
         }
+
+        _logger.LogWarning(
+            "[SIM-VALUATION][4/5 AI-SYNTHESIS] Kích hoạt LOCAL_FALLBACK_ENGINE cho {Phone} (Baseline={Base:N0} VNĐ). Lý do: {Reason}",
+            features.CleanPhoneNumber, mathResult.BaselinePrice, lastFailureReason ?? "Unknown");
 
         var fallback = GenerateFallbackValuation(features, mathResult);
         fallback.EngineSource = "LOCAL_FALLBACK_ENGINE";
@@ -836,41 +902,41 @@ Luôn trả lời bằng tiếng Việt chuyên nghiệp, thanh lịch, rõ ràn
     private static string BuildValuationSystemPrompt()
     {
         return @"Bạn là Chuyên gia Trưởng Hội đồng Thẩm định & Định giá SIM Viễn thông Độc lập tại Sàn Giao dịch TrustSim Việt Nam.
-Nhiệm vụ: Thẩm định giá trị thực tế của số SIM dựa trên dữ liệu giao dịch và biểu giá niêm yết từ các sàn giao dịch SIM lớn nhất Việt Nam (như Sim Thăng Long simthanglong.vn, Chợ Sim 24h chosim24h.com, Sim.vn, Tổng Kho Sim).
+Nhiệm vụ của bạn là tổng hợp khách quan từ 3 TRỤ CỘT DỮ LIỆU ĐẦU VÀO để đưa ra mức giá khuyến nghị cuối cùng:
+1. TRỤ CỘT 1 - GIÁ CƠ SỞ TOÁN HỌC (BaselinePrice): Được tính toán chính xác từ thuật toán tách nhịp tối ưu (FormatRhythm) và trọng số tổ hợp (SimCategories.ValuationMultiplier) trên cơ sở dữ liệu TrustSim.
+2. TRỤ CỘT 2 - TRI THỨC TÀI LIỆU RAG NỘI BỘ: Quy tắc định giá chuyên sâu, nguyên lý cộng hưởng thế số và phong thủy đã lưu trong kho tri thức DB của sàn.
+3. TRỤ CỘT 3 - KHẢO SÁT GIÁ THỊ TRƯỜNG INTERNET: Mặt bằng giá giao dịch/rao bán thực tế hiện hành bên ngoài Internet cho các dòng SIM tương đương.
 
-QUY TẮC ĐỊNH GIÁ QUAN TRỌNG:
-1. LUÔN TIN TƯỞNG VÀ ƯU TIÊN TRI THỨC THỊ TRƯỜNG THỰC TẾ & DỮ LIỆU TỪ CÁC SÀN LỚN. Không để công thức toán học cơ sở tuyến tính làm kéo tụt giá trị của các dòng SIM Siêu VIP.
-2. PHÂN TÁCH RÕ RÀNG 3 KÊNH GIAO DỊCH:
-   - Kênh 1: Giá Niêm Yết Showroom / Đại Lý Lớn (Retail Price - MaxPrice)
-   - Kênh 2: Giá Thị Trường Tự Do P2P (Market P2P Price - SuggestedPrice)
-   - Kênh 3: Giá Thương Lái / Thợ SIM Thu Mua Nhanh (Dealer Buyback Price - MinPrice)
-3. MA TRẬN PHÂN CẤP 5 PHÂN KHÚC:
-   - Tầng 1 (Phổ thông): 150.000đ – 800.000đ.
-   - Tầng 2 (Số đẹp Tầm Trung): 1.000.000đ – 50.000.000đ.
-   - Tầng 3 (Hotline Doanh nhân / VIP): 50.000.000đ – 450.000.000đ.
-   - Tầng 4 (Siêu VIP): Tứ quý 6/8/9 đầu cổ (400tr–900tr), Ngũ quý 6/8/9 đầu cổ (1,3tỷ–2,3tỷ), Lục quý (4tỷ–15tỷ), Sảnh rồng đầu cổ (800tr–2,5tỷ), Đại Taxi 4 cặp (1,5tỷ–6tỷ).
-   - Tầng 5 (Di sản): Bát quý / Cửu quý đầu cổ (15tỷ–40tỷ).
+NGUYÊN TẮC HỘI TỤ & KIỂM SOÁT NHIỄU:
+- Lấy Giá cơ sở toán học (BaselinePrice) làm mỏ neo cấu trúc, học hỏi quy tắc từ RAG Context và đối chiếu mặt bằng giá Internet để điều chỉnh hệ số thị trường (marketMultiplier = suggestedPrice / BaselinePrice).
+- Nếu không có dữ liệu Internet thực tế đủ sát cấu trúc số (hoặc bị nhiễu), hãy giữ `marketMultiplier` trong khoảng hợp lý `[0.80, 1.35]` bám sát `BaselinePrice` và tri thức RAG DB, tuyệt đối không tự ý nhân đột biến vượt quá `1.50x` nếu thiếu bằng chứng giá thị trường trực tiếp.
+- Nếu dữ liệu Internet có tin rao ảo quá cực đoan hoặc không đủ sát cấu trúc số, hãy bám sát BaselinePrice kết hợp tri thức RAG DB và giải thích rõ lý do.
+- PHÂN TÁCH RÕ RÀNG 3 KÊNH GIAO DỊCH:
+  + maxPrice (Kênh Đại lý / Showroom niêm yết kỳ vọng)
+  + suggestedPrice (Kênh Giao dịch P2P hợp lý trên sàn TrustSim)
+  + minPrice (Kênh Thanh khoản nhanh / Thợ thu mua)
 
-Hãy trả về kết quả thuần JSON tuân thủ cấu trúc sau (không kèm markdown ```json bọc ngoài; tất cả các trường số phải là số JSON thuần, không viết chuỗi hay '/10'):
+Hãy trả về kết quả thuần JSON tuân thủ đúng cấu trúc sau (không bọc ```json; mọi trường số phải là số JSON thuần):
 {
-  ""suggestedPrice"": 1500000000,
-  ""minPrice"": 1050000000,
-  ""maxPrice"": 1888000000,
+  ""suggestedPrice"": 0,
+  ""minPrice"": 0,
+  ""maxPrice"": 0,
   ""totalPoints"": 5,
-  ""confidenceScore"": 0.98,
+  ""confidenceScore"": 0.95,
   ""marketMultiplier"": 1.0,
-  ""rhythmRecommendation"": ""3.2.5"",
-  ""formattedNumber"": ""098.56.88888"",
-  ""categoryCodes"": [""NGU_QUY_8"", ""DAU_SO_CO_098""],
-  ""valuationReasoning"": ""Phân tích 4 phần..."",
-  ""fengShuiSummary"": ""Tóm tắt ngắn gọn ý nghĩa phong thủy...""
+  ""rhythmRecommendation"": ""3.3.4"",
+  ""formattedNumber"": ""098.123.4567"",
+  ""categoryCodes"": [""SIM_THUONG""],
+  ""valuationReasoning"": ""Bài phân tích chuyên sâu 4 phần: (1) Cấu trúc nhịp & tổ hợp tối ưu, (2) Căn cứ tri thức RAG & phong thủy, (3) Đối chiếu giá thị trường Internet & giá toán học cơ sở, (4) Khuyến nghị khung giá 3 kênh..."",
+  ""fengShuiSummary"": ""Tóm tắt ngắn gọn ý nghĩa phong thủy và tổng nút...""
 }";
     }
 
     private static string BuildValuationUserPrompt(
         SimExtractedFeatures features,
         SimMathValuationResult mathResult,
-        IReadOnlyList<DocumentChunkSearchResult>? effectiveChunks)
+        IReadOnlyList<DocumentChunkSearchResult>? effectiveChunks,
+        ExternalMarketReferenceResult? externalMarket)
     {
         var ragContextBuilder = new StringBuilder();
         if (effectiveChunks != null && effectiveChunks.Count > 0)
@@ -878,35 +944,57 @@ Hãy trả về kết quả thuần JSON tuân thủ cấu trúc sau (không kè
             int idx = 1;
             foreach (var chunk in effectiveChunks)
             {
-                ragContextBuilder.AppendLine($"[Tài liệu tham khảo {idx++}: {chunk.DocumentName} (Độ tương đồng: {chunk.Similarity:P0})]");
+                ragContextBuilder.AppendLine($"[Tài liệu RAG #{idx++}: {chunk.DocumentName} (Độ tương đồng: {chunk.Similarity:P0})]");
                 ragContextBuilder.AppendLine(chunk.Content);
                 ragContextBuilder.AppendLine("---");
             }
         }
         else
         {
-            ragContextBuilder.AppendLine("Áp dụng biểu giá thị trường chuẩn sàn TrustSim.");
+            ragContextBuilder.AppendLine("(Chưa tìm thấy đoạn trích RAG tương đồng cao trong DB; áp dụng quy chuẩn thẩm định tổng quát của sàn TrustSim).");
         }
 
-        return $@"THÔNG TIN SỐ SIM CẦN THẨM ĐỊNH:
+        var webMarketBuilder = new StringBuilder();
+        if (externalMarket != null && externalMarket.Found)
+        {
+            webMarketBuilder.AppendLine($"- Truy vấn khảo sát: {externalMarket.SearchQuery}");
+            if (externalMarket.ReferenceMinPrice.HasValue || externalMarket.ReferenceMaxPrice.HasValue)
+            {
+                webMarketBuilder.AppendLine($"- Khoảng giá ghi nhận ngoài Internet: {(externalMarket.ReferenceMinPrice ?? 0m):N0} - {(externalMarket.ReferenceMaxPrice ?? 0m):N0} VNĐ (Trung vị tham khảo: {(externalMarket.ReferenceMedianPrice ?? 0m):N0} VNĐ)");
+            }
+            if (!string.IsNullOrWhiteSpace(externalMarket.MarketSummary))
+            {
+                webMarketBuilder.AppendLine($"- Tóm tắt thị trường ngoài Internet: {externalMarket.MarketSummary}");
+            }
+            if (externalMarket.Sources.Count > 0)
+            {
+                webMarketBuilder.AppendLine("- Nguồn tham khảo trực tuyến: " + string.Join("; ", externalMarket.Sources.Select(s => $"{s.Title} ({s.Url})")));
+            }
+        }
+        else
+        {
+            webMarketBuilder.AppendLine("(Không thu thập được dữ liệu giá trực tuyến tương đồng tại thời điểm định giá; hãy ưu tiên kết hợp Trụ cột 1 Toán học và Trụ cột 2 RAG DB).");
+        }
+
+        return $@"1. ĐẶC TRƯNG SỐ HỌC & TỔ HỢP TỐI ƯU ĐÃ TÁCH:
 - Số điện thoại gốc: {features.CleanPhoneNumber}
-- Nhà mạng: {features.CarrierName} (Đầu số {features.Prefix})
-- Cấu trúc 3 cụm: Đầu số [{features.PrefixGroup}], Thân giữa [{features.MiddleGroup}], Cụm đuôi [{features.TailGroup}]
-- Tổng nút điểm số: {features.TotalPoints}/10 điểm
-- Nhịp ngắt tối ưu: {features.SelectedRhythmValue} ({features.DetectedRhythmName})
-- Hiển thị theo nhịp tối ưu: {features.FormattedNumber}
-- Các thế số: {(features.DetectedCategories.Count > 0 ? string.Join(", ", features.DetectedCategories.Select(c => $"{c.CategoryName} ({c.CategoryCode})")) : "Không có thế VIP (Số phổ thông / phụ)")}
-- Phân tích đối chiếu thế nhịp khác: {features.AlternativeRhythmsComparison}
-- Ghi chú phong thủy số học: {features.FengShuiNotes}
+- Nhà mạng: {features.CarrierName} (Đầu số {features.Prefix}, hệ số uy tín {features.PrefixReputationScore:F2})
+- Nhịp ngắt tối ưu: {features.SelectedRhythmValue} ({features.DetectedRhythmName}) -> Hiển thị: {features.FormattedNumber}
+- Các tổ hợp khớp từ DB: {(features.DetectedCategories.Count > 0 ? string.Join(", ", features.DetectedCategories.Select(c => $"{c.CategoryName} [{c.CategoryCode}, hệ số x{c.Multiplier:0.##}, trọng số w={c.ScoreContribution:0.##}]")) : "SIM Phổ thông")}
+- So sánh phương án tách nhịp: {features.AlternativeRhythmsComparison}
+- Tổng nút: {features.TotalPoints}/10 điểm | Phẩm chất chữ số: x{features.DigitQualityFactor:F2} | Phong thủy: {features.FengShuiNotes}
 
-KẾT QUẢ TÍNH TOÁN GIÁ SÀN CƠ SỞ TOÁN HỌC:
-- Giá sàn cơ sở: {mathResult.BaselinePrice:N0} VNĐ
-- Hệ số đầu số: {mathResult.PrefixFactor:F2}, thế nhịp: {mathResult.RhythmFactor:F2}, tổ hợp: {mathResult.CategoryFactor:F2}, phong thủy: {mathResult.FengShuiFactor:F2}
+2. TRỤ CỘT 1 - KẾT QUẢ MÔ HÌNH TOÁN HỌC CƠ SỞ (SimValuationMathEngine):
+- Giá cơ sở toán học (BaselinePrice): {mathResult.BaselinePrice:N0} VNĐ
+- Chi tiết công thức: {mathResult.FormulaExplanation}
 
-DỮ LIỆU THỊ TRƯỜNG THỰC TẾ & CẨM NANG PHONG THỦY (RAG CONTEXT):
+3. TRỤ CỘT 2 - TRI THỨC ĐỊNH GIÁ & PHONG THỦY TỪ RAG DATABASE:
 {ragContextBuilder}
 
-Hãy đưa ra kết luận định giá chính xác theo 3 kênh giao dịch và bài phân tích giải trình 4 phần dạng JSON.";
+4. TRỤ CỘT 3 - THAM KHẢO GIÁ THỊ TRƯỜNG BÊN NGOÀI INTERNET:
+{webMarketBuilder}
+
+Hãy tổng hợp cả 3 trụ cột trên để đề xuất mức giá cuối cùng (suggestedPrice, minPrice, maxPrice) cùng bài phân tích giải trình dạng JSON.";
     }
 
     private static object[] ConvertToOpenAiTools(IReadOnlyList<McpToolDescriptor> tools)
@@ -1372,9 +1460,10 @@ Hãy đưa ra kết luận định giá chính xác theo 3 kênh giao dịch và
         SimMathValuationResult mathResult)
     {
         decimal baseP = mathResult.BaselinePrice;
-        decimal minP = Math.Round(baseP * 0.88m / 100000) * 100000;
-        decimal maxP = Math.Round(baseP * 1.25m / 100000) * 100000;
-        decimal suggestedP = Math.Round(baseP / 100000) * 100000;
+        decimal step = baseP < 1_000_000m ? 10_000m : (baseP < 10_000_000m ? 50_000m : 100_000m);
+        decimal suggestedP = Math.Max(step, Math.Round(baseP / step, MidpointRounding.AwayFromZero) * step);
+        decimal minP = Math.Max(step, Math.Round(baseP * 0.85m / step, MidpointRounding.AwayFromZero) * step);
+        decimal maxP = Math.Max(suggestedP, Math.Round(baseP * 1.25m / step, MidpointRounding.AwayFromZero) * step);
 
         var categoriesStr = features.DetectedCategories.Count > 0
             ? string.Join(", ", features.DetectedCategories.Select(c => c.CategoryName))

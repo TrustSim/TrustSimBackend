@@ -1,5 +1,6 @@
 using MediatR;
 using TrustSimBackend.Application.Common.Exceptions;
+using TrustSimBackend.Application.Common.Helpers;
 using TrustSimBackend.Application.Features.Sim.DTOs.Requests;
 using TrustSimBackend.Application.Features.Sim.DTOs.Responses;
 using TrustSimBackend.Domain.Entities.Sim;
@@ -30,11 +31,14 @@ public class CreateCategoryCommandHandler : IRequestHandler<CreateCategoryComman
             CategoryCode = normalizedCode,
             CategoryName = request.CategoryName.Trim(),
             Description = request.Description?.Trim() ?? string.Empty,
-            ValuationMultiplier = request.ValuationMultiplier > 0 ? request.ValuationMultiplier : 1.0f
+            ValuationMultiplier = request.ValuationMultiplier > 0 ? request.ValuationMultiplier : 1.0f,
+            PatternRegex = string.IsNullOrWhiteSpace(request.PatternRegex) ? null : request.PatternRegex.Trim(),
+            MatchScope = request.MatchScope
         };
 
         await _unitOfWork.SimCategories.AddAsync(category, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        SimCategoryPatternHelper.InvalidateCatalogCache();
 
         return new SimCategoryDto
         {
@@ -42,7 +46,10 @@ public class CreateCategoryCommandHandler : IRequestHandler<CreateCategoryComman
             CategoryCode = category.CategoryCode,
             CategoryName = category.CategoryName,
             Description = category.Description,
-            ValuationMultiplier = category.ValuationMultiplier
+            ValuationMultiplier = category.ValuationMultiplier,
+            PatternRegex = category.PatternRegex,
+            MatchScope = category.MatchScope,
+            IsActive = category.IsActive
         };
     }
 }

@@ -21,8 +21,12 @@ public class ExportCategoriesQueryHandler : IRequestHandler<ExportCategoriesQuer
         var categories = await _unitOfWork.SimCategories.GetAllAsync(cancellationToken);
         var rows = categories.Select(c => new CategoryExcelRow
         {
+            CategoryCode = c.CategoryCode,
             CategoryName = c.CategoryName,
-            Description = c.Description
+            Description = c.Description,
+            ValuationMultiplier = c.ValuationMultiplier,
+            PatternRegex = c.PatternRegex,
+            MatchScope = c.MatchScope.ToString()
         }).ToList();
         return await _excelService.WriteExcelAsync(rows, sheetName: "Categories", cancellationToken: cancellationToken);
     }

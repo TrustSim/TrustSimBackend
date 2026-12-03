@@ -27,7 +27,10 @@
     'TRADE_STATUS_UPDATED',                  // 22
     'DISPUTE_OPENED',                        // 23
     'DISPUTE_RESOLVED',                      // 24
-    'TRADE_DEADLINE_REMINDER'                // 25
+    'TRADE_DEADLINE_REMINDER',               // 25
+    'AUCTION_MATCHED',                       // 26
+    'SIM_VALUATION_COMPLETED',               // 27
+    'SIM_VALUATION_FAILED'                   // 28
   ];
 
   const TYPE_META = {
@@ -56,7 +59,10 @@
     TRADE_STATUS_UPDATED: { icon: '🔄', label: 'Cập nhật trạng thái GD', tone: 'info', color: '#7dd3fc', bg: 'rgba(56,189,248,0.15)', border: 'rgba(56,189,248,0.4)' },
     DISPUTE_OPENED: { icon: '⚖️', label: 'Mở tranh chấp', tone: 'warning', color: '#fbbf24', bg: 'rgba(245,158,11,0.18)', border: 'rgba(245,158,11,0.5)' },
     DISPUTE_RESOLVED: { icon: '🏛️', label: 'Phán quyết tranh chấp', tone: 'success', color: '#34d399', bg: 'rgba(16,185,129,0.16)', border: 'rgba(16,185,129,0.45)' },
-    TRADE_DEADLINE_REMINDER: { icon: '⏰', label: 'Nhắc hạn giao dịch', tone: 'warning', color: '#fbbf24', bg: 'rgba(245,158,11,0.18)', border: 'rgba(245,158,11,0.5)' }
+    TRADE_DEADLINE_REMINDER: { icon: '⏰', label: 'Nhắc hạn giao dịch', tone: 'warning', color: '#fbbf24', bg: 'rgba(245,158,11,0.18)', border: 'rgba(245,158,11,0.5)' },
+    AUCTION_MATCHED: { icon: '🔔', label: 'Khớp phiên đấu giá', tone: 'info', color: '#7dd3fc', bg: 'rgba(56,189,248,0.15)', border: 'rgba(56,189,248,0.4)' },
+    SIM_VALUATION_COMPLETED: { icon: '💎', label: 'Định giá SIM hoàn tất', tone: 'success', color: '#34d399', bg: 'rgba(16,185,129,0.18)', border: 'rgba(16,185,129,0.45)' },
+    SIM_VALUATION_FAILED: { icon: '⚠️', label: 'Định giá SIM thất bại', tone: 'error', color: '#fda4af', bg: 'rgba(244,63,94,0.18)', border: 'rgba(244,63,94,0.5)' }
   };
 
   function escapeHtml(value) {
@@ -182,6 +188,18 @@
           meta
         };
       }
+    }
+
+    if (refType === 'SimValuation' || typeKey.startsWith('SIM_VALUATION_') || meta.jobId) {
+      const jobId = meta.jobId || refId || '';
+      return {
+        kind: 'valuation',
+        jobId,
+        valuationId: meta.valuationId || refId || '',
+        phoneNumber: meta.phoneNumber || '',
+        actionUrl,
+        meta
+      };
     }
 
     return { kind: 'none', actionUrl, meta };
@@ -577,6 +595,16 @@
         return;
       }
 
+      if (target.kind === 'valuation' || mode === 'open-valuation') {
+        closeModal();
+        if (typeof options.onNavigateValuation === 'function') {
+          await options.onNavigateValuation(target.jobId, target.phoneNumber, notif, target);
+        } else if (target.jobId) {
+          window.location.href = `ai_studio.html?valuationJobId=${encodeURIComponent(target.jobId)}${target.phoneNumber ? `&phone=${encodeURIComponent(target.phoneNumber)}` : ''}`;
+        }
+        return;
+      }
+
       if (target.auctionId && typeof options.onNavigateAuction === 'function') {
         closeModal();
         await options.onNavigateAuction(target.auctionId, notif);
@@ -622,9 +650,11 @@
 
         const tradeBtn = target.tradeId
           ? `<button type="button" class="ts-notif-btn primary" data-action="open-trade" data-id="${escapeHtml(n.id)}">🔎 Mở giao dịch</button>`
-          : (!target.tradeId && target.kind === 'auction' && target.auctionId
-            ? `<button type="button" class="ts-notif-btn primary" data-action="open-auction" data-id="${escapeHtml(n.id)}">🏛️ Mở phiên</button>`
-            : '');
+          : (target.kind === 'valuation' && target.jobId
+            ? `<button type="button" class="ts-notif-btn primary" data-action="open-valuation" data-id="${escapeHtml(n.id)}">💎 Xem kết quả định giá</button>`
+            : (!target.tradeId && target.kind === 'auction' && target.auctionId
+              ? `<button type="button" class="ts-notif-btn primary" data-action="open-auction" data-id="${escapeHtml(n.id)}">🏛️ Mở phiên</button>`
+              : ''));
 
         const markBtn = !n.isRead
           ? `<button type="button" class="ts-notif-btn" data-action="read" data-id="${escapeHtml(n.id)}">✓ Đã đọc</button>`

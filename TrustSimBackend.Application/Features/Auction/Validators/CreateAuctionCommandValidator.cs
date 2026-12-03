@@ -84,6 +84,11 @@ public class CreateAuctionCommandValidator : AbstractValidator<CreateAuctionComm
             .WithMessage("Số lần gia hạn tối đa của mỗi người chơi không được là số âm.");
 
         // --- Cấu hình riêng cho Đấu giá kiểu Hà Lan (Dutch Auction) ---
+        RuleFor(v => v.DepositAmount)
+            .LessThanOrEqualTo(v => v.ReservePrice)
+            .When(v => v.AuctionType == AuctionType.DUTCH && v.ReservePrice > 0)
+            .WithMessage("Trong đấu giá kiểu Hà Lan, số tiền đặt cọc (DepositAmount) phải nhỏ hơn hoặc bằng giá sàn (ReservePrice).");
+
         RuleFor(v => v.DutchDecreaseAmount)
             .GreaterThan(0)
             .When(v => v.AuctionType == AuctionType.DUTCH)

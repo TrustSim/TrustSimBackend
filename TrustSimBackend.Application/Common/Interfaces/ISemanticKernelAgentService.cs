@@ -8,16 +8,17 @@ namespace TrustSimBackend.Application.Common.Interfaces;
 public interface ISemanticKernelAgentService
 {
     /// <summary>
-    /// Thẩm định giá SIM chuyên sâu bằng mô hình Hybrid 4 tầng kết hợp Google Gemini qua Semantic Kernel.
+    /// Thẩm định giá SIM chuyên sâu bằng mô hình Hybrid kết hợp Toán học cơ sở, Tri thức RAG DB và Giá thị trường Internet.
     /// </summary>
     Task<AiValuationLlmResponse> GenerateValuationReasoningAsync(
         SimExtractedFeatures features,
         SimMathValuationResult mathResult,
         IReadOnlyList<DocumentChunkSearchResult> ragChunks,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        ExternalMarketReferenceResult? externalMarket = null);
 
     /// <summary>
-    /// Tư vấn SIM thông minh với Automatic Function Calling kích hoạt 6 Native Plugins.
+    /// Tư vấn SIM thông minh với Automatic Function Calling kích hoạt các Native Plugins.
     /// </summary>
     Task<AiConsultationLlmResponse> GenerateConsultationWithAgenticToolsAsync(
         string userMessage,

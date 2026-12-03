@@ -604,6 +604,45 @@ public class McpToolServer : IMcpToolServer
                         ContentJson = json,
                         Summary = $"Đã tra cứu điểm uy tín & ý nghĩa phong thủy đầu số {prefix}"
                     };
+                }),
+
+            CreateTool(
+                name: "SearchInternetWeb",
+                description: "Tìm kiếm thông tin thực tế mới nhất trên Internet (giá thị trường SIM số đẹp bên ngoài, chính sách nhà mạng, tin tức viễn thông...) qua SearXNG nội bộ không tốn quota.",
+                schema: new
+                {
+                    type = "object",
+                    properties = new
+                    {
+                        query = new { type = "string", description = "Từ khóa cần tìm kiếm trên Internet bằng tiếng Việt" },
+                        maxResults = new { type = "integer", description = "Số lượng kết quả tối đa (mặc định 5, tối đa 10)" }
+                    },
+                    required = new[] { "query" }
+                },
+                permission: McpToolPermissionLevel.Anonymous,
+                intents: new[] { AiIntentType.MarketBenchmark, AiIntentType.SimValuation, AiIntentType.EscrowAndPolicy, AiIntentType.FengShuiAndBirthYear, AiIntentType.GeneralConsultation },
+                handler: async (sp, args, ct) =>
+                {
+                    var searchSvc = sp.GetService<IExternalSimMarketSearchService>();
+                    if (searchSvc == null)
+                    {
+                        return new McpToolExecutionResult
+                        {
+                            ContentJson = JsonSerializer.Serialize(new { found = false, message = "Dịch vụ tìm kiếm Internet chưa được đăng ký." }),
+                            Summary = "Dịch vụ tìm kiếm Internet không khả dụng"
+                        };
+                    }
+
+                    var q = GetString(args, "query") ?? string.Empty;
+                    int maxRes = GetInt(args, "maxResults") ?? 5;
+                    var res = await searchSvc.SearchWebAsync(q, maxRes, ct);
+                    return new McpToolExecutionResult
+                    {
+                        ContentJson = JsonSerializer.Serialize(res),
+                        Summary = res.Found
+                            ? $"Đã tìm thấy {res.Items.Count} kết quả Internet qua {res.SourceEngine} cho '{q}'"
+                            : $"Không tìm thấy kết quả Internet phù hợp cho '{q}'"
+                    };
                 })
         };
 
