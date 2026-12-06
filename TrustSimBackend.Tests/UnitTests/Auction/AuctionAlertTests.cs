@@ -60,12 +60,19 @@ public class AuctionAlertTests
                 o => { o.UseVector(); o.ExecutionStrategy(d => new TrustSimExecutionStrategy(d)); }).Options);
         public AuctionAlertService Service(TrustSimDbContext db) => new(db, Clock.Object, Options.Create(Settings));
         public AuctionAlertProcessor Processor(TrustSimDbContext db) => new(db, Clock.Object, Options.Create(Settings), Realtime.Object, NullLogger<AuctionAlertProcessor>.Instance);
-        public async Task Init()
+        public async Task Init(bool roundtrip = false)
         {
             Clock.SetupGet(x => x.UtcNow).Returns(() => Now);
             await using var c = new NpgsqlConnection(original); await c.OpenAsync();
             await using var q = new NpgsqlCommand($"CREATE SCHEMA \"{name}\"", c); await q.ExecuteNonQueryAsync();
             await using var db = Context(); await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
+            if (roundtrip)
+            {
+                var generator = db.GetService<IMigrationsSqlGenerator>();
+                var migration = TrustSimBackend.Tests.Common.MigrationTestGate.RequireInitialCreate();
+                foreach (var command in generator.Generate(migration.DownOperations, db.Model)) await db.Database.ExecuteSqlRawAsync(command.CommandText);
+                foreach (var command in generator.Generate(migration.UpOperations, db.Model)) await db.Database.ExecuteSqlRawAsync(command.CommandText);
+            }
             db.UserAccounts.AddRange(new UserAccount { Id = Buyer, UserName = "buyer", Email = "buyer@test.local" }, new UserAccount { Id = Seller, UserName = "seller", Email = "seller@test.local" });
             db.SimCarriers.Add(new SimCarrier { Id = Carrier, CarrierCode = "VT", CarrierName = "Viettel" });
             db.SimCategories.Add(new SimCategory { Id = Category, CategoryCode = "TEST", CategoryName = "Số đẹp" });
@@ -204,10 +211,7 @@ public class AuctionAlertTests
     [PostgreSqlFact, Trait("Category", "PostgreSqlIntegration")]
     public async Task MigrationDownUpAndAuctionTransactionRollback_ShouldLeaveNoOrphanEvent()
     {
-        await using var f = new Schema(); await f.Init(); await using var db = f.Context();
-        var generator = db.GetService<IMigrationsSqlGenerator>(); var m = new InitialCreate();
-        foreach (var c in generator.Generate(m.DownOperations, db.Model)) await db.Database.ExecuteSqlRawAsync(c.CommandText);
-        foreach (var c in generator.Generate(m.UpOperations, db.Model)) await db.Database.ExecuteSqlRawAsync(c.CommandText);
+        await using var f = new Schema(); await f.Init(roundtrip: true); await using var db = f.Context();
         await f.Preference(); var id = await f.Auction();
         await using (var tx = await db.Database.BeginTransactionAsync())
         {

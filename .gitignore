@@ -503,3 +503,6 @@ AGENTS.md
 !TrustSimBackend.Infrastructure/Migrations/*AddDisputeFinancialSettlement*
 !TrustSimBackend.Infrastructure/Migrations/*AddAuctionMatchAlerts*
 !TrustSimBackend.Infrastructure/Migrations/*AddEkycReviewSnapshot*
+artifacts/
+artifacts-*.log
+**/TestResults/

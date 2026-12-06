@@ -25,7 +25,7 @@ var candidatePaths = new[]
     Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "..", ".env")
 };
 
-foreach (var path in candidatePaths)
+foreach (var path in Environment.GetEnvironmentVariable("TRUSTSIM_API_TEST_MODE") == "isolated" ? Array.Empty<string>() : candidatePaths)
 {
     if (File.Exists(path))
     {
@@ -192,11 +192,24 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 
 // ─── 5. Seed dữ liệu ban đầu khi ứng dụng khởi động ────────────────────────────
+if (app.Environment.IsEnvironment("ApiTesting"))
+{
+    // Explicitly isolated test host: never load the workspace .env or run the application seeder.
+    var testConnection = new Npgsql.NpgsqlConnectionStringBuilder(builder.Configuration.GetConnectionString("DefaultConnection"));
+    if (Environment.GetEnvironmentVariable("TRUSTSIM_API_TEST_MODE") != "isolated"
+        || testConnection.Database?.StartsWith("trustsim_apitests_", StringComparison.Ordinal) != true
+        || testConnection.Host is not ("127.0.0.1" or "localhost"))
+        throw new InvalidOperationException("ApiTesting requires an explicitly marked isolated loopback database.");
+}
+else
+{
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var context = scope.ServiceProvider.GetRequiredService<TrustSimDbContext>();
     await context.Database.MigrateAsync();
     await DbSeeder.SeedAsync(context, scope.ServiceProvider);
+}
+
 }
 
 // ─── 6. Middleware Pipeline ───────────────────────────────────────────────────────
@@ -230,3 +243,6 @@ app.MapHub<AuctionHub>("/hubs/auction");
 app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();
+
+// Enables the integration host to exercise the real production pipeline.
+public partial class Program { }

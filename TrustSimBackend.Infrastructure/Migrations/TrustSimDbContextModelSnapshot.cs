@@ -3647,6 +3647,18 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("phone_number_confirmed");
 
+                    b.Property<int>("PinFailedAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("pin_failed_attempts");
+
+                    b.Property<DateTime?>("PinLockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pin_locked_until");
+
+                    b.Property<DateTime?>("PinUpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pin_updated_at");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -3656,6 +3668,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text")
                         .HasColumnName("security_stamp");
+
+                    b.Property<string>("TransactionPinHash")
+                        .HasColumnType("text")
+                        .HasColumnName("transaction_pin_hash");
 
                     b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("boolean")
@@ -3820,6 +3836,14 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("BaselineSignatureImageBase64")
+                        .HasColumnType("text")
+                        .HasColumnName("baseline_signature_image_base64");
+
+                    b.Property<string>("BaselineSignatureStrokesJson")
+                        .HasColumnType("text")
+                        .HasColumnName("baseline_signature_strokes_json");
+
                     b.Property<string>("CreatedBy")
                         .HasColumnType("text")
                         .HasColumnName("created_by");
@@ -3834,9 +3858,22 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("character varying(4000)")
                         .HasColumnName("encrypted_private_key");
 
+                    b.Property<string>("HsmKeyLabel")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("hsm_key_label");
+
                     b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
+                        .HasDefaultValue(false)
                         .HasColumnName("is_active");
+
+                    b.Property<string>("KeyAlgorithm")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_algorithm");
 
                     b.Property<DateTime>("KeyGeneratedAt")
                         .HasColumnType("timestamp with time zone")
@@ -3850,9 +3887,21 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.Property<string>("PublicKey")
                         .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
                         .HasColumnName("public_key");
+
+                    b.Property<bool>("RequireHandwrittenMatch")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("require_handwritten_match");
+
+                    b.Property<string>("SignatureName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("signature_name");
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("text")
@@ -3877,10 +3926,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.HasIndex("UserAccountId")
                         .IsUnique()
-                        .HasDatabaseName("ix_user_security_profiles_user_account_id");
+                        .HasDatabaseName("ix_user_security_profiles_user_account_id")
+                        .HasFilter("is_active = true AND user_security_profile_status = 'ACTIVE'");
 
                     b.HasIndex("UserAccountId", "UserSecurityProfileStatus")
-                        .IsUnique()
                         .HasDatabaseName("ix_user_security_profiles_user_account_id_user_security_profil");
 
                     b.ToTable("user_security_profiles", (string)null);
@@ -6207,8 +6256,8 @@ namespace TrustSimBackend.Infrastructure.Migrations
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Identity.UserSecurityProfile", b =>
                 {
                     b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "UserAccount")
-                        .WithOne("UserSecurityProfile")
-                        .HasForeignKey("TrustSimBackend.Domain.Entities.Identity.UserSecurityProfile", "UserAccountId")
+                        .WithMany("UserSecurityProfiles")
+                        .HasForeignKey("UserAccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_user_security_profiles_user_account_user_account_id");
@@ -6590,7 +6639,7 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.Navigation("UserProfile");
 
-                    b.Navigation("UserSecurityProfile");
+                    b.Navigation("UserSecurityProfiles");
 
                     b.Navigation("Wallet");
                 });

@@ -61,7 +61,7 @@ public class DisputePostgreSqlTests
                 db.Database.CreateExecutionStrategy().RetriesOnFailure.Should().BeTrue();
                 await db.Database.ExecuteSqlRawAsync(db.Database.GenerateCreateScript());
                 // Exercise the new migration's real SQL down/up without relying on ignored historical files.
-                var generator = db.GetService<IMigrationsSqlGenerator>(); var migration = new InitialCreate();
+                var generator = db.GetService<IMigrationsSqlGenerator>(); var migration = TrustSimBackend.Tests.Common.MigrationTestGate.RequireInitialCreate();
                 foreach (var command in generator.Generate(migration.DownOperations, db.Model)) await db.Database.ExecuteSqlRawAsync(command.CommandText);
                 foreach (var command in generator.Generate(migration.UpOperations, db.Model)) await db.Database.ExecuteSqlRawAsync(command.CommandText);
                 db.UserAccounts.AddRange(TransferProofReviewQueueTests.CreateUser(buyer, "buyer", "Buyer", UserRole.USER),

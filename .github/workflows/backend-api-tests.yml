@@ -1,0 +1,30 @@
+name: Backend API tests
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Test suite
+        default: All
+        type: choice
+        options: [All, Smoke, Security, Workflow]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Run isolated tests
+        shell: pwsh
+        run: ./scripts/api-tests/run.ps1 -Suite '${{ inputs.suite }}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-api-test-report
+          path: artifacts/api-tests/
+          retention-days: 7

@@ -462,6 +462,8 @@ public class DoubleEntryLedgerService : ILedgerService
         Guid escrowId,
         CancellationToken cancellationToken = default)
     {
+        if (totalEscrowAmount <= 0 || existingDepositAmount < 0)
+            throw new ArgumentOutOfRangeException(nameof(totalEscrowAmount), "Giá mua phải lớn hơn 0 và tiền cọc không được âm.");
         var additionalAmount = totalEscrowAmount - existingDepositAmount;
         var entries = new List<LedgerEntryParam>();
 
@@ -473,6 +475,10 @@ public class DoubleEntryLedgerService : ILedgerService
         if (additionalAmount > 0)
         {
             entries.Add(new(FinancialAccountType.USER_AVAILABLE, LedgerEntryType.DEBIT, additionalAmount, buyerWalletId, "Khấu trừ số dư khả dụng bổ sung vào Escrow"));
+        }
+        else if (additionalAmount < 0)
+        {
+            entries.Add(new(FinancialAccountType.USER_AVAILABLE, LedgerEntryType.CREDIT, -additionalAmount, buyerWalletId, "Hoàn phần cọc vượt giá mua về ví khả dụng"));
         }
 
         entries.Add(new(FinancialAccountType.PLATFORM_ESCROW, LedgerEntryType.CREDIT, totalEscrowAmount, null, "Ký quỹ Escrow bảo đảm chuyển nhượng SIM"));
