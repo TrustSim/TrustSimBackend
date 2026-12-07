@@ -35,7 +35,16 @@ public class GlobalExceptionMiddleware
         [typeof(KeyNotFoundException)] = ex => (StatusCodes.Status404NotFound, ex.Message, null),
         [typeof(ArgumentNullException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
         [typeof(ArgumentException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
-        [typeof(InvalidOperationException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
+        [typeof(InvalidOperationException)] = ex =>
+        {
+            var isInternalSqlOrEf = ex.Message.Contains("FromSql", StringComparison.OrdinalIgnoreCase)
+                || ex.Message.Contains("SqlQuery", StringComparison.OrdinalIgnoreCase)
+                || ex.Message.Contains("composable", StringComparison.OrdinalIgnoreCase)
+                || ex.Message.Contains("Npgsql", StringComparison.OrdinalIgnoreCase);
+            return isInternalSqlOrEf
+                ? (StatusCodes.Status500InternalServerError, "Đã xảy ra lỗi xử lý dữ liệu máy chủ. Vui lòng thử lại sau.", null)
+                : (StatusCodes.Status400BadRequest, ex.Message, null);
+        },
         [typeof(DbUpdateConcurrencyException)] = ex => (StatusCodes.Status409Conflict, "Dữ liệu đã thay đổi bởi một yêu cầu khác. Vui lòng tải lại và thử lại.", null),
 
         // ─── Các Exception Nghiệp vụ eKYC / Identity Verification ──────────────

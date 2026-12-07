@@ -47,7 +47,7 @@ public class GetSimTransferDetailsQueryHandler :
             throw new NotFoundException($"Không tìm thấy giao dịch chuyển nhượng có ID '{request.TradeId}'.");
         }
 
-        return await ProcessDetailsInternalAsync(trade, request.UserId, request.IsAdmin, cancellationToken);
+        return await ProcessDetailsInternalAsync(trade, request.UserId, request.IsAdmin, request.IsConsultant, cancellationToken);
     }
 
     public async Task<SimTransferDetailsDto> Handle(GetSimTransferDetailsByAuctionQuery request, CancellationToken cancellationToken)
@@ -58,22 +58,28 @@ public class GetSimTransferDetailsQueryHandler :
             throw new NotFoundException($"Không tìm thấy giao dịch chuyển nhượng cho phiên đấu giá '{request.AuctionId}'.");
         }
 
-        return await ProcessDetailsInternalAsync(trade, request.UserId, request.IsAdmin, cancellationToken);
+        return await ProcessDetailsInternalAsync(trade, request.UserId, request.IsAdmin, request.IsConsultant, cancellationToken);
     }
 
     private async Task<SimTransferDetailsDto> ProcessDetailsInternalAsync(
         TradeTransaction trade,
         Guid userId,
         bool isAdmin,
+        bool isConsultant,
         CancellationToken cancellationToken)
     {
         var isBuyer = trade.BuyerId == userId;
         var isSeller = trade.SellerId == userId;
 
-        if (!isBuyer && !isSeller && !isAdmin)
+        if (!SimTransferMappingHelper.HasProofReviewAccess(trade, userId, isAdmin, isConsultant))
         {
-            throw new ForbiddenAccessException("Bạn không có quyền truy cập thông tin bàn giao SIM của giao dịch này.");
+            var deniedMessage = isConsultant
+                ? "Bạn cần nhận duyệt (Claim) phiên đấu giá này trước khi xem thông tin bàn giao SIM."
+                : "Bạn không có quyền truy cập thông tin bàn giao SIM của giao dịch này.";
+            throw new ForbiddenAccessException(deniedMessage);
         }
+
+        var isStaffViewer = isAdmin || (isConsultant && !isBuyer && !isSeller);
 
         var needsSave = false;
 
@@ -180,7 +186,7 @@ public class GetSimTransferDetailsQueryHandler :
         return SimTransferMappingHelper.BuildSimTransferDetailsDto(
             trade,
             userId,
-            isAdmin,
+            isStaffViewer,
             message: "Lấy thông tin tiến trình bàn giao SIM thành công.");
     }
 }

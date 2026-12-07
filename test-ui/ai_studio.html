@@ -1982,6 +1982,23 @@
             headers: getAuthHeaders(),
             credentials: 'include'
           });
+          if (res.status === 401 || res.status === 403 || res.status === 404) {
+            clearInterval(backgroundJobPollTimer);
+            backgroundJobPollTimer = null;
+            localStorage.removeItem(ACTIVE_VAL_JOB_KEY);
+            let errMsg = `HTTP ${res.status}`;
+            try {
+              const errJson = await res.json();
+              if (errJson?.message) errMsg = errJson.message;
+            } catch { /* ignore */ }
+            const badge = document.getElementById('valuation-status-badge');
+            if (badge) {
+              badge.className = 'badge badge-rose';
+              badge.textContent = res.status === 403 ? 'Không có quyền (403)' : (res.status === 401 ? 'Hết phiên (401)' : 'Hết hạn (404)');
+            }
+            showAiToast(`⚠️ Không thể theo dõi job (${res.status})`, escapeHtml(errMsg), null, true);
+            return;
+          }
           if (!res.ok) return;
           const json = await res.json();
           const st = json.data;
@@ -2029,6 +2046,16 @@
           headers: getAuthHeaders(),
           credentials: 'include'
         });
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          localStorage.removeItem(ACTIVE_VAL_JOB_KEY);
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            if (errJson?.message) errMsg = errJson.message;
+          } catch { /* ignore */ }
+          showAiToast(`⚠️ Không thể tải kết quả định giá (${res.status})`, escapeHtml(errMsg), null, true);
+          return;
+        }
         if (!res.ok) return;
         const json = await res.json();
         const st = json.data;

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Features.Ai.DTOs.Requests;
 using TrustSimBackend.Application.Features.Ai.DTOs.Responses;
+using TrustSimBackend.Application.Features.Ai.Helpers;
 using TrustSimBackend.Domain.Entities.System;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
@@ -13,16 +14,16 @@ namespace TrustSimBackend.Application.Features.Ai.Commands;
 public class IngestDocumentCommandHandler : IRequestHandler<IngestDocumentCommand, IngestDocumentResponseDto>
 {
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IServiceProvider _serviceProvider;
+    private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly ILogger<IngestDocumentCommandHandler> _logger;
 
     public IngestDocumentCommandHandler(
         IUnitOfWork unitOfWork,
-        IServiceProvider serviceProvider,
+        IServiceScopeFactory serviceScopeFactory,
         ILogger<IngestDocumentCommandHandler> logger)
     {
         _unitOfWork = unitOfWork;
-        _serviceProvider = serviceProvider;
+        _serviceScopeFactory = serviceScopeFactory;
         _logger = logger;
     }
 
@@ -39,21 +40,13 @@ public class IngestDocumentCommandHandler : IRequestHandler<IngestDocumentComman
         await _unitOfWork.Documents.AddAsync(doc, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // Kích hoạt tiến trình Ingestion bất đồng bộ trong nền
+        // Kích hoạt tiến trình Ingestion bất đồng bộ trong nền bằng IServiceScopeFactory độc lập
         var docId = doc.Id;
-        _ = Task.Run(async () =>
-        {
-            using var scope = _serviceProvider.CreateScope();
-            var ingestionService = scope.ServiceProvider.GetRequiredService<IDocumentIngestionService>();
-            try
-            {
-                await ingestionService.IngestDocumentAsync(docId, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Background Ingestion thất bại cho tài liệu ID {DocumentId}", docId);
-            }
-        });
+        _ = Task.Run(() => DocumentIngestionBackgroundHelper.RunScopedIngestionAsync(
+            _serviceScopeFactory,
+            _logger,
+            docId,
+            ingestionService => ingestionService.IngestDocumentAsync(docId, CancellationToken.None)));
 
         return new IngestDocumentResponseDto
         {

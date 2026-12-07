@@ -66,8 +66,9 @@ public class AuctionRealtimeNotifier : IAuctionRealtimeNotifier
     public async Task NotifyAuctionFailedAsync(Guid auctionId, string reason, CancellationToken cancellationToken = default)
     {
         var groupName = $"auction_{auctionId.ToString().ToLower()}";
-        _logger.LogInformation("[Realtime] Phát sóng AuctionFailed ({Reason}) tới nhóm {GroupName} và auctions_listing", reason, groupName);
-        await _hubContext.Clients.Groups(new[] { groupName, "auctions_listing" }).ReceiveAuctionFailed(reason);
+        _logger.LogInformation("[Realtime] Phát sóng AuctionFailed ({Reason}) tới nhóm {GroupName} và StatusChanged(FAILED) tới auctions_listing", reason, groupName);
+        await _hubContext.Clients.Group(groupName).ReceiveAuctionFailed(reason);
+        await _hubContext.Clients.Group("auctions_listing").ReceiveAuctionStatusChanged(auctionId, "FAILED", null, null);
     }
 
     public async Task NotifyAuctionNotificationAsync(Guid auctionId, string message, string type, CancellationToken cancellationToken = default)

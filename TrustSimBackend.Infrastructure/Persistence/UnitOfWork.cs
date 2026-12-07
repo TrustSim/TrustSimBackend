@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using TrustSimBackend.Domain.Repositories;
@@ -69,6 +70,11 @@ public class UnitOfWork : IUnitOfWork, IAsyncDisposable, IDisposable
 
     public async Task BeginTransactionAsync(CancellationToken cancellationToken = default)
     {
+        if (!_context.Database.IsRelational())
+        {
+            return;
+        }
+
         _transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
     }
 

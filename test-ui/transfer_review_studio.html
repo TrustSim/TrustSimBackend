@@ -1836,6 +1836,9 @@
         payload = { rawText: await res.text() };
       }
       logInspector(`${options.method || 'GET'} ${path}`, res.status, elapsed, payload);
+      if (res.status === 401 && !path.toLowerCase().includes('/auth/login')) {
+        showToast(payload?.message || 'Phiên đăng nhập đã hết hạn hoặc bị thu hồi (HTTP 401). Vui lòng đăng nhập lại.', 'error');
+      }
       return { res, payload };
     }
 
@@ -2172,7 +2175,15 @@
       try {
         const { res, payload } = await apiCall(`/api/SimTransfers/${activeTradeId}`);
         if (!res.ok || !(payload?.success ?? payload?.isSuccess) || !payload?.data) {
-          showToast(`Không tải được Trade ${activeTradeId}: ${payload?.message || res.status}`, 'error');
+          const msg = payload?.message || `HTTP ${res.status}`;
+          if (res.status === 403) {
+            const msgBanner = document.getElementById('transferMessageBanner');
+            if (msgBanner) {
+              msgBanner.style.display = 'block';
+              msgBanner.innerText = `🔒 ${msg} Hãy bấm nút "Nhận duyệt (Claim)" ở hồ sơ tương ứng trong hàng đợi bên trái để mở khóa xem bằng chứng & thao tác duyệt.`;
+            }
+          }
+          showToast(`Không tải được Trade ${activeTradeId}: ${msg}`, res.status === 403 ? 'info' : 'error');
           return;
         }
         renderTradeDetails(payload.data);
@@ -2625,12 +2636,15 @@
         return;
       }
       const proof = (activeTradeDetails?.proofs || []).find(p => p.id === transferProofId);
-      const expectedVersion = proof?.version ?? 1;
+      const rawVersion = Number(proof?.version);
+      const bodyPayload = Number.isInteger(rawVersion) && rawVersion >= 1
+        ? { expectedVersion: rawVersion }
+        : {};
       try {
         const { res, payload } = await apiCall(`/api/SimTransfers/proofs/${transferProofId}/withdraw`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ expectedVersion })
+          body: JSON.stringify(bodyPayload)
         });
         if (res.ok && (payload?.success ?? payload?.isSuccess)) {
           showToast(payload?.message || 'Đã thu hồi bộ bằng chứng thành công!', 'success');
@@ -2657,18 +2671,21 @@
 
       const proof = (activeTradeDetails?.proofs || []).find(p => p.id === transferProofId);
       const reviewMeta = proofReviewCache[transferProofId];
-      const expectedVersion = reviewMeta?.version ?? proof?.version ?? 1;
+      const rawVersion = Number(reviewMeta?.version ?? proof?.version);
+      const requestBody = {
+        isApproved,
+        rejectionReason: isApproved ? null : rejectionReason
+      };
+      if (Number.isInteger(rawVersion) && rawVersion >= 1) {
+        requestBody.expectedVersion = rawVersion;
+      }
       if (!isApproved) proofDraftReasons[transferProofId] = rejectionReason;
 
       try {
         const { res, payload } = await apiCall(`/api/SimTransfers/admin/proofs/${transferProofId}/review`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            isApproved,
-            rejectionReason: isApproved ? null : rejectionReason,
-            expectedVersion
-          })
+          body: JSON.stringify(requestBody)
         });
         if (res.ok && (payload?.success ?? payload?.isSuccess)) {
           delete proofDraftReasons[transferProofId];

@@ -66,6 +66,7 @@ public class SimRepository : ISimRepository
                     .ThenInclude(u => u!.UserProfile)
             .Include(s => s.SimOwnerships)
                 .ThenInclude(o => o.SimVerifications)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(s => s.Id == id && !s.IsDeleted, cancellationToken);
     }
 
@@ -84,6 +85,7 @@ public class SimRepository : ISimRepository
                 .ThenInclude(s => s!.SimCategoryMappings)
                     .ThenInclude(m => m.SimCategory)
             .Include(o => o.SimVerifications)
+            .AsSplitQuery()
             .Where(o => o.UserAccountId == userAccountId && o.OwnershipStatus == OwnershipStatus.ACTIVE && !o.SimNumber!.IsDeleted);
 
         if (filter.Status.HasValue)
@@ -145,6 +147,7 @@ public class SimRepository : ISimRepository
                     .ThenInclude(u => u!.UserProfile)
             .Include(s => s.SimOwnerships.Where(o => o.OwnershipStatus == OwnershipStatus.ACTIVE))
                 .ThenInclude(o => o.SimVerifications)
+            .AsSplitQuery()
             .Where(s => !s.IsDeleted);
 
         if (filter.Status.HasValue)

@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.Extensions.Options;
+using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.DTOs.Requests;
 using TrustSimBackend.Application.Features.Auction.DTOs.Responses;
@@ -17,7 +18,12 @@ public class CalculateSellerDepositQueryHandler : IRequestHandler<CalculateSelle
 
     public Task<CalculateSellerDepositResultDto> Handle(CalculateSellerDepositQuery request, CancellationToken cancellationToken)
     {
-        var startingPrice = Math.Max(0m, request.StartingPrice);
+        if (request.StartingPrice < 0m)
+        {
+            throw new BadRequestException("Giá khởi điểm không được là số âm.");
+        }
+
+        var startingPrice = request.StartingPrice;
         var rate = _settings.DepositRate;
         var rawDeposit = Math.Round(startingPrice * rate);
         var min = _settings.MinDepositAmount;

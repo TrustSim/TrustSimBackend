@@ -11,7 +11,8 @@ public record GetTransferProofImageContentQuery(
     Guid TransferProofId,
     Guid ImageId,
     Guid UserId,
-    bool IsStaff) : IRequest<TransferProofImageContentDto>;
+    bool IsStaff,
+    bool IsConsultant = false) : IRequest<TransferProofImageContentDto>;
 
 public class GetTransferProofImageContentQueryHandler
     : IRequestHandler<GetTransferProofImageContentQuery, TransferProofImageContentDto>
@@ -37,14 +38,30 @@ public class GetTransferProofImageContentQueryHandler
         var proof = await _unitOfWork.TradeTransactions.GetTransferProofByIdAsync(request.TransferProofId, cancellationToken)
             ?? throw new NotFoundException("Không tìm thấy bộ bằng chứng.");
 
-        if (!request.IsStaff)
+        var isAdmin = request.IsStaff && !request.IsConsultant;
+        if (!isAdmin)
         {
             var tradeId = proof.SimTransfer?.TradeTransactionId ?? Guid.Empty;
             var trade = tradeId != Guid.Empty
                 ? await _unitOfWork.TradeTransactions.GetByIdAsync(tradeId, cancellationToken)
                 : null;
-            if (trade == null || (trade.SellerId != request.UserId && trade.BuyerId != request.UserId))
+            var isParty = trade != null && (trade.SellerId == request.UserId || trade.BuyerId == request.UserId);
+
+            if (request.IsConsultant)
+            {
+                var isAssignedToAuction = proof.Auction?.AssignedProofReviewerId.HasValue == true
+                    ? proof.Auction.AssignedProofReviewerId.Value == request.UserId
+                    : proof.AssignedToUserId == request.UserId;
+
+                if (!isParty && !isAssignedToAuction)
+                {
+                    throw new ForbiddenAccessException("Bạn cần nhận duyệt (Claim) phiên đấu giá này trước khi xem ảnh bằng chứng.");
+                }
+            }
+            else if (!isParty)
+            {
                 throw new ForbiddenAccessException("Bạn không có quyền xem ảnh bằng chứng này.");
+            }
         }
 
         var image = proof.Images.FirstOrDefault(i => i.Id == request.ImageId)

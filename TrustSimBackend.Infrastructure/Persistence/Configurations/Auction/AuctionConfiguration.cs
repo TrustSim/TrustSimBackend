@@ -1,12 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using TrustSimBackend.Domain.Entities.Auctions;
+using AuctionEntity = TrustSimBackend.Domain.Entities.Auctions.Auction;
 
 namespace TrustSimBackend.Infrastructure.Persistence.Configurations.Auction;
 
-public class AuctionConfiguration : IEntityTypeConfiguration<Domain.Entities.Auctions.Auction>
+public class AuctionConfiguration : IEntityTypeConfiguration<AuctionEntity>
 {
-    public void Configure(EntityTypeBuilder<Domain.Entities.Auctions.Auction> builder)
+    public void Configure(EntityTypeBuilder<AuctionEntity> builder)
     {
         builder.HasKey(x => x.Id);
 
@@ -38,9 +38,16 @@ public class AuctionConfiguration : IEntityTypeConfiguration<Domain.Entities.Auc
                .HasForeignKey(x => x.SimNumberId)
                .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne(x => x.AssignedProofReviewer)
+               .WithMany()
+               .HasForeignKey(x => x.AssignedProofReviewerId)
+               .IsRequired(false)
+               .OnDelete(DeleteBehavior.Restrict);
+
         builder.HasIndex(x => x.AuctionCode).IsUnique();
         builder.HasIndex(x => x.AuthorId);
         builder.HasIndex(x => x.SimNumberId);
+        builder.HasIndex(x => x.AssignedProofReviewerId);
         builder.HasIndex(x => x.AuctionStatus);
         builder.HasIndex(x => x.StartAt);
         builder.HasIndex(x => x.EndAt);

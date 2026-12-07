@@ -61,17 +61,13 @@ public class SimulateTamperTestCommandHandler : IRequestHandler<SimulateTamperTe
 
         var originalAmount = targetEntry.Amount;
         var tamperedAmount = request.TamperedAmount > 0 ? request.TamperedAmount : 99_000_000m;
+        if (tamperedAmount == originalAmount)
+        {
+            tamperedAmount = originalAmount + 1_000_000m;
+        }
 
-        // Cố tình sửa giá trị Amount mà KHÔNG cập nhật lại EntryHash và Signature
-        targetEntry.Amount = tamperedAmount;
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-        // Quét chuỗi ngay lập tức để phát hiện gian lận
-        var report = await _verifier.VerifyChainAsync(1, 10000, cancellationToken);
-
-        // Khôi phục lại dữ liệu sau khi kiểm tra xong để bảo toàn dữ liệu gốc
-        targetEntry.Amount = originalAmount;
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        // Mô phỏng thay đổi Amount trên bản sao trong bộ nhớ để giữ nguyên 100% guard bất biến DB
+        var report = await _verifier.SimulateTamperedChainVerifyAsync(targetEntry.SequenceNumber, tamperedAmount, cancellationToken);
 
         return new TamperSimulationResultDto
         {

@@ -62,23 +62,27 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
 
     public async Task<SimTransferDetailsDto> Handle(ReviewSimTransferProofCommand request, CancellationToken cancellationToken)
     {
-        var enforceStrict = request.ExpectedVersion.HasValue || (_settings?.EnforceStrictVersionAndAssignment ?? false);
+        var strictByConfig = _settings?.EnforceStrictVersionAndAssignment ?? false;
+        var normalizedExpectedVersion = !strictByConfig && request.ExpectedVersion == 0
+            ? (int?)null
+            : request.ExpectedVersion;
+        var enforceStrict = normalizedExpectedVersion.HasValue || strictByConfig;
         var now = _clock?.UtcNow ?? DateTime.UtcNow;
+
+        if (!request.IsApproved)
+        {
+            var trimmedReason = request.RejectionReason?.Trim() ?? string.Empty;
+            if (trimmedReason.Length == 0 || trimmedReason.Length > 500)
+            {
+                throw new BadRequestException("Lý do từ chối hồ sơ là bắt buộc (1–500 ký tự).");
+            }
+        }
 
         if (enforceStrict)
         {
-            if (!request.ExpectedVersion.HasValue || request.ExpectedVersion.Value < 1)
+            if (!normalizedExpectedVersion.HasValue || normalizedExpectedVersion.Value < 1)
             {
                 throw new BadRequestException("Thiếu hoặc sai phiên bản hồ sơ (expectedVersion bắt buộc phải >= 1).");
-            }
-
-            if (!request.IsApproved)
-            {
-                var trimmedReason = request.RejectionReason?.Trim() ?? string.Empty;
-                if (trimmedReason.Length == 0 || trimmedReason.Length > 500)
-                {
-                    throw new BadRequestException("Lý do từ chối hồ sơ là bắt buộc (1–500 ký tự).");
-                }
             }
         }
 
@@ -94,9 +98,21 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
             throw new NotFoundException($"Không tìm thấy giao dịch chuyển nhượng cho phiên đấu giá '{initialProof.AuctionId}'.");
         }
 
+        TransferProofReviewStateMapper.EnsureNoConflictOfInterest(
+            request.AdminUserId,
+            initialTrade,
+            initialProof,
+            "duyệt hoặc từ chối hồ sơ bằng chứng");
+
         if (enforceStrict)
         {
-            return await HandleStrictConcurrentReviewAsync(request, initialProof.Id, initialProof.AuctionId, initialTrade.Id, now, cancellationToken);
+            return await HandleStrictConcurrentReviewAsync(
+                request with { ExpectedVersion = normalizedExpectedVersion },
+                initialProof.Id,
+                initialProof.AuctionId,
+                initialTrade.Id,
+                now,
+                cancellationToken);
         }
 
         if (initialTrade.SimTransfer == null)
@@ -124,6 +140,12 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
         var targetProof = initialProof;
         var trackedProof = SimTransferMappingHelper.GetMergedProofs(trade)
             .FirstOrDefault(p => p.Id == targetProof.Id) ?? targetProof;
+
+        var effectiveAssigneeId = trade.Auction?.AssignedProofReviewerId ?? trackedProof.AssignedToUserId;
+        if (request.IsConsultant && !request.IsAdmin && effectiveAssigneeId != request.AdminUserId)
+        {
+            throw new ForbiddenAccessException("Nhân viên duyệt (CONSULTANT) bắt buộc phải nhận duyệt (Claim) phiên đấu giá này trước khi duyệt hoặc từ chối.");
+        }
 
         var isTargetSeller = trackedProof.ProofType == TransferProofType.SELLER_HANDOVER;
         var allProofs = SimTransferMappingHelper.GetMergedProofs(trade);
@@ -240,12 +262,19 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
                 throw new BadRequestException("Tiến trình bàn giao SIM chưa được khởi tạo cho giao dịch này.");
             }
 
+            TransferProofReviewStateMapper.EnsureNoConflictOfInterest(
+                request.AdminUserId,
+                trade,
+                freshProofBeforeCas,
+                "duyệt hoặc từ chối hồ sơ bằng chứng");
+
             // 3. Revalidate trạng thái terminal/stale SAU khi giữ khóa -> trả 409/latest thay vì 400
+            var strictEffectiveAssigneeId = trade.Auction?.AssignedProofReviewerId ?? freshProofBeforeCas.AssignedToUserId;
             if (trade.SimTransfer.SimTransferStatus == SimTransferStatus.COMPLETED
                 || trade.SimTransfer.SimTransferStatus == SimTransferStatus.CANCELLED
                 || freshProofBeforeCas.ProofStatus != ProofStatus.PENDING
                 || freshProofBeforeCas.Version != expectedVersion
-                || freshProofBeforeCas.AssignedToUserId != request.AdminUserId)
+                || strictEffectiveAssigneeId != request.AdminUserId)
             {
                 await _unitOfWork.RollbackTransactionAsync(cancellationToken);
                 _unitOfWork.ClearChangeTracker();
@@ -256,7 +285,7 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
                         ? "Giao dịch chuyển nhượng SIM đã bị hủy bỏ."
                         : freshProofBeforeCas.ProofStatus != ProofStatus.PENDING
                             ? $"Bộ bằng chứng đã chuyển sang trạng thái '{freshProofBeforeCas.ProofStatus}'."
-                            : freshProofBeforeCas.AssignedToUserId != request.AdminUserId
+                            : strictEffectiveAssigneeId != request.AdminUserId
                                 ? "Chỉ nhân viên đang nhận xử lý (assignee hiện tại) mới có quyền duyệt/từ chối hồ sơ này."
                                 : "Phiên bản hồ sơ đã thay đổi, vui lòng tải lại trước khi duyệt.";
 
@@ -369,6 +398,11 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
+        }
+        catch (ForbiddenAccessException)
+        {
+            await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+            throw;
         }
         catch (TransferProofStateConflictException)
         {

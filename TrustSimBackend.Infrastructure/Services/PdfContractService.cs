@@ -1,11 +1,11 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using iText.IO.Font;
 using iText.IO.Image;
 using iText.Kernel.Colors;
 using iText.Kernel.Font;
 using PageSize = iText.Kernel.Geom.PageSize;
+using PdfRectangle = iText.Kernel.Geom.Rectangle;
 using iText.Kernel.Pdf;
 using iText.Kernel.Pdf.Canvas;
 using iText.Kernel.Pdf.Xobject;
@@ -273,7 +273,7 @@ public class PdfContractService : IPdfContractService
         var document = new Document(pdf, PageSize.A4);
         document.SetMargins(30, 36, 30, 36);
 
-        var (regularFont, boldFont, italicFont) = ResolveVietnameseFonts();
+        var (regularFont, boldFont, italicFont) = PdfFontHelper.ResolveVietnameseFonts();
         if (regularFont != null) document.SetFont(regularFont);
 
         // Header Quốc hiệu & Tiêu ngữ
@@ -351,19 +351,22 @@ public class PdfContractService : IPdfContractService
             document.Add(pAuto);
         }
 
-        // Bảng xác nhận các bên
+        // Bảng xác nhận các bên (luôn giữ nguyên khối trên cùng 1 trang để không tách rời tiêu đề và ô chữ ký)
+        var confirmationBlock = new Div().SetKeepTogether(true);
         var pSec3 = new Paragraph("\nIII. XÁC NHẬN CỦA CÁC BÊN").SetFontSize(10.5f).SetMarginTop(10);
         if (boldFont != null) pSec3.SetFont(boldFont); else pSec3.SetBold();
-        document.Add(pSec3);
+        confirmationBlock.Add(pSec3);
 
-        var table = new Table(UnitValue.CreatePercentArray(new float[] { 33, 33, 34 })).UseAllAvailableWidth();
-        
+        var table = new Table(UnitValue.CreatePercentArray(new float[] { 33, 33, 34 }))
+            .UseAllAvailableWidth()
+            .SetKeepTogether(true);
+
         var cellAHeader = new Cell().Add(CreateCellPara("BÊN CHUYỂN QUYỀN (BÊN A)", boldFont, true)).SetBorder(Border.NO_BORDER);
         var cellBHeader = new Cell().Add(CreateCellPara("BÊN NHẬN QUYỀN (BÊN B)", boldFont, true)).SetBorder(Border.NO_BORDER);
         var cellCHeader = new Cell().Add(CreateCellPara("SÀN TRUSTSIM (BÊN C)", boldFont, true)).SetBorder(Border.NO_BORDER);
-        table.AddHeaderCell(cellAHeader);
-        table.AddHeaderCell(cellBHeader);
-        table.AddHeaderCell(cellCHeader);
+        table.AddCell(cellAHeader);
+        table.AddCell(cellBHeader);
+        table.AddCell(cellCHeader);
 
         var noteA = isAutoEnforced ? "(Sàn đại diện ủy quyền)" : "(Đã ký chữ ký số)";
         table.AddCell(new Cell().Add(CreateCellPara(noteA, italicFont, false, true)).SetBorder(Border.NO_BORDER));
@@ -373,18 +376,38 @@ public class PdfContractService : IPdfContractService
         var sigs = trade.TransferContract?.DigitalSignatures?.ToList() ?? new List<DigitalSignature>();
         var sellerSig = sigs.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
         var buyerSig = sigs.FirstOrDefault(s => s.SignatureRole == SignatureRole.BUYER);
+        var sellerDisplayName = sellerProfile?.FullName ?? seller?.UserName ?? "Bên Bán";
+        var buyerDisplayName = buyerProfile?.FullName ?? buyer?.UserName ?? "Bên Mua";
 
-        // Chữ ký vẽ tay được nhúng trực tiếp vào đúng ô của Bên A và Bên B
-        table.AddCell(CreateHandwrittenSignatureCell(pdf, isAutoEnforced ? null : sellerSig));
-        table.AddCell(CreateHandwrittenSignatureCell(pdf, buyerSig));
+        // Chữ ký vẽ tay / tem chữ ký số được nhúng vào đúng ô của Bên A và Bên B nếu đã có dữ liệu ký
+        var (sellerCell, sellerVisualEmbedded) = CreateHandwrittenSignatureCell(
+            pdf,
+            isAutoEnforced ? null : sellerSig,
+            regularFont,
+            boldFont,
+            sellerDisplayName,
+            isAutoEnforced);
+        var (buyerCell, buyerVisualEmbedded) = CreateHandwrittenSignatureCell(
+            pdf,
+            buyerSig,
+            regularFont,
+            boldFont,
+            buyerDisplayName);
+
+        table.AddCell(sellerCell);
+        table.AddCell(buyerCell);
         table.AddCell(new Cell().Add(new Paragraph(" ")).SetMinHeight(62f).SetBorder(Border.NO_BORDER));
 
-        table.AddCell(new Cell().Add(CreateCellPara(sellerProfile?.FullName ?? seller?.UserName ?? "Bên Bán", boldFont, true)).SetBorder(Border.NO_BORDER));
-        table.AddCell(new Cell().Add(CreateCellPara(buyerProfile?.FullName ?? buyer?.UserName ?? "Bên Mua", boldFont, true)).SetBorder(Border.NO_BORDER));
+        table.AddCell(new Cell().Add(CreateCellPara(sellerDisplayName, boldFont, true)).SetBorder(Border.NO_BORDER));
+        table.AddCell(new Cell().Add(CreateCellPara(buyerDisplayName, boldFont, true)).SetBorder(Border.NO_BORDER));
         table.AddCell(new Cell().Add(CreateCellPara("TRUSTSIM PLATFORM", boldFont, true)).SetBorder(Border.NO_BORDER));
 
-        pdf.GetDocumentInfo().SetMoreInfo("TrustSimVisualSignaturesEmbedded", "true");
-        document.Add(table);
+        if (sellerVisualEmbedded && buyerVisualEmbedded)
+        {
+            pdf.GetDocumentInfo().SetMoreInfo("TrustSimVisualSignaturesEmbedded", "true");
+        }
+        confirmationBlock.Add(table);
+        document.Add(confirmationBlock);
         document.Close();
 
         return memoryStream.ToArray();
@@ -432,7 +455,7 @@ public class PdfContractService : IPdfContractService
         var document = new Document(pdf, PageSize.A4);
         document.SetMargins(30, 36, 30, 36);
 
-        var (regularFont, boldFont, italicFont) = ResolveVietnameseFonts();
+        var (regularFont, boldFont, italicFont) = PdfFontHelper.ResolveVietnameseFonts();
         if (regularFont != null) document.SetFont(regularFont);
 
         // Header Quốc hiệu & Tiêu ngữ
@@ -748,7 +771,7 @@ public class PdfContractService : IPdfContractService
         var document = new Document(pdf, PageSize.A4);
         document.SetMargins(30, 36, 30, 36);
 
-        var (regularFont, boldFont, italicFont) = ResolveVietnameseFonts();
+        var (regularFont, boldFont, italicFont) = PdfFontHelper.ResolveVietnameseFonts();
         if (regularFont != null) document.SetFont(regularFont);
 
         // Header Quốc hiệu & Tiêu ngữ
@@ -807,18 +830,21 @@ public class PdfContractService : IPdfContractService
         document.Add(new Paragraph($"Điều 3. Chấm dứt hiệu lực hợp đồng: Hai bên thống nhất chấm dứt toàn bộ các quyền và nghĩa vụ phát sinh từ Hợp đồng số {trade.TradeTransactionCode}. Các bên cam kết không còn bất kỳ khiếu nại hay tranh chấp tài chính nào.").SetFontSize(9));
         document.Add(new Paragraph("Điều 4. Giá trị pháp lý điện tử: Văn bản này được xác thực và niêm phong bằng Chữ ký số PAdES X.509 của Sàn TrustSim theo Luật Giao dịch điện tử số 20/2023/QH15, có giá trị pháp lý tương đương văn bản giấy gốc.").SetFontSize(9));
 
-        // Phần III: Bảng xác nhận
+        // Phần III: Bảng xác nhận (giữ nguyên khối trên cùng 1 trang)
+        var confirmationBlock = new Div().SetKeepTogether(true);
         var pSec3 = new Paragraph("\nIII. XÁC NHẬN CÁC BÊN").SetFontSize(10.5f).SetMarginTop(10);
         if (boldFont != null) pSec3.SetFont(boldFont); else pSec3.SetBold();
-        document.Add(pSec3);
+        confirmationBlock.Add(pSec3);
 
-        var table = new Table(UnitValue.CreatePercentArray(new float[] { 33, 33, 34 })).UseAllAvailableWidth();
+        var table = new Table(UnitValue.CreatePercentArray(new float[] { 33, 33, 34 }))
+            .UseAllAvailableWidth()
+            .SetKeepTogether(true);
         var cellAHeader = new Cell().Add(CreateCellPara("BÊN MUA (BÊN A)", boldFont, true)).SetBorder(Border.NO_BORDER);
         var cellBHeader = new Cell().Add(CreateCellPara("BÊN BÁN (BÊN B)", boldFont, true)).SetBorder(Border.NO_BORDER);
         var cellCHeader = new Cell().Add(CreateCellPara("SÀN TRUSTSIM (BÊN C)", boldFont, true)).SetBorder(Border.NO_BORDER);
-        table.AddHeaderCell(cellAHeader);
-        table.AddHeaderCell(cellBHeader);
-        table.AddHeaderCell(cellCHeader);
+        table.AddCell(cellAHeader);
+        table.AddCell(cellBHeader);
+        table.AddCell(cellCHeader);
 
         table.AddCell(new Cell().Add(CreateCellPara("(Đã nghiệm thu nhận SIM)", italicFont, false, true)).SetBorder(Border.NO_BORDER));
         table.AddCell(new Cell().Add(CreateCellPara("(Đã bàn giao chính chủ)", italicFont, false, true)).SetBorder(Border.NO_BORDER));
@@ -827,17 +853,26 @@ public class PdfContractService : IPdfContractService
         var sigs = trade.TransferContract?.DigitalSignatures?.ToList() ?? new List<DigitalSignature>();
         var buyerSig = sigs.FirstOrDefault(s => s.SignatureRole == SignatureRole.BUYER);
         var sellerSig = sigs.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
+        var buyerDisplayName = buyerProfile?.FullName ?? buyer?.UserName ?? "Bên Mua";
+        var sellerDisplayName = sellerProfile?.FullName ?? seller?.UserName ?? "Bên Bán";
 
-        table.AddCell(CreateHandwrittenSignatureCell(pdf, buyerSig));
-        table.AddCell(CreateHandwrittenSignatureCell(pdf, sellerSig));
+        var (buyerCell, buyerVisualEmbedded) = CreateHandwrittenSignatureCell(pdf, buyerSig, regularFont, boldFont, buyerDisplayName);
+        var (sellerCell, sellerVisualEmbedded) = CreateHandwrittenSignatureCell(pdf, sellerSig, regularFont, boldFont, sellerDisplayName);
+
+        table.AddCell(buyerCell);
+        table.AddCell(sellerCell);
         table.AddCell(new Cell().Add(new Paragraph(" ")).SetMinHeight(62f).SetBorder(Border.NO_BORDER));
 
-        table.AddCell(new Cell().Add(CreateCellPara(buyerProfile?.FullName ?? buyer?.UserName ?? "Bên Mua", boldFont, true)).SetBorder(Border.NO_BORDER));
-        table.AddCell(new Cell().Add(CreateCellPara(sellerProfile?.FullName ?? seller?.UserName ?? "Bên Bán", boldFont, true)).SetBorder(Border.NO_BORDER));
+        table.AddCell(new Cell().Add(CreateCellPara(buyerDisplayName, boldFont, true)).SetBorder(Border.NO_BORDER));
+        table.AddCell(new Cell().Add(CreateCellPara(sellerDisplayName, boldFont, true)).SetBorder(Border.NO_BORDER));
         table.AddCell(new Cell().Add(CreateCellPara("TRUSTSIM PLATFORM", boldFont, true)).SetBorder(Border.NO_BORDER));
 
-        pdf.GetDocumentInfo().SetMoreInfo("TrustSimVisualSignaturesEmbedded", "true");
-        document.Add(table);
+        if (buyerVisualEmbedded && sellerVisualEmbedded)
+        {
+            pdf.GetDocumentInfo().SetMoreInfo("TrustSimVisualSignaturesEmbedded", "true");
+        }
+        confirmationBlock.Add(table);
+        document.Add(confirmationBlock);
         document.Close();
 
         return memoryStream.ToArray();
@@ -921,83 +956,6 @@ public class PdfContractService : IPdfContractService
         return null;
     }
 
-    private static (PdfFont? Regular, PdfFont? Bold, PdfFont? Italic) ResolveVietnameseFonts()
-    {
-        try
-        {
-            var bundledFontsDir = Path.Combine(AppContext.BaseDirectory, "Resources", "Fonts");
-
-            var regularCandidates = new[]
-            {
-                Path.Combine(bundledFontsDir, "times.ttf"),
-                Path.Combine(bundledFontsDir, "DejaVuSans.ttf"),
-                Path.Combine(bundledFontsDir, "Roboto-Regular.ttf"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "times.ttf"),
-                @"C:\Windows\Fonts\times.ttf",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf"),
-                @"C:\Windows\Fonts\arial.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-                "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
-                "/System/Library/Fonts/Supplemental/Arial.ttf"
-            };
-
-            var boldCandidates = new[]
-            {
-                Path.Combine(bundledFontsDir, "timesbd.ttf"),
-                Path.Combine(bundledFontsDir, "DejaVuSans-Bold.ttf"),
-                Path.Combine(bundledFontsDir, "Roboto-Bold.ttf"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "timesbd.ttf"),
-                @"C:\Windows\Fonts\timesbd.ttf",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arialbd.ttf"),
-                @"C:\Windows\Fonts\arialbd.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-                "/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf",
-                "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
-            };
-
-            var italicCandidates = new[]
-            {
-                Path.Combine(bundledFontsDir, "timesi.ttf"),
-                Path.Combine(bundledFontsDir, "DejaVuSans-Oblique.ttf"),
-                Path.Combine(bundledFontsDir, "Roboto-Italic.ttf"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "timesi.ttf"),
-                @"C:\Windows\Fonts\timesi.ttf",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "ariali.ttf"),
-                @"C:\Windows\Fonts\ariali.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
-                "/System/Library/Fonts/Supplemental/Times New Roman Italic.ttf",
-                "/System/Library/Fonts/Supplemental/Arial Italic.ttf"
-            };
-
-            string? regPath = regularCandidates.FirstOrDefault(p => File.Exists(p));
-            string? boldPath = boldCandidates.FirstOrDefault(p => File.Exists(p));
-            string? italicPath = italicCandidates.FirstOrDefault(p => File.Exists(p));
-
-            PdfFont? regular = regPath != null
-                ? PdfFontFactory.CreateFont(regPath, PdfEncodings.IDENTITY_H, PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED)
-                : null;
-            regular?.SetSubset(true);
-
-            PdfFont? bold = boldPath != null
-                ? PdfFontFactory.CreateFont(boldPath, PdfEncodings.IDENTITY_H, PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED)
-                : regular;
-            bold?.SetSubset(true);
-
-            PdfFont? italic = italicPath != null
-                ? PdfFontFactory.CreateFont(italicPath, PdfEncodings.IDENTITY_H, PdfFontFactory.EmbeddingStrategy.FORCE_EMBEDDED)
-                : regular;
-            italic?.SetSubset(true);
-
-            return (regular, bold, italic);
-        }
-        catch
-        {
-            return (null, null, null);
-        }
-    }
-
     private static Paragraph CreateCellPara(string text, PdfFont? font, bool isBold = false, bool isItalic = false)
     {
         var p = new Paragraph(text).SetTextAlignment(TextAlignment.CENTER).SetFontSize(9);
@@ -1019,110 +977,159 @@ public class PdfContractService : IPdfContractService
         public double Y { get; set; }
     }
 
-    private static Cell CreateHandwrittenSignatureCell(PdfDocument pdf, DigitalSignature? sig)
+    private static (Cell Cell, bool HasRenderedVisual) CreateHandwrittenSignatureCell(
+        PdfDocument pdf,
+        DigitalSignature? sig,
+        PdfFont? regularFont,
+        PdfFont? boldFont,
+        string? signerDisplayName,
+        bool isAutoEnforced = false)
     {
         var cell = new Cell()
             .SetMinHeight(62f)
             .SetBorder(Border.NO_BORDER)
             .SetVerticalAlignment(VerticalAlignment.MIDDLE);
 
-        if (sig == null)
+        if (sig == null && !isAutoEnforced)
         {
             cell.Add(new Paragraph(" "));
-            return cell;
+            return (cell, false);
         }
 
-        var strokesJson = TryExtractAuditJsonProperty(sig.AuditMetadataJson, "HandwrittenStrokesJson");
-        if (!string.IsNullOrWhiteSpace(strokesJson))
+        if (sig != null)
         {
-            try
+            var strokesJson = TryExtractAuditJsonProperty(sig.AuditMetadataJson, "HandwrittenStrokesJson");
+            if (!string.IsNullOrWhiteSpace(strokesJson))
             {
-                var strokes = JsonSerializer.Deserialize<List<List<EmbeddedStrokePoint>>>(
-                    strokesJson,
-                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-
-                if (strokes != null && strokes.Count > 0)
+                try
                 {
-                    var allPts = strokes.SelectMany(s => s).ToList();
-                    if (allPts.Count > 0)
+                    var strokes = JsonSerializer.Deserialize<List<List<EmbeddedStrokePoint>>>(
+                        strokesJson,
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+                    if (strokes != null && strokes.Count > 0)
                     {
-                        var minX = allPts.Min(p => p.X);
-                        var maxX = allPts.Max(p => p.X);
-                        var minY = allPts.Min(p => p.Y);
-                        var maxY = allPts.Max(p => p.Y);
-                        var spanX = Math.Max(maxX - minX, 1.0);
-                        var spanY = Math.Max(maxY - minY, 1.0);
-
-                        const float boxW = 140f;
-                        const float boxH = 52f;
-                        const float pad = 5f;
-                        var scale = Math.Min((boxW - pad * 2) / (float)spanX, (boxH - pad * 2) / (float)spanY);
-                        var offsetX = (boxW - (float)spanX * scale) / 2f;
-                        var offsetY = (boxH - (float)spanY * scale) / 2f;
-
-                        float MapX(double x) => offsetX + (float)(x - minX) * scale;
-                        float MapY(double y) => boxH - (offsetY + (float)(y - minY) * scale);
-
-                        var xObj = new PdfFormXObject(new iText.Kernel.Geom.Rectangle(0, 0, boxW, boxH));
-                        var canvas = new PdfCanvas(xObj, pdf);
-                        canvas.SaveState();
-                        canvas.SetStrokeColor(new DeviceRgb(30, 58, 138));
-                        canvas.SetLineWidth(1.4f);
-                        canvas.SetLineCapStyle(PdfCanvasConstants.LineCapStyle.ROUND);
-                        canvas.SetLineJoinStyle(PdfCanvasConstants.LineJoinStyle.ROUND);
-
-                        foreach (var stroke in strokes)
+                        var allPts = strokes.SelectMany(s => s).ToList();
+                        if (allPts.Count > 0)
                         {
-                            if (stroke == null || stroke.Count == 0) continue;
-                            canvas.MoveTo(MapX(stroke[0].X), MapY(stroke[0].Y));
-                            if (stroke.Count == 1)
-                            {
-                                canvas.LineTo(MapX(stroke[0].X) + 0.5f, MapY(stroke[0].Y));
-                            }
-                            else
-                            {
-                                for (var i = 1; i < stroke.Count; i++)
-                                {
-                                    canvas.LineTo(MapX(stroke[i].X), MapY(stroke[i].Y));
-                                }
-                            }
-                            canvas.Stroke();
-                        }
-                        canvas.RestoreState();
+                            var minX = allPts.Min(p => p.X);
+                            var maxX = allPts.Max(p => p.X);
+                            var minY = allPts.Min(p => p.Y);
+                            var maxY = allPts.Max(p => p.Y);
+                            var spanX = Math.Max(maxX - minX, 1.0);
+                            var spanY = Math.Max(maxY - minY, 1.0);
 
-                        cell.Add(new Image(xObj).SetHorizontalAlignment(HorizontalAlignment.CENTER));
-                        return cell;
+                            const float boxW = 140f;
+                            const float boxH = 52f;
+                            const float pad = 5f;
+                            var scale = Math.Min((boxW - pad * 2) / (float)spanX, (boxH - pad * 2) / (float)spanY);
+                            var offsetX = (boxW - (float)spanX * scale) / 2f;
+                            var offsetY = (boxH - (float)spanY * scale) / 2f;
+
+                            float MapX(double x) => offsetX + (float)(x - minX) * scale;
+                            float MapY(double y) => boxH - (offsetY + (float)(y - minY) * scale);
+
+                            var xObj = new PdfFormXObject(new PdfRectangle(0, 0, boxW, boxH));
+                            var canvas = new PdfCanvas(xObj, pdf);
+                            canvas.SaveState();
+                            canvas.SetStrokeColor(new DeviceRgb(30, 58, 138));
+                            canvas.SetLineWidth(1.4f);
+                            canvas.SetLineCapStyle(PdfCanvasConstants.LineCapStyle.ROUND);
+                            canvas.SetLineJoinStyle(PdfCanvasConstants.LineJoinStyle.ROUND);
+
+                            foreach (var stroke in strokes)
+                            {
+                                if (stroke == null || stroke.Count == 0) continue;
+                                canvas.MoveTo(MapX(stroke[0].X), MapY(stroke[0].Y));
+                                if (stroke.Count == 1)
+                                {
+                                    canvas.LineTo(MapX(stroke[0].X) + 0.5f, MapY(stroke[0].Y));
+                                }
+                                else
+                                {
+                                    for (var i = 1; i < stroke.Count; i++)
+                                    {
+                                        canvas.LineTo(MapX(stroke[i].X), MapY(stroke[i].Y));
+                                    }
+                                }
+                                canvas.Stroke();
+                            }
+                            canvas.RestoreState();
+
+                            cell.Add(new Image(xObj).SetHorizontalAlignment(HorizontalAlignment.CENTER));
+                            return (cell, true);
+                        }
                     }
                 }
+                catch
+                {
+                    // Fallback xuống raster image hoặc tem chữ ký số nếu parse strokes lỗi
+                }
             }
-            catch
+
+            var imgBase64 = TryExtractAuditJsonProperty(sig.AuditMetadataJson, "HandwrittenSignatureImageBase64");
+            if (!string.IsNullOrWhiteSpace(imgBase64))
             {
-                // Fallback xuống raster image nếu parse strokes lỗi
+                try
+                {
+                    var clean = imgBase64.Trim();
+                    var commaIdx = clean.IndexOf(',');
+                    if (commaIdx >= 0) clean = clean[(commaIdx + 1)..];
+                    var bytes = Convert.FromBase64String(clean);
+                    var img = new Image(ImageDataFactory.Create(bytes))
+                        .ScaleToFit(140f, 50f)
+                        .SetHorizontalAlignment(HorizontalAlignment.CENTER);
+                    cell.Add(img);
+                    return (cell, true);
+                }
+                catch
+                {
+                    // Fallback xuống tem chữ ký số nếu base64 lỗi
+                }
             }
         }
 
-        var imgBase64 = TryExtractAuditJsonProperty(sig.AuditMetadataJson, "HandwrittenSignatureImageBase64");
-        if (!string.IsNullOrWhiteSpace(imgBase64))
+        // Ký số điện tử không kèm nét tay (VD: VNPT SmartCA / SoftHSM PIN / Ủy quyền cưỡng chế) -> vẽ tem xác thực trong ô
+        var badgeFont = boldFont ?? regularFont;
+        var detailFont = regularFont ?? boldFont;
+        var methodLabel = PdfFontHelper.ResolveAuthMethodBadgeLabel(sig?.AuthMethod, isAutoEnforced);
+        var signedAtLocal = (sig?.OtpVerifiedAt ?? DateTime.UtcNow).AddHours(7);
+        var borderColor = isAutoEnforced ? new DeviceRgb(220, 38, 38) : new DeviceRgb(37, 99, 235);
+        var titleColor = isAutoEnforced ? new DeviceRgb(185, 28, 28) : new DeviceRgb(30, 64, 175);
+
+        var badgeContainer = new Div()
+            .SetBorder(new SolidBorder(borderColor, 0.8f))
+            .SetBackgroundColor(new DeviceRgb(248, 250, 252))
+            .SetPadding(4f)
+            .SetMarginLeft(6f)
+            .SetMarginRight(6f)
+            .SetTextAlignment(TextAlignment.CENTER);
+
+        var headerPara = new Paragraph($"ĐÃ KÝ SỐ ({methodLabel})")
+            .SetFontSize(7.2f)
+            .SetFontColor(titleColor)
+            .SetMargin(0);
+        if (badgeFont != null) headerPara.SetFont(badgeFont);
+        badgeContainer.Add(headerPara);
+
+        if (!string.IsNullOrWhiteSpace(signerDisplayName))
         {
-            try
-            {
-                var clean = imgBase64.Trim();
-                var commaIdx = clean.IndexOf(',');
-                if (commaIdx >= 0) clean = clean[(commaIdx + 1)..];
-                var bytes = Convert.FromBase64String(clean);
-                var img = new Image(ImageDataFactory.Create(bytes))
-                    .ScaleToFit(140f, 50f)
-                    .SetHorizontalAlignment(HorizontalAlignment.CENTER);
-                cell.Add(img);
-                return cell;
-            }
-            catch
-            {
-                // Bỏ qua nếu base64 lỗi
-            }
+            var signerPara = new Paragraph(signerDisplayName)
+                .SetFontSize(7.5f)
+                .SetFontColor(new DeviceRgb(15, 23, 42))
+                .SetMargin(0);
+            if (badgeFont != null) signerPara.SetFont(badgeFont);
+            badgeContainer.Add(signerPara);
         }
 
-        cell.Add(new Paragraph(" "));
-        return cell;
+        var timePara = new Paragraph($"{signedAtLocal:dd/MM/yyyy HH:mm} (UTC+7)")
+            .SetFontSize(6.5f)
+            .SetFontColor(new DeviceRgb(71, 85, 105))
+            .SetMargin(0);
+        if (detailFont != null) timePara.SetFont(detailFont);
+        badgeContainer.Add(timePara);
+
+        cell.Add(badgeContainer);
+        return (cell, true);
     }
 }

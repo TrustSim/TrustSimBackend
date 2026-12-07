@@ -25,15 +25,22 @@ public class ImportFormatRhythmsCommandHandler : IRequestHandler<ImportFormatRhy
         _unitOfWork = unitOfWork;
     }
 
+    private const long MaxImportFileBytes = 20 * 1024 * 1024;
+
     public async Task<ImportResult<FormatRhythmDto>> Handle(ImportFormatRhythmsCommand request, CancellationToken cancellationToken)
     {
         if (request.File == null || request.File.Length == 0) throw new BadRequestException("File tải lên trống.");
+        if (request.File.Length > MaxImportFileBytes) throw new BadRequestException("Kích thước tệp import vượt quá giới hạn 20MB.");
+        var ext = Path.GetExtension(request.File.FileName)?.ToLowerInvariant();
+        if (!string.IsNullOrEmpty(ext) && ext != ".xlsx") throw new BadRequestException("Hệ thống chỉ hỗ trợ định dạng file Excel (.xlsx).");
+
         using var stream = request.File.OpenReadStream();
         var rows = await _excelService.ReadExcelAsync<FormatRhythmExcelRow>(stream, cancellationToken: cancellationToken);
 
         var result = new ImportResult<FormatRhythmDto> { TotalRows = rows.Count };
         var entities = new List<FormatRhythm>();
         var dtos = new List<FormatRhythmDto>();
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int idx = 1;
 
         foreach (var r in rows)
@@ -47,7 +54,7 @@ public class ImportFormatRhythmsCommandHandler : IRequestHandler<ImportFormatRhy
             }
 
             var name = r.FormatRhythmName.Trim();
-            if (await _unitOfWork.FormatRhythms.ExistsByNameAsync(name, cancellationToken: cancellationToken))
+            if (!seenNames.Add(name) || await _unitOfWork.FormatRhythms.ExistsByNameAsync(name, cancellationToken: cancellationToken))
             {
                 result.Errors.Add(new ImportRowError { RowIndex = idx, FieldName = "FormatRhythmName", ErrorMessage = $"Tên nhịp số '{name}' đã tồn tại." });
                 result.FailedCount++;

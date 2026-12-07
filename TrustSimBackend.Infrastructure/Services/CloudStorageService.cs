@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Amazon;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Util;
@@ -22,6 +23,11 @@ public class CloudStorageService : ICloudStorageService
     private readonly IAmazonS3 _s3Client;
     private readonly MinioSettings _minioSettings;
 
+    static CloudStorageService()
+    {
+        AWSConfigsS3.UseSignatureVersion4 = true;
+    }
+
     public CloudStorageService(
         ILogger<CloudStorageService> logger,
         IAmazonS3 s3Client,
@@ -39,13 +45,24 @@ public class CloudStorageService : ICloudStorageService
         if (uri.Host != _minioSettings.KycPrivateBucket || !uri.AbsolutePath.StartsWith("/kyc/", StringComparison.Ordinal))
             throw new InvalidOperationException("Invalid KYC storage reference.");
         // Sign against the browser-reachable endpoint; rewriting a signed host breaks S3 signatures.
+        AWSConfigsS3.UseSignatureVersion4 = true;
+        var publicUri = new Uri(_minioSettings.PublicUrl);
         using var signer = new AmazonS3Client(_minioSettings.AccessKey, _minioSettings.SecretKey,
-            new AmazonS3Config { ServiceURL = _minioSettings.PublicUrl, ForcePathStyle = true, AuthenticationRegion = "us-east-1", SignatureVersion = "4" });
+            new AmazonS3Config
+            {
+                ServiceURL = _minioSettings.PublicUrl,
+                ForcePathStyle = true,
+                UseHttp = publicUri.Scheme == Uri.UriSchemeHttp,
+                AuthenticationRegion = "us-east-1",
+                SignatureVersion = "4"
+            });
         return signer.GetPreSignedURL(new GetPreSignedUrlRequest
         {
-            BucketName = uri.Host, Key = uri.AbsolutePath.TrimStart('/'),
-            Expires = DateTime.UtcNow.AddMinutes(5), Verb = HttpVerb.GET,
-            Protocol = new Uri(_minioSettings.PublicUrl).Scheme == "https" ? Protocol.HTTPS : Protocol.HTTP
+            BucketName = uri.Host,
+            Key = uri.AbsolutePath.TrimStart('/'),
+            Expires = DateTime.UtcNow.AddMinutes(5),
+            Verb = HttpVerb.GET,
+            Protocol = publicUri.Scheme == "https" ? Protocol.HTTPS : Protocol.HTTP
         });
     }
 

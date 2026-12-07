@@ -47,10 +47,17 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
     private sealed class ActiveValuationJob
     {
         public object SyncLock { get; } = new();
+        public Guid? OwnerUserId { get; set; }
         public SimValuationJobStatusDto Status { get; set; } = new();
         public List<SimValuationProgressEvent> History { get; } = new();
         public List<Channel<SimValuationProgressEvent>> Subscribers { get; } = new();
         public bool IsTerminal { get; set; }
+    }
+
+    private sealed class CachedValuationJobRecord
+    {
+        public SimValuationJobStatusDto Status { get; set; } = new();
+        public Guid? OwnerUserId { get; set; }
     }
 
     public SimValuationJobCoordinator(
@@ -89,7 +96,15 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
             CreatedAtUtc = DateTime.UtcNow
         };
 
-        var job = new ActiveValuationJob { Status = initialStatus };
+        var normalizedOwnerId = currentUserId.HasValue && currentUserId.Value != Guid.Empty
+            ? currentUserId.Value
+            : (Guid?)null;
+
+        var job = new ActiveValuationJob
+        {
+            OwnerUserId = normalizedOwnerId,
+            Status = initialStatus
+        };
         var startEvent = new SimValuationProgressEvent
         {
             EventType = "job",
@@ -104,11 +119,54 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
         job.History.Add(startEvent);
         _activeJobs[jobId] = job;
 
-        await PersistJobStatusBestEffortAsync(initialStatus, cancellationToken);
+        await PersistJobStatusBestEffortAsync(initialStatus, normalizedOwnerId, cancellationToken);
 
         _ = Task.Run(() => ExecuteBackgroundJobAsync(job, simNumberId, cleanPhone, currentUserId), CancellationToken.None);
 
         return initialStatus;
+    }
+
+    public async Task EnsureJobAccessAsync(
+        Guid jobId,
+        Guid? callerUserId,
+        bool isAdmin,
+        CancellationToken cancellationToken = default)
+    {
+        bool exists = false;
+        Guid? ownerUserId = null;
+
+        if (_activeJobs.TryGetValue(jobId, out var activeJob))
+        {
+            exists = true;
+            ownerUserId = activeJob.OwnerUserId;
+        }
+        else
+        {
+            var cachedRecord = await GetCachedJobRecordAsync(jobId, cancellationToken);
+            if (cachedRecord != null)
+            {
+                exists = true;
+                ownerUserId = cachedRecord.OwnerUserId;
+            }
+        }
+
+        if (!exists)
+        {
+            throw new NotFoundException($"Không tìm thấy phiên định giá SIM với mã {jobId} hoặc phiên đã hết hạn.");
+        }
+
+        if (ownerUserId.HasValue)
+        {
+            if (!callerUserId.HasValue || callerUserId.Value == Guid.Empty)
+            {
+                throw new UnauthorizedException("Vui lòng đăng nhập để truy cập phiên định giá SIM này.");
+            }
+
+            if (!isAdmin && ownerUserId.Value != callerUserId.Value)
+            {
+                throw new ForbiddenAccessException("Bạn không có quyền truy cập phiên định giá SIM của tài khoản khác.");
+            }
+        }
     }
 
     public async IAsyncEnumerable<SimValuationProgressEvent> StreamJobEventsAsync(
@@ -244,14 +302,28 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
             }
         }
 
+        var cachedRecord = await GetCachedJobRecordAsync(jobId, cancellationToken);
+        return cachedRecord?.Status;
+    }
+
+    private async Task<CachedValuationJobRecord?> GetCachedJobRecordAsync(Guid jobId, CancellationToken cancellationToken)
+    {
         try
         {
             using var scope = _scopeFactory.CreateScope();
             var cache = scope.ServiceProvider.GetService<IAiCacheService>();
             if (cache == null) return null;
 
-            var cached = await cache.GetAsync<SimValuationJobStatusDto>($"{JobCachePrefix}{jobId}", cancellationToken);
-            return cached.Found ? cached.Value : null;
+            var cached = await cache.GetAsync<CachedValuationJobRecord>($"{JobCachePrefix}{jobId}", cancellationToken);
+            if (cached.Found && cached.Value != null && cached.Value.Status.JobId != Guid.Empty)
+            {
+                return cached.Value;
+            }
+
+            var legacy = await cache.GetAsync<SimValuationJobStatusDto>($"{JobCachePrefix}{jobId}", cancellationToken);
+            return legacy.Found && legacy.Value != null
+                ? new CachedValuationJobRecord { Status = legacy.Value, OwnerUserId = null }
+                : null;
         }
         catch
         {
@@ -313,7 +385,7 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
                 job.Status.SimNumberId = result.SimNumberId;
             }
 
-            await PersistJobStatusBestEffortAsync(job.Status, CancellationToken.None);
+            await PersistJobStatusBestEffortAsync(job.Status, job.OwnerUserId, CancellationToken.None);
             await DispatchCompletionNotificationAsync(scope.ServiceProvider, currentUserId, jobId, result);
             PublishEvent(job, completedEvent, isTerminal: true);
         }
@@ -343,7 +415,7 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
                 job.Status.ErrorMessage = ex.Message;
             }
 
-            await PersistJobStatusBestEffortAsync(job.Status, CancellationToken.None);
+            await PersistJobStatusBestEffortAsync(job.Status, job.OwnerUserId, CancellationToken.None);
             await DispatchFailureNotificationAsync(currentUserId, jobId, phoneNumber, ex.Message);
             PublishEvent(job, errorEvent, isTerminal: true);
         }
@@ -381,7 +453,7 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
         }
     }
 
-    private async Task PersistJobStatusBestEffortAsync(SimValuationJobStatusDto status, CancellationToken ct)
+    private async Task PersistJobStatusBestEffortAsync(SimValuationJobStatusDto status, Guid? ownerUserId, CancellationToken ct)
     {
         try
         {
@@ -389,7 +461,12 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
             var cache = scope.ServiceProvider.GetService<IAiCacheService>();
             if (cache != null)
             {
-                await cache.SetAsync($"{JobCachePrefix}{status.JobId}", status, JobCacheTtl, ct);
+                var record = new CachedValuationJobRecord
+                {
+                    Status = status,
+                    OwnerUserId = ownerUserId
+                };
+                await cache.SetAsync($"{JobCachePrefix}{status.JobId}", record, JobCacheTtl, ct);
             }
         }
         catch (Exception ex)

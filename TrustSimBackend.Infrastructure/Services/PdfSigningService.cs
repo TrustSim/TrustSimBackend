@@ -8,16 +8,22 @@ using iText.Bouncycastle.X509;
 using iText.Commons.Bouncycastle.Cert;
 using iText.IO.Image;
 using iText.Kernel.Colors;
+using iText.Kernel.Font;
 using iText.Kernel.Pdf;
 using iText.Kernel.Pdf.Canvas;
 using iText.Kernel.Pdf.Canvas.Parser;
 using iText.Kernel.Pdf.Canvas.Parser.Listener;
 using iText.Kernel.Pdf.Extgstate;
+using iText.Layout;
+using iText.Layout.Element;
+using iText.Layout.Properties;
 using iText.Signatures;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Org.BouncyCastle.Pkcs;
 using TrustSimBackend.Application.Common.Interfaces;
+using LayoutCanvas = iText.Layout.Canvas;
+using PdfRectangle = iText.Kernel.Geom.Rectangle;
 
 namespace TrustSimBackend.Infrastructure.Services;
 
@@ -160,75 +166,66 @@ public class PdfSigningService : IPdfSigningService
             return sourcePdfBytes;
         }
 
-        var hasVisualSig = stampBoxes.Any(b =>
-            !string.IsNullOrWhiteSpace(b.HandwrittenStrokesJson) ||
-            !string.IsNullOrWhiteSpace(b.HandwrittenSignatureImageBase64));
-
-        if (!hasVisualSig)
-        {
-            return sourcePdfBytes;
-        }
-
         try
         {
             using var inputStream = new MemoryStream(sourcePdfBytes);
             using var outputStream = new MemoryStream();
             using var pdfDoc = new PdfDocument(new PdfReader(inputStream), new PdfWriter(outputStream));
 
-            // Nếu PdfContractService đã nhúng chữ ký tay trực tiếp vào ô bảng, không đóng dấu chồng lần 2.
-            if (string.Equals(
-                    pdfDoc.GetDocumentInfo().GetMoreInfo("TrustSimVisualSignaturesEmbedded"),
-                    "true",
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                pdfDoc.Close();
-                return sourcePdfBytes;
-            }
+            var partyVisualsAlreadyEmbedded = string.Equals(
+                pdfDoc.GetDocumentInfo().GetMoreInfo("TrustSimVisualSignaturesEmbedded"),
+                "true",
+                StringComparison.OrdinalIgnoreCase);
 
             var lastPage = pdfDoc.GetLastPage();
             var pageSize = lastPage.GetPageSize();
             var canvas = new PdfCanvas(lastPage);
+            var (regularFont, boldFont, _) = PdfFontHelper.ResolveVietnameseFonts();
 
-            // Định vị chính xác vị trí ô chữ ký dựa theo tiêu đề cột dưới cùng trên trang cuối (tránh nhầm Phần I ở đầu trang)
-            var sellerAnchor = FindBottomMostTextRect(lastPage, @"BÊN\s+(CHUYỂN\s+QUYỀN|BÁN)");
-            var buyerAnchor = FindBottomMostTextRect(lastPage, @"BÊN\s+(NHẬN\s+QUYỀN|MUA)");
+            // Định vị chính xác vị trí ô chữ ký dựa theo toàn bộ tiêu đề cột dưới cùng trên trang cuối (tránh nhầm Phần I ở đầu trang)
+            var sellerAnchor = FindBottomMostTextRect(lastPage, @"BÊN\s+(CHUYỂN\s+QUYỀN|BÁN)(\s*\([^)]+\))?");
+            var buyerAnchor = FindBottomMostTextRect(lastPage, @"BÊN\s+(NHẬN\s+QUYỀN|MUA)(\s*\([^)]+\))?");
+            var platformAnchor = FindBottomMostTextRect(lastPage, @"SÀN\s+TRUSTSIM(\s*\([^)]+\))?");
 
-            var margin = 40f;
+            const float margin = 36f;
             var usableWidth = pageSize.GetWidth() - margin * 2;
             var colWidth = usableWidth * 0.33f;
-            var boxHeight = 50f;
-            var defaultBoxY = 72f;
+            var drawWidth = Math.Min(154f, colWidth - 14f);
+            const float boxHeight = 48f;
+            const float defaultBoxY = 64f;
 
-            foreach (var box in stampBoxes)
+            if (!partyVisualsAlreadyEmbedded)
             {
-                float boxX;
-                float boxY;
-                if (box.SignerRole.Contains("BÁN", StringComparison.OrdinalIgnoreCase) ||
-                    box.SignerRole.Contains("SELLER", StringComparison.OrdinalIgnoreCase))
+                foreach (var box in stampBoxes)
                 {
-                    boxX = sellerAnchor != null ? Math.Max(margin, sellerAnchor.GetX() - 10f) : margin + 8f;
-                    boxY = sellerAnchor != null ? Math.Max(36f, sellerAnchor.GetY() - 78f) : defaultBoxY;
-                }
-                else if (box.SignerRole.Contains("MUA", StringComparison.OrdinalIgnoreCase) ||
-                         box.SignerRole.Contains("BUYER", StringComparison.OrdinalIgnoreCase))
-                {
-                    boxX = buyerAnchor != null ? Math.Max(margin + colWidth, buyerAnchor.GetX() - 10f) : margin + colWidth + 8f;
-                    boxY = buyerAnchor != null ? Math.Max(36f, buyerAnchor.GetY() - 78f) : defaultBoxY;
-                }
-                else
-                {
-                    continue;
-                }
+                    float boxX;
+                    float boxY;
+                    if (box.SignerRole.Contains("BÁN", StringComparison.OrdinalIgnoreCase) ||
+                        box.SignerRole.Contains("SELLER", StringComparison.OrdinalIgnoreCase))
+                    {
+                        boxX = ResolveCenteredColumnBoxX(sellerAnchor, margin + (colWidth - drawWidth) / 2f, margin, pageSize.GetWidth(), drawWidth);
+                        boxY = sellerAnchor != null ? Math.Max(34f, sellerAnchor.GetY() - 78f) : defaultBoxY;
+                    }
+                    else if (box.SignerRole.Contains("MUA", StringComparison.OrdinalIgnoreCase) ||
+                             box.SignerRole.Contains("BUYER", StringComparison.OrdinalIgnoreCase))
+                    {
+                        boxX = ResolveCenteredColumnBoxX(buyerAnchor, margin + colWidth + (colWidth - drawWidth) / 2f, margin, pageSize.GetWidth(), drawWidth);
+                        boxY = buyerAnchor != null ? Math.Max(34f, buyerAnchor.GetY() - 78f) : defaultBoxY;
+                    }
+                    else
+                    {
+                        continue;
+                    }
 
-                var drawWidth = colWidth - 16f;
-                if (!string.IsNullOrWhiteSpace(box.HandwrittenStrokesJson))
-                {
-                    DrawVectorStrokes(canvas, box.HandwrittenStrokesJson, boxX, boxY, drawWidth, boxHeight);
+                    StampPartySignatureBox(pdfDoc, canvas, box, boxX, boxY, drawWidth, boxHeight, regularFont, boldFont);
                 }
-                else if (!string.IsNullOrWhiteSpace(box.HandwrittenSignatureImageBase64))
-                {
-                    TryDrawRasterImage(canvas, box.HandwrittenSignatureImageBase64, boxX, boxY, drawWidth, boxHeight);
-                }
+            }
+
+            if (platformAnchor != null)
+            {
+                var platformX = ResolveCenteredColumnBoxX(platformAnchor, margin + colWidth * 2 + (colWidth - drawWidth) / 2f, margin, pageSize.GetWidth(), drawWidth);
+                var platformY = Math.Max(34f, platformAnchor.GetY() - 78f);
+                StampPlatformSealBox(pdfDoc, canvas, platformX, platformY, drawWidth, boxHeight, regularFont, boldFont);
             }
 
             pdfDoc.Close();
@@ -236,12 +233,188 @@ public class PdfSigningService : IPdfSigningService
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "[PdfSigner] Không thể chèn chữ ký tay lên PDF, tiếp tục niêm phong PAdES trên PDF gốc.");
+            _logger.LogWarning(ex, "[PdfSigner] Không thể chèn chữ ký lên PDF, tiếp tục niêm phong PAdES trên PDF gốc.");
             return sourcePdfBytes;
         }
     }
 
-    private static iText.Kernel.Geom.Rectangle? FindBottomMostTextRect(PdfPage page, string pattern)
+    private static float ResolveCenteredColumnBoxX(
+        PdfRectangle? anchor,
+        float fallbackX,
+        float margin,
+        float pageWidth,
+        float drawWidth)
+    {
+        if (anchor == null)
+        {
+            return fallbackX;
+        }
+
+        var anchorCenterX = anchor.GetX() + anchor.GetWidth() / 2f;
+        return Math.Clamp(anchorCenterX - drawWidth / 2f, margin, pageWidth - margin - drawWidth);
+    }
+
+    private static void StampPartySignatureBox(
+        PdfDocument pdfDoc,
+        PdfCanvas canvas,
+        SignatureStampBoxDto box,
+        float boxX,
+        float boxY,
+        float drawWidth,
+        float boxHeight,
+        PdfFont? regularFont,
+        PdfFont? boldFont)
+    {
+        var borderColor = box.IsAutoEnforced ? new DeviceRgb(220, 38, 38) : new DeviceRgb(147, 197, 253);
+        var titleColor = box.IsAutoEnforced ? new DeviceRgb(185, 28, 28) : new DeviceRgb(30, 64, 175);
+
+        DrawSealFrame(canvas, boxX, boxY, drawWidth, boxHeight, borderColor);
+
+        var hasStrokes = !string.IsNullOrWhiteSpace(box.HandwrittenStrokesJson);
+        var hasImage = !string.IsNullOrWhiteSpace(box.HandwrittenSignatureImageBase64);
+        var methodLabel = PdfFontHelper.ResolveAuthMethodBadgeLabel(box.AuthMethod, box.IsAutoEnforced);
+        var signedAtLocal = box.SignedAt.AddHours(7);
+
+        if (hasStrokes)
+        {
+            DrawVectorStrokes(canvas, box.HandwrittenStrokesJson!, boxX + 2f, boxY + 16f, drawWidth - 4f, boxHeight - 18f);
+            DrawEmbeddedBadgeText(
+                pdfDoc,
+                canvas,
+                new PdfRectangle(boxX + 2f, boxY + 2f, drawWidth - 4f, 14f),
+                boldFont,
+                regularFont,
+                titleColor,
+                $"ĐÃ KÝ ({methodLabel}) • {signedAtLocal:dd/MM/yyyy HH:mm}",
+                null,
+                null);
+            return;
+        }
+
+        if (hasImage)
+        {
+            TryDrawRasterImage(canvas, box.HandwrittenSignatureImageBase64!, boxX + 2f, boxY + 16f, drawWidth - 4f, boxHeight - 18f);
+            DrawEmbeddedBadgeText(
+                pdfDoc,
+                canvas,
+                new PdfRectangle(boxX + 2f, boxY + 2f, drawWidth - 4f, 14f),
+                boldFont,
+                regularFont,
+                titleColor,
+                $"ĐÃ KÝ ({methodLabel}) • {signedAtLocal:dd/MM/yyyy HH:mm}",
+                null,
+                null);
+            return;
+        }
+
+        DrawEmbeddedBadgeText(
+            pdfDoc,
+            canvas,
+            new PdfRectangle(boxX + 4f, boxY + 2f, drawWidth - 8f, boxHeight - 4f),
+            boldFont,
+            regularFont,
+            titleColor,
+            $"ĐÃ KÝ SỐ ({methodLabel})",
+            box.FullName,
+            $"{signedAtLocal:dd/MM/yyyy HH:mm} (UTC+7)");
+    }
+
+    private static void StampPlatformSealBox(
+        PdfDocument pdfDoc,
+        PdfCanvas canvas,
+        float boxX,
+        float boxY,
+        float drawWidth,
+        float boxHeight,
+        PdfFont? regularFont,
+        PdfFont? boldFont)
+    {
+        DrawSealFrame(canvas, boxX, boxY, drawWidth, boxHeight, new DeviceRgb(59, 130, 246));
+        DrawEmbeddedBadgeText(
+            pdfDoc,
+            canvas,
+            new PdfRectangle(boxX + 4f, boxY + 2f, drawWidth - 8f, boxHeight - 4f),
+            boldFont,
+            regularFont,
+            new DeviceRgb(30, 58, 138),
+            "NIÊM PHONG PAdES X.509",
+            "TRUSTSIM PLATFORM",
+            $"{DateTime.UtcNow.AddHours(7):dd/MM/yyyy HH:mm} (UTC+7)");
+    }
+
+    private static void DrawSealFrame(PdfCanvas canvas, float boxX, float boxY, float drawWidth, float boxHeight, Color borderColor)
+    {
+        canvas.SaveState();
+        canvas.SetFillColor(new DeviceRgb(248, 250, 252));
+        canvas.SetStrokeColor(borderColor);
+        canvas.SetLineWidth(0.8f);
+        canvas.Rectangle(boxX, boxY, drawWidth, boxHeight);
+        canvas.FillStroke();
+        canvas.RestoreState();
+    }
+
+    private static void DrawEmbeddedBadgeText(
+        PdfDocument pdfDoc,
+        PdfCanvas canvas,
+        PdfRectangle rect,
+        PdfFont? boldFont,
+        PdfFont? regularFont,
+        Color titleColor,
+        string headline,
+        string? signerLine,
+        string? timestampLine)
+    {
+        var primaryFont = boldFont ?? regularFont;
+        var secondaryFont = regularFont ?? boldFont;
+        if (primaryFont == null || secondaryFont == null)
+        {
+            return;
+        }
+
+        using var layoutCanvas = new LayoutCanvas(canvas, rect);
+
+        if (string.IsNullOrWhiteSpace(signerLine) && string.IsNullOrWhiteSpace(timestampLine))
+        {
+            layoutCanvas.Add(new Paragraph(headline)
+                .SetFont(primaryFont)
+                .SetFontSize(6.2f)
+                .SetFontColor(titleColor)
+                .SetTextAlignment(TextAlignment.CENTER)
+                .SetMargin(0));
+            return;
+        }
+
+        layoutCanvas.Add(new Paragraph(headline)
+            .SetFont(primaryFont)
+            .SetFontSize(6.8f)
+            .SetFontColor(titleColor)
+            .SetTextAlignment(TextAlignment.CENTER)
+            .SetMarginTop(3f)
+            .SetMarginBottom(1f));
+
+        if (!string.IsNullOrWhiteSpace(signerLine))
+        {
+            layoutCanvas.Add(new Paragraph(signerLine)
+                .SetFont(primaryFont)
+                .SetFontSize(7.4f)
+                .SetFontColor(new DeviceRgb(15, 23, 42))
+                .SetTextAlignment(TextAlignment.CENTER)
+                .SetMargin(0));
+        }
+
+        if (!string.IsNullOrWhiteSpace(timestampLine))
+        {
+            layoutCanvas.Add(new Paragraph(timestampLine)
+                .SetFont(secondaryFont)
+                .SetFontSize(6.4f)
+                .SetFontColor(new DeviceRgb(71, 85, 105))
+                .SetTextAlignment(TextAlignment.CENTER)
+                .SetMarginTop(1f)
+                .SetMarginBottom(0));
+        }
+    }
+
+    private static PdfRectangle? FindBottomMostTextRect(PdfPage page, string pattern)
     {
         try
         {
@@ -338,7 +511,7 @@ public class PdfSigningService : IPdfSigningService
                 : dataUriOrBase64;
             var imgBytes = Convert.FromBase64String(base64Part);
             var imgData = ImageDataFactory.Create(imgBytes);
-            canvas.AddImageFittedIntoRectangle(imgData, new iText.Kernel.Geom.Rectangle(boxX, boxY, boxWidth, boxHeight), false);
+            canvas.AddImageFittedIntoRectangle(imgData, new PdfRectangle(boxX, boxY, boxWidth, boxHeight), false);
         }
         catch
         {

@@ -5,6 +5,7 @@ using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Features.Ai.DTOs.Requests;
 using TrustSimBackend.Application.Features.Ai.DTOs.Responses;
+using TrustSimBackend.Application.Features.Ai.Helpers;
 using TrustSimBackend.Domain.Entities.System;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
@@ -14,18 +15,18 @@ namespace TrustSimBackend.Application.Features.Ai.Commands;
 public class UploadDocumentCommandHandler : IRequestHandler<UploadDocumentCommand, IngestDocumentResponseDto>
 {
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IServiceProvider _serviceProvider;
+    private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly IPdfFontValidatorService _pdfFontValidatorService;
     private readonly ILogger<UploadDocumentCommandHandler> _logger;
 
     public UploadDocumentCommandHandler(
         IUnitOfWork unitOfWork,
-        IServiceProvider serviceProvider,
+        IServiceScopeFactory serviceScopeFactory,
         IPdfFontValidatorService pdfFontValidatorService,
         ILogger<UploadDocumentCommandHandler> logger)
     {
         _unitOfWork = unitOfWork;
-        _serviceProvider = serviceProvider;
+        _serviceScopeFactory = serviceScopeFactory;
         _pdfFontValidatorService = pdfFontValidatorService;
         _logger = logger;
     }
@@ -78,23 +79,12 @@ public class UploadDocumentCommandHandler : IRequestHandler<UploadDocumentComman
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         var docId = doc.Id;
-        _ = Task.Run(async () =>
-        {
-            using var scope = _serviceProvider.CreateScope();
-            var ingestionService = scope.ServiceProvider.GetRequiredService<IDocumentIngestionService>();
-            try
-            {
-                await ingestionService.IngestDocumentFromStreamAsync(docId, memoryStream, fileName, CancellationToken.None);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Background Ingestion thất bại cho tệp tải lên ID {DocumentId}", docId);
-            }
-            finally
-            {
-                await memoryStream.DisposeAsync();
-            }
-        });
+        _ = Task.Run(() => DocumentIngestionBackgroundHelper.RunScopedIngestionAsync(
+            _serviceScopeFactory,
+            _logger,
+            docId,
+            ingestionService => ingestionService.IngestDocumentFromStreamAsync(docId, memoryStream, fileName, CancellationToken.None),
+            cleanupAsync: () => memoryStream.DisposeAsync()));
 
         return new IngestDocumentResponseDto
         {

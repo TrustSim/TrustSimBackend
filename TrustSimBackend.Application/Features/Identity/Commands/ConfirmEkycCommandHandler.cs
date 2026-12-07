@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MediatR;
 using TrustSimBackend.Application.Common.Exceptions;
+using TrustSimBackend.Application.Features.Identity.Constants;
 using TrustSimBackend.Application.Features.Identity.DTOs.Requests;
 using TrustSimBackend.Application.Features.Identity.DTOs.Responses;
 using TrustSimBackend.Domain.Enums;
@@ -41,7 +42,25 @@ public class ConfirmEkycCommandHandler(IUnitOfWork unitOfWork) : IRequestHandler
         if (latest?.Id != verification.Id)
             throw new BadRequestException("Đã có hồ sơ mới hơn. Vui lòng xác nhận hồ sơ mới nhất.");
         if (await unitOfWork.Users.ExistsByIdentityNumberAsync(reviewed.IdentityNumber, user.Id, cancellationToken))
-            throw new BadRequestException("Thông tin định danh không thể sử dụng. Vui lòng liên hệ hỗ trợ.");
+        {
+            var rejectedAt = DateTime.UtcNow;
+            verification.VerificationStatus = VerificationStatus.REJECTED;
+            verification.VerificationMethod = "AUTOMATED_DUPLICATE_IDENTITY_CHECK";
+            verification.RejectionReason = IdentityRejectionMessages.DuplicateIdentitySubmitted;
+            verification.VerifiedAt = rejectedAt;
+            verification.ReviewVersion = Guid.NewGuid();
+            verification.UpdatedDate = rejectedAt;
+
+            profile.VerificationStatus = VerificationStatus.REJECTED;
+            profile.KycVersion = Guid.NewGuid();
+            profile.UpdatedDate = rejectedAt;
+
+            unitOfWork.Users.Update(user);
+            unitOfWork.IdentityVerifications.Update(verification);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+
+            throw new BadRequestException(IdentityRejectionMessages.DuplicateIdentitySubmitted);
+        }
         verification.ReviewedDataJson = JsonSerializer.Serialize(reviewed);
         verification.UserConfirmedAt = DateTime.UtcNow;
         verification.ReviewVersion = Guid.NewGuid();

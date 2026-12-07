@@ -7,6 +7,7 @@ using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 using TrustSimBackend.Application.Features.Trade.DTOs.Responses;
+using TrustSimBackend.Application.Features.Trade.Helpers;
 using TrustSimBackend.Domain.Entities.Trade;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
@@ -138,7 +139,7 @@ public class ContractsController : BaseApiController
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetLiquidationPreview([FromRoute] Guid tradeId)
     {
-        var result = await Mediator.Send(new GetLiquidationPreviewQuery(tradeId, CurrentUserId, IsAdmin));
+        var result = await Mediator.Send(new GetLiquidationPreviewQuery(tradeId, CurrentUserId, IsAdmin, IsConsultant));
         return Ok(ApiResponse<LiquidationPreviewDto>.SuccessResult(result, "Lấy nội dung xem trước biên bản thanh lý thành công."));
     }
 
@@ -161,10 +162,7 @@ public class ContractsController : BaseApiController
             return NotFound(ApiResponse<object>.FailureResult($"Không tìm thấy giao dịch chuyển nhượng có ID '{tradeId}'."));
         }
 
-        var isBuyer = trade.BuyerId == CurrentUserId;
-        var isSeller = trade.SellerId == CurrentUserId;
-
-        if (!isBuyer && !isSeller && !IsAdmin)
+        if (!SimTransferMappingHelper.HasProofReviewAccess(trade, CurrentUserId, IsAdmin, IsConsultant))
         {
             return StatusCode(StatusCodes.Status403Forbidden, 
                 ApiResponse<object>.FailureResult("Bạn không có quyền tải hoặc xem biên bản thanh lý của giao dịch này."));
@@ -386,6 +384,7 @@ public class ContractsController : BaseApiController
     [HttpPost("{tradeId:guid}/verify-integrity")]
     [Authorize]
     [ProducesResponseType(typeof(ApiResponse<VerifyContractIntegrityResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> VerifyIntegrity([FromRoute] Guid tradeId, [FromBody] VerifyContractIntegrityRequest request)
     {
@@ -394,6 +393,14 @@ public class ContractsController : BaseApiController
         if (trade == null)
         {
             return NotFound(ApiResponse<object>.FailureResult("Không tìm thấy giao dịch chuyển nhượng."));
+        }
+
+        var isBuyer = trade.BuyerId == CurrentUserId;
+        var isSeller = trade.SellerId == CurrentUserId;
+        if (!isBuyer && !isSeller && !IsAdmin)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden,
+                ApiResponse<object>.FailureResult("Bạn không có quyền xác minh toàn vẹn hợp đồng của giao dịch này."));
         }
 
         var contract = trade.TransferContract;
