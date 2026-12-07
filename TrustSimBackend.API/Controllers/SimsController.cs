@@ -174,6 +174,25 @@ public class SimsController : BaseApiController
     }
 
     /// <summary>
+    /// [Chủ sở hữu SIM / Admin] Cập nhật giá niêm yết cho số SIM đang thuộc quyền sở hữu
+    /// </summary>
+    [HttpPatch("{id:guid}/price")]
+    [Authorize]
+    [ProducesResponseType(typeof(ApiResponse<SimNumberDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdatePrice(
+        [FromRoute] Guid id,
+        [FromBody] UpdateSimPriceRequest request,
+        CancellationToken cancellationToken)
+    {
+        var command = new UpdateSimPriceCommand(id, request.Price, CurrentUserId, IsAdmin);
+        var result = await Mediator.Send(command, cancellationToken);
+        return Ok(ApiResponse<SimNumberDto>.SuccessResult(result, "Cập nhật giá niêm yết số SIM thành công."));
+    }
+
+    /// <summary>
     /// [Admin] Xóa (xóa mềm) số SIM khỏi hệ thống
     /// </summary>
     [HttpDelete("{id:guid}")]

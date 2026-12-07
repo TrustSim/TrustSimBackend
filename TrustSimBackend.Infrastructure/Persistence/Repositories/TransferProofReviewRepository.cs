@@ -7,6 +7,7 @@ using NpgsqlTypes;
 using TrustSimBackend.Domain.Entities.Trade;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
+using AuctionEntity = TrustSimBackend.Domain.Entities.Auctions.Auction;
 
 namespace TrustSimBackend.Infrastructure.Persistence.Repositories;
 
@@ -65,18 +66,46 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
         if (_dbContext.Database.IsRelational())
         {
             var (table, cols) = ResolveTransferProofMapping(_dbContext.Model);
+            var (auctionTable, auctionCols) = ResolveAuctionMapping(_dbContext.Model);
+
+            var auctionId = await _dbContext.TransferProofs
+                .AsNoTracking()
+                .Where(p => p.Id == proofId)
+                .Select(p => (Guid?)p.AuctionId)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (!auctionId.HasValue)
+            {
+                return new TransferProofAtomicTransitionResult(false, expectedVersion);
+            }
+
+            if (_dbContext.Database.CurrentTransaction != null)
+            {
+                var lockSql = $"SELECT \"{auctionCols.Id}\" FROM {auctionTable} WHERE \"{auctionCols.Id}\" = @p0 FOR UPDATE";
+                await _dbContext.Database.SqlQueryRaw<Guid>(
+                    lockSql,
+                    new NpgsqlParameter("p0", NpgsqlDbType.Uuid) { Value = auctionId.Value })
+                    .ToListAsync(cancellationToken);
+            }
+
             var sql = $"""
-                UPDATE {table}
+                UPDATE {table} p
                 SET "{cols.AssignedToUserId}" = @p0,
                     "{cols.ClaimedAt}" = @p1,
                     "{cols.ReviewDueAt}" = @p2,
                     "{cols.Version}" = "{cols.Version}" + 1,
                     "{cols.UpdatedDate}" = @p1,
                     "{cols.UpdatedBy}" = @p3
-                WHERE "{cols.Id}" = @p4
-                  AND "{cols.ProofStatus}" = @p5
-                  AND "{cols.AssignedToUserId}" IS NULL
-                  AND "{cols.Version}" = @p6
+                WHERE p."{cols.Id}" = @p4
+                  AND p."{cols.ProofStatus}" = @p5
+                  AND p."{cols.AssignedToUserId}" IS NULL
+                  AND p."{cols.Version}" = @p6
+                  AND EXISTS (
+                      SELECT 1
+                      FROM {auctionTable} a
+                      WHERE a."{auctionCols.Id}" = p."{cols.AuctionId}"
+                        AND (a."{auctionCols.AssignedProofReviewerId}" IS NULL OR a."{auctionCols.AssignedProofReviewerId}" = @p0)
+                  )
                 """;
 
             var parameters = new object[]
@@ -96,7 +125,53 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
                 return new TransferProofAtomicTransitionResult(false, expectedVersion);
             }
 
+            var syncAuctionSql = $"""
+                UPDATE {auctionTable}
+                SET "{auctionCols.AssignedProofReviewerId}" = @p0,
+                    "{auctionCols.ProofReviewClaimedAt}" = COALESCE("{auctionCols.ProofReviewClaimedAt}", @p1)
+                WHERE "{auctionCols.Id}" = @p2
+                """;
+
+            await _dbContext.Database.ExecuteSqlRawAsync(
+                syncAuctionSql,
+                new object[]
+                {
+                    new NpgsqlParameter("p0", NpgsqlDbType.Uuid) { Value = actorUserId },
+                    new NpgsqlParameter("p1", NpgsqlDbType.TimestampTz) { Value = utcClaimed },
+                    new NpgsqlParameter("p2", NpgsqlDbType.Uuid) { Value = auctionId.Value }
+                },
+                cancellationToken);
+
+            var syncSiblingsSql = $"""
+                UPDATE {table}
+                SET "{cols.AssignedToUserId}" = @p0,
+                    "{cols.ClaimedAt}" = @p1,
+                    "{cols.ReviewDueAt}" = @p2,
+                    "{cols.Version}" = "{cols.Version}" + 1,
+                    "{cols.UpdatedDate}" = @p1,
+                    "{cols.UpdatedBy}" = @p3
+                WHERE "{cols.AuctionId}" = @p4
+                  AND "{cols.Id}" <> @p5
+                  AND "{cols.ProofStatus}" = @p6
+                  AND "{cols.AssignedToUserId}" IS NULL
+                """;
+
+            await _dbContext.Database.ExecuteSqlRawAsync(
+                syncSiblingsSql,
+                new object[]
+                {
+                    new NpgsqlParameter("p0", NpgsqlDbType.Uuid) { Value = actorUserId },
+                    new NpgsqlParameter("p1", NpgsqlDbType.TimestampTz) { Value = utcClaimed },
+                    new NpgsqlParameter("p2", NpgsqlDbType.TimestampTz) { Value = utcDue },
+                    new NpgsqlParameter("p3", NpgsqlDbType.Text) { Value = actorDisplayName },
+                    new NpgsqlParameter("p4", NpgsqlDbType.Uuid) { Value = auctionId.Value },
+                    new NpgsqlParameter("p5", NpgsqlDbType.Uuid) { Value = proofId },
+                    new NpgsqlParameter("p6", NpgsqlDbType.Varchar) { Value = ProofStatus.PENDING.ToString() }
+                },
+                cancellationToken);
+
             DetachTrackedProof(proofId);
+            DetachTrackedAuction(auctionId.Value);
             await AppendEventInternalAsync(new TransferProofReviewEvent
             {
                 Id = Guid.NewGuid(),
@@ -126,12 +201,41 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
                 return new TransferProofAtomicTransitionResult(false, proof?.Version ?? expectedVersion);
             }
 
+            var auction = await _dbContext.Auctions.FirstOrDefaultAsync(a => a.Id == proof.AuctionId, cancellationToken);
+            if (auction != null && auction.AssignedProofReviewerId.HasValue && auction.AssignedProofReviewerId.Value != actorUserId)
+            {
+                return new TransferProofAtomicTransitionResult(false, proof.Version);
+            }
+
             proof.AssignedToUserId = actorUserId;
             proof.ClaimedAt = utcClaimed;
             proof.ReviewDueAt = utcDue;
             proof.Version = newVersion;
             proof.UpdatedDate = utcClaimed;
             proof.UpdatedBy = actorDisplayName;
+
+            if (auction != null)
+            {
+                auction.AssignedProofReviewerId = actorUserId;
+                auction.ProofReviewClaimedAt ??= utcClaimed;
+            }
+
+            var unassignedSiblings = await _dbContext.TransferProofs
+                .Where(p => p.AuctionId == proof.AuctionId
+                    && p.Id != proofId
+                    && p.ProofStatus == ProofStatus.PENDING
+                    && p.AssignedToUserId == null)
+                .ToListAsync(cancellationToken);
+
+            foreach (var sibling in unassignedSiblings)
+            {
+                sibling.AssignedToUserId = actorUserId;
+                sibling.ClaimedAt = utcClaimed;
+                sibling.ReviewDueAt = utcDue;
+                sibling.Version += 1;
+                sibling.UpdatedDate = utcClaimed;
+                sibling.UpdatedBy = actorDisplayName;
+            }
 
             _dbContext.TransferProofReviewEvents.Add(new TransferProofReviewEvent
             {
@@ -178,7 +282,7 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
         var currentSnapshot = await _dbContext.TransferProofs
             .AsNoTracking()
             .Where(p => p.Id == proofId)
-            .Select(p => new { p.ReviewDueAt, p.AssignedToUserId })
+            .Select(p => new { p.AuctionId, p.ReviewDueAt, p.AssignedToUserId })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (currentSnapshot == null || currentSnapshot.AssignedToUserId != expectedCurrentAssigneeId)
@@ -192,6 +296,7 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
         if (_dbContext.Database.IsRelational())
         {
             var (table, cols) = ResolveTransferProofMapping(_dbContext.Model);
+            var (auctionTable, auctionCols) = ResolveAuctionMapping(_dbContext.Model);
             var sql = utcNewDue.HasValue
                 ? $"""
                     UPDATE {table}
@@ -250,7 +355,70 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
                 return new TransferProofAtomicTransitionResult(false, expectedVersion);
             }
 
+            var syncAuctionSql = $"""
+                UPDATE {auctionTable}
+                SET "{auctionCols.AssignedProofReviewerId}" = @p0,
+                    "{auctionCols.ProofReviewClaimedAt}" = @p1
+                WHERE "{auctionCols.Id}" = @p2
+                """;
+            await _dbContext.Database.ExecuteSqlRawAsync(
+                syncAuctionSql,
+                new object[]
+                {
+                    new NpgsqlParameter("p0", NpgsqlDbType.Uuid) { Value = newAssigneeUserId },
+                    new NpgsqlParameter("p1", NpgsqlDbType.TimestampTz) { Value = utcNow },
+                    new NpgsqlParameter("p2", NpgsqlDbType.Uuid) { Value = currentSnapshot.AuctionId }
+                },
+                cancellationToken);
+
+            var syncSiblingsSql = utcNewDue.HasValue
+                ? $"""
+                    UPDATE {table}
+                    SET "{cols.AssignedToUserId}" = @p0,
+                        "{cols.ClaimedAt}" = @p1,
+                        "{cols.ReviewDueAt}" = @p2,
+                        "{cols.Version}" = "{cols.Version}" + 1,
+                        "{cols.UpdatedDate}" = @p1,
+                        "{cols.UpdatedBy}" = @p3
+                    WHERE "{cols.AuctionId}" = @p4
+                      AND "{cols.Id}" <> @p5
+                      AND "{cols.ProofStatus}" = @p6
+                    """
+                : $"""
+                    UPDATE {table}
+                    SET "{cols.AssignedToUserId}" = @p0,
+                        "{cols.ClaimedAt}" = @p1,
+                        "{cols.Version}" = "{cols.Version}" + 1,
+                        "{cols.UpdatedDate}" = @p1,
+                        "{cols.UpdatedBy}" = @p3
+                    WHERE "{cols.AuctionId}" = @p4
+                      AND "{cols.Id}" <> @p5
+                      AND "{cols.ProofStatus}" = @p6
+                    """;
+            var siblingParams = utcNewDue.HasValue
+                ? new object[]
+                {
+                    new NpgsqlParameter("p0", NpgsqlDbType.Uuid) { Value = newAssigneeUserId },
+                    new NpgsqlParameter("p1", NpgsqlDbType.TimestampTz) { Value = utcNow },
+                    new NpgsqlParameter("p2", NpgsqlDbType.TimestampTz) { Value = utcNewDue.Value },
+                    new NpgsqlParameter("p3", NpgsqlDbType.Text) { Value = actorDisplayName },
+                    new NpgsqlParameter("p4", NpgsqlDbType.Uuid) { Value = currentSnapshot.AuctionId },
+                    new NpgsqlParameter("p5", NpgsqlDbType.Uuid) { Value = proofId },
+                    new NpgsqlParameter("p6", NpgsqlDbType.Varchar) { Value = ProofStatus.PENDING.ToString() }
+                }
+                : new object[]
+                {
+                    new NpgsqlParameter("p0", NpgsqlDbType.Uuid) { Value = newAssigneeUserId },
+                    new NpgsqlParameter("p1", NpgsqlDbType.TimestampTz) { Value = utcNow },
+                    new NpgsqlParameter("p3", NpgsqlDbType.Text) { Value = actorDisplayName },
+                    new NpgsqlParameter("p4", NpgsqlDbType.Uuid) { Value = currentSnapshot.AuctionId },
+                    new NpgsqlParameter("p5", NpgsqlDbType.Uuid) { Value = proofId },
+                    new NpgsqlParameter("p6", NpgsqlDbType.Varchar) { Value = ProofStatus.PENDING.ToString() }
+                };
+            await _dbContext.Database.ExecuteSqlRawAsync(syncSiblingsSql, siblingParams, cancellationToken);
+
             DetachTrackedProof(proofId);
+            DetachTrackedAuction(currentSnapshot.AuctionId);
             await AppendEventInternalAsync(new TransferProofReviewEvent
             {
                 Id = Guid.NewGuid(),
@@ -296,6 +464,29 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
             proof.UpdatedDate = utcNow;
             proof.UpdatedBy = actorDisplayName;
 
+            var auction = await _dbContext.Auctions.FirstOrDefaultAsync(a => a.Id == proof.AuctionId, cancellationToken);
+            if (auction != null)
+            {
+                auction.AssignedProofReviewerId = newAssigneeUserId;
+                auction.ProofReviewClaimedAt = utcNow;
+            }
+
+            var siblingPending = await _dbContext.TransferProofs
+                .Where(p => p.AuctionId == proof.AuctionId && p.Id != proofId && p.ProofStatus == ProofStatus.PENDING)
+                .ToListAsync(cancellationToken);
+            foreach (var sibling in siblingPending)
+            {
+                sibling.AssignedToUserId = newAssigneeUserId;
+                sibling.ClaimedAt = utcNow;
+                if (utcNewDue.HasValue)
+                {
+                    sibling.ReviewDueAt = utcNewDue.Value;
+                }
+                sibling.Version += 1;
+                sibling.UpdatedDate = utcNow;
+                sibling.UpdatedBy = actorDisplayName;
+            }
+
             _dbContext.TransferProofReviewEvents.Add(new TransferProofReviewEvent
             {
                 Id = Guid.NewGuid(),
@@ -338,7 +529,7 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
         var currentSnapshot = await _dbContext.TransferProofs
             .AsNoTracking()
             .Where(p => p.Id == proofId)
-            .Select(p => new { p.AssignedToUserId, p.ReviewDueAt })
+            .Select(p => new { p.AuctionId, p.AssignedToUserId, p.ReviewDueAt })
             .FirstOrDefaultAsync(cancellationToken);
 
         if (currentSnapshot == null || !currentSnapshot.AssignedToUserId.HasValue)
@@ -349,6 +540,7 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
         if (_dbContext.Database.IsRelational())
         {
             var (table, cols) = ResolveTransferProofMapping(_dbContext.Model);
+            var (auctionTable, auctionCols) = ResolveAuctionMapping(_dbContext.Model);
             var sql = $"""
                 UPDATE {table}
                 SET "{cols.AssignedToUserId}" = NULL,
@@ -378,7 +570,44 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
                 return new TransferProofAtomicTransitionResult(false, expectedVersion);
             }
 
+            var syncAuctionSql = $"""
+                UPDATE {auctionTable}
+                SET "{auctionCols.AssignedProofReviewerId}" = NULL,
+                    "{auctionCols.ProofReviewClaimedAt}" = NULL
+                WHERE "{auctionCols.Id}" = @p0
+                """;
+            await _dbContext.Database.ExecuteSqlRawAsync(
+                syncAuctionSql,
+                new object[] { new NpgsqlParameter("p0", NpgsqlDbType.Uuid) { Value = currentSnapshot.AuctionId } },
+                cancellationToken);
+
+            var syncSiblingsSql = $"""
+                UPDATE {table}
+                SET "{cols.AssignedToUserId}" = NULL,
+                    "{cols.ClaimedAt}" = NULL,
+                    "{cols.ReviewDueAt}" = NULL,
+                    "{cols.Version}" = "{cols.Version}" + 1,
+                    "{cols.UpdatedDate}" = @p0,
+                    "{cols.UpdatedBy}" = @p1
+                WHERE "{cols.AuctionId}" = @p2
+                  AND "{cols.Id}" <> @p3
+                  AND "{cols.ProofStatus}" = @p4
+                  AND "{cols.AssignedToUserId}" IS NOT NULL
+                """;
+            await _dbContext.Database.ExecuteSqlRawAsync(
+                syncSiblingsSql,
+                new object[]
+                {
+                    new NpgsqlParameter("p0", NpgsqlDbType.TimestampTz) { Value = utcNow },
+                    new NpgsqlParameter("p1", NpgsqlDbType.Text) { Value = actorDisplayName },
+                    new NpgsqlParameter("p2", NpgsqlDbType.Uuid) { Value = currentSnapshot.AuctionId },
+                    new NpgsqlParameter("p3", NpgsqlDbType.Uuid) { Value = proofId },
+                    new NpgsqlParameter("p4", NpgsqlDbType.Varchar) { Value = ProofStatus.PENDING.ToString() }
+                },
+                cancellationToken);
+
             DetachTrackedProof(proofId);
+            DetachTrackedAuction(currentSnapshot.AuctionId);
             await AppendEventInternalAsync(new TransferProofReviewEvent
             {
                 Id = Guid.NewGuid(),
@@ -417,6 +646,29 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
             proof.Version = newVersion;
             proof.UpdatedDate = utcNow;
             proof.UpdatedBy = actorDisplayName;
+
+            var auction = await _dbContext.Auctions.FirstOrDefaultAsync(a => a.Id == proof.AuctionId, cancellationToken);
+            if (auction != null)
+            {
+                auction.AssignedProofReviewerId = null;
+                auction.ProofReviewClaimedAt = null;
+            }
+
+            var siblingPending = await _dbContext.TransferProofs
+                .Where(p => p.AuctionId == proof.AuctionId
+                    && p.Id != proofId
+                    && p.ProofStatus == ProofStatus.PENDING
+                    && p.AssignedToUserId != null)
+                .ToListAsync(cancellationToken);
+            foreach (var sibling in siblingPending)
+            {
+                sibling.AssignedToUserId = null;
+                sibling.ClaimedAt = null;
+                sibling.ReviewDueAt = null;
+                sibling.Version += 1;
+                sibling.UpdatedDate = utcNow;
+                sibling.UpdatedBy = actorDisplayName;
+            }
 
             _dbContext.TransferProofReviewEvents.Add(new TransferProofReviewEvent
             {
@@ -1399,6 +1651,16 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
         }
     }
 
+    private void DetachTrackedAuction(Guid auctionId)
+    {
+        var tracked = _dbContext.ChangeTracker.Entries<AuctionEntity>()
+            .FirstOrDefault(e => e.Entity.Id == auctionId);
+        if (tracked != null)
+        {
+            tracked.State = EntityState.Detached;
+        }
+    }
+
     private static DateTime EnsureUtc(DateTime dt) =>
         dt.Kind == DateTimeKind.Utc ? dt : DateTime.SpecifyKind(dt.ToUniversalTime(), DateTimeKind.Utc);
 
@@ -1410,6 +1672,7 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
 
     private sealed record TransferProofColumns(
         string Id,
+        string AuctionId,
         string ProofStatus,
         string RejectionReason,
         string VerifiedAt,
@@ -1426,6 +1689,11 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
         string UpdatedDate,
         string UpdatedBy);
 
+    private sealed record AuctionColumns(
+        string Id,
+        string AssignedProofReviewerId,
+        string ProofReviewClaimedAt);
+
     private static (string QualifiedTable, TransferProofColumns Columns) ResolveTransferProofMapping(IModel model)
     {
         var entityType = model.FindEntityType(typeof(TransferProof))
@@ -1439,6 +1707,7 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
 
         var cols = new TransferProofColumns(
             Id: Col(nameof(TransferProof.Id)),
+            AuctionId: Col(nameof(TransferProof.AuctionId)),
             ProofStatus: Col(nameof(TransferProof.ProofStatus)),
             RejectionReason: Col(nameof(TransferProof.RejectionReason)),
             VerifiedAt: Col(nameof(TransferProof.VerifiedAt)),
@@ -1454,6 +1723,25 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
             Version: Col(nameof(TransferProof.Version)),
             UpdatedDate: Col(nameof(TransferProof.UpdatedDate)),
             UpdatedBy: Col(nameof(TransferProof.UpdatedBy)));
+
+        return (FormatTable(tableName, schema), cols);
+    }
+
+    private static (string QualifiedTable, AuctionColumns Columns) ResolveAuctionMapping(IModel model)
+    {
+        var entityType = model.FindEntityType(typeof(AuctionEntity))
+            ?? throw new InvalidOperationException("Không tìm thấy EF Core metadata cho Auction.");
+        var tableName = entityType.GetTableName() ?? "auctions";
+        var schema = entityType.GetSchema();
+        var storeObject = StoreObjectIdentifier.Table(tableName, schema);
+
+        string Col(string prop) => entityType.FindProperty(prop)?.GetColumnName(storeObject)
+            ?? throw new InvalidOperationException($"Thiếu ánh xạ cột cho Auction.{prop}.");
+
+        var cols = new AuctionColumns(
+            Id: Col(nameof(AuctionEntity.Id)),
+            AssignedProofReviewerId: Col(nameof(AuctionEntity.AssignedProofReviewerId)),
+            ProofReviewClaimedAt: Col(nameof(AuctionEntity.ProofReviewClaimedAt)));
 
         return (FormatTable(tableName, schema), cols);
     }

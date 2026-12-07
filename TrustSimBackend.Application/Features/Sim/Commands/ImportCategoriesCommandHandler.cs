@@ -27,15 +27,22 @@ public class ImportCategoriesCommandHandler : IRequestHandler<ImportCategoriesCo
         _unitOfWork = unitOfWork;
     }
 
+    private const long MaxImportFileBytes = 20 * 1024 * 1024;
+
     public async Task<ImportResult<SimCategoryDto>> Handle(ImportCategoriesCommand request, CancellationToken cancellationToken)
     {
         if (request.File == null || request.File.Length == 0) throw new BadRequestException("File tải lên trống.");
+        if (request.File.Length > MaxImportFileBytes) throw new BadRequestException("Kích thước tệp import vượt quá giới hạn 20MB.");
+        var ext = Path.GetExtension(request.File.FileName)?.ToLowerInvariant();
+        if (!string.IsNullOrEmpty(ext) && ext != ".xlsx") throw new BadRequestException("Hệ thống chỉ hỗ trợ định dạng file Excel (.xlsx).");
+
         using var stream = request.File.OpenReadStream();
         var rows = await _excelService.ReadExcelAsync<CategoryExcelRow>(stream, cancellationToken: cancellationToken);
 
         var result = new ImportResult<SimCategoryDto> { TotalRows = rows.Count };
         var entities = new List<SimCategory>();
         var dtos = new List<SimCategoryDto>();
+        var seenCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int idx = 1;
 
         foreach (var r in rows)
@@ -49,7 +56,7 @@ public class ImportCategoriesCommandHandler : IRequestHandler<ImportCategoriesCo
             }
 
             var code = r.CategoryCode.Trim().ToUpperInvariant();
-            if (await _unitOfWork.SimCategories.ExistsByCodeAsync(code, cancellationToken: cancellationToken))
+            if (!seenCodes.Add(code) || await _unitOfWork.SimCategories.ExistsByCodeAsync(code, cancellationToken: cancellationToken))
             {
                 result.Errors.Add(new ImportRowError { RowIndex = idx, FieldName = "CategoryCode", ErrorMessage = $"Mã thể loại '{code}' đã tồn tại." });
                 result.FailedCount++;

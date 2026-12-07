@@ -1,7 +1,18 @@
 using TrustSimBackend.Domain.Entities.Identity;
+using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Filters;
 
 namespace TrustSimBackend.Domain.Repositories;
+
+/// <summary>
+/// Ảnh chụp trạng thái xác thực và phân quyền thực tế của tài khoản trong cơ sở dữ liệu.
+/// </summary>
+public sealed record UserAuthStatusSnapshot(
+    Guid Id,
+    bool IsActive,
+    bool IsDeleted,
+    UserRole Role,
+    string? SecurityStamp);
 
 /// <summary>
 /// Repository Interface quản lý truy xuất và lưu trữ thực thể UserAccount.
@@ -9,6 +20,7 @@ namespace TrustSimBackend.Domain.Repositories;
 public interface IUserAccountRepository
 {
     Task<UserAccount?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<UserAuthStatusSnapshot?> GetAuthStatusSnapshotAsync(Guid id, CancellationToken cancellationToken = default);
     Task<UserAccount?> GetByUserNameAsync(string userName, CancellationToken cancellationToken = default);
     Task<UserAccount?> GetByEmailAsync(string email, CancellationToken cancellationToken = default);
     Task<UserAccount?> GetByUserNameOrEmailAsync(string identifier, CancellationToken cancellationToken = default);

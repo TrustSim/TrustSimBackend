@@ -39,6 +39,7 @@ public class AuctionRepository : IAuctionRepository
                 .ThenInclude(p => p.UserAccount)
                     .ThenInclude(u => u!.Wallet)
             .Include(a => a.Bids)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(a => a.Id == id && !a.IsDeleted, cancellationToken);
     }
 
@@ -70,6 +71,7 @@ public class AuctionRepository : IAuctionRepository
                 .ThenInclude(p => p.UserAccount)
                     .ThenInclude(u => u!.Wallet)
             .Include(a => a.Bids)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(a => a.Id == id && !a.IsDeleted, cancellationToken);
     }
 
@@ -81,6 +83,7 @@ public class AuctionRepository : IAuctionRepository
             .Include(a => a.AuctionRule)
             .Include(a => a.Participants)
             .Include(a => a.Bids)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(a => a.AuctionCode == auctionCode && !a.IsDeleted, cancellationToken);
     }
 
@@ -97,6 +100,7 @@ public class AuctionRepository : IAuctionRepository
             .Include(a => a.AuctionRule)
             .Include(a => a.Participants)
             .Include(a => a.Bids)
+            .AsSplitQuery()
             .Where(a => !a.IsDeleted);
 
         if (!string.IsNullOrWhiteSpace(filter.Keyword))
@@ -397,6 +401,7 @@ public class AuctionRepository : IAuctionRepository
                 .ThenInclude(w => w!.Deposits)
             .Include(r => r.RunnerUpParticipant)
                 .ThenInclude(p => p!.Deposits)
+            .AsSplitQuery()
             .Where(r => 
                 (r.AuctionResultStatus == AuctionResultStatus.PENDING_PAYMENT && r.Winner != null && r.Winner.UserAccountId == userId) ||
                 (r.AuctionResultStatus == AuctionResultStatus.RUNNER_UP_PENDING && r.RunnerUpParticipant != null && r.RunnerUpParticipant.UserAccountId == userId) ||

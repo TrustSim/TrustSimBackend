@@ -46,12 +46,16 @@ public class WithdrawTransferProofCommandHandler : IRequestHandler<WithdrawTrans
 
     public async Task<SimTransferDetailsDto> Handle(WithdrawTransferProofCommand request, CancellationToken cancellationToken)
     {
-        var enforceStrict = request.ExpectedVersion.HasValue || (_settings?.EnforceStrictVersionAndAssignment ?? false);
+        var strictByConfig = _settings?.EnforceStrictVersionAndAssignment ?? false;
+        var normalizedExpectedVersion = !strictByConfig && request.ExpectedVersion == 0
+            ? (int?)null
+            : request.ExpectedVersion;
+        var enforceStrict = normalizedExpectedVersion.HasValue || strictByConfig;
         var now = _clock?.UtcNow ?? DateTime.UtcNow;
 
         if (enforceStrict)
         {
-            if (!request.ExpectedVersion.HasValue || request.ExpectedVersion.Value < 1)
+            if (!normalizedExpectedVersion.HasValue || normalizedExpectedVersion.Value < 1)
             {
                 throw new BadRequestException("Thiếu hoặc sai phiên bản hồ sơ (expectedVersion bắt buộc phải >= 1).");
             }

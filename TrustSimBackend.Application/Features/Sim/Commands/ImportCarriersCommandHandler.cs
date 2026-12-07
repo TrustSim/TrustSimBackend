@@ -25,15 +25,22 @@ public class ImportCarriersCommandHandler : IRequestHandler<ImportCarriersComman
         _unitOfWork = unitOfWork;
     }
 
+    private const long MaxImportFileBytes = 20 * 1024 * 1024;
+
     public async Task<ImportResult<SimCarrierDto>> Handle(ImportCarriersCommand request, CancellationToken cancellationToken)
     {
         if (request.File == null || request.File.Length == 0) throw new BadRequestException("File tải lên trống.");
+        if (request.File.Length > MaxImportFileBytes) throw new BadRequestException("Kích thước tệp import vượt quá giới hạn 20MB.");
+        var ext = Path.GetExtension(request.File.FileName)?.ToLowerInvariant();
+        if (!string.IsNullOrEmpty(ext) && ext != ".xlsx") throw new BadRequestException("Hệ thống chỉ hỗ trợ định dạng file Excel (.xlsx).");
+
         using var stream = request.File.OpenReadStream();
         var rows = await _excelService.ReadExcelAsync<CarrierExcelRow>(stream, cancellationToken: cancellationToken);
 
         var result = new ImportResult<SimCarrierDto> { TotalRows = rows.Count };
         var entities = new List<SimCarrier>();
         var dtos = new List<SimCarrierDto>();
+        var seenCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int idx = 1;
 
         foreach (var r in rows)
@@ -47,7 +54,7 @@ public class ImportCarriersCommandHandler : IRequestHandler<ImportCarriersComman
             }
 
             var code = r.CarrierCode.Trim().ToUpper();
-            if (await _unitOfWork.SimCarriers.ExistsByCodeAsync(code, cancellationToken: cancellationToken))
+            if (!seenCodes.Add(code) || await _unitOfWork.SimCarriers.ExistsByCodeAsync(code, cancellationToken: cancellationToken))
             {
                 result.Errors.Add(new ImportRowError { RowIndex = idx, FieldName = "CarrierCode", ErrorMessage = $"Mã nhà mạng '{code}' đã tồn tại." });
                 result.FailedCount++;

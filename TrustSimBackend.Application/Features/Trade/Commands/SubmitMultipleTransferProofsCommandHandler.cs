@@ -31,6 +31,8 @@ public class SubmitMultipleTransferProofsCommandHandler :
     private readonly INotificationService _notificationService;
     private readonly IAuctionDelayQueueService _delayQueue;
     private readonly TradeDeadlineSettings _deadlineSettings;
+    private readonly TransferProofReviewSettings _reviewSettings;
+    private readonly ISystemClock? _clock;
     private readonly ILogger<SubmitMultipleTransferProofsCommandHandler> _logger;
 
     public SubmitMultipleTransferProofsCommandHandler(
@@ -39,13 +41,17 @@ public class SubmitMultipleTransferProofsCommandHandler :
         INotificationService notificationService,
         IAuctionDelayQueueService delayQueue,
         IOptions<TradeDeadlineSettings> deadlineOptions,
-        ILogger<SubmitMultipleTransferProofsCommandHandler> logger)
+        ILogger<SubmitMultipleTransferProofsCommandHandler> logger,
+        IOptions<TransferProofReviewSettings>? reviewOptions = null,
+        ISystemClock? clock = null)
     {
         _unitOfWork = unitOfWork;
         _cloudStorageService = cloudStorageService;
         _notificationService = notificationService;
         _delayQueue = delayQueue;
         _deadlineSettings = deadlineOptions.Value;
+        _reviewSettings = reviewOptions?.Value ?? new TransferProofReviewSettings();
+        _clock = clock;
         _logger = logger;
     }
 
@@ -253,6 +259,12 @@ public class SubmitMultipleTransferProofsCommandHandler :
             throw new BadRequestException("Hiện đang có bộ bằng chứng chờ duyệt. Vui lòng thu hồi bộ bằng chứng đang chờ trước khi tải lên bằng chứng mới.");
         }
 
+        var nowUtc = _clock?.UtcNow ?? DateTime.UtcNow;
+        var assignedReviewerId = trade.Auction?.AssignedProofReviewerId;
+        var slaHours = _reviewSettings.GetValidatedSlaHours();
+        var claimedAtUtc = assignedReviewerId.HasValue ? nowUtc : (DateTime?)null;
+        var reviewDueAtUtc = assignedReviewerId.HasValue ? nowUtc.AddHours(slaHours) : (DateTime?)null;
+
         var proof = new TransferProof
         {
             Id = Guid.NewGuid(),
@@ -263,8 +275,37 @@ public class SubmitMultipleTransferProofsCommandHandler :
             ProofStatus = ProofStatus.PENDING,
             ProofType = proofType,
             VerifiedAt = null,
-            IdempotencyKey = idempotencyKey
+            IdempotencyKey = idempotencyKey,
+            AssignedToUserId = assignedReviewerId,
+            ClaimedAt = claimedAtUtc,
+            ReviewDueAt = reviewDueAtUtc
         };
+
+        if (assignedReviewerId.HasValue)
+        {
+            var reviewerAccount = _unitOfWork.Users != null
+                ? await _unitOfWork.Users.GetByIdAsync(assignedReviewerId.Value, cancellationToken)
+                : trade.Auction?.AssignedProofReviewer;
+            var reviewerName = TransferProofReviewStateMapper.ResolveDisplayName(reviewerAccount, assignedReviewerId.Value);
+
+            proof.AddReviewEvent(new TransferProofReviewEvent
+            {
+                Id = Guid.NewGuid(),
+                TransferProofId = proof.Id,
+                ActorUserId = assignedReviewerId.Value,
+                ActorDisplayNameSnapshot = reviewerName.Length <= 200 ? reviewerName : reviewerName[..200],
+                Action = TransferProofReviewAction.CLAIMED,
+                Reason = "Tự động gán cho nhân viên đang phụ trách duyệt phiên đấu giá.",
+                FromStatus = ProofStatus.PENDING,
+                ToStatus = ProofStatus.PENDING,
+                FromAssigneeUserId = null,
+                ToAssigneeUserId = assignedReviewerId.Value,
+                OldReviewDueAt = null,
+                NewReviewDueAt = reviewDueAtUtc,
+                ProofVersion = proof.Version,
+                OccurredAtUtc = nowUtc
+            });
+        }
 
         var sortOrder = 0;
         foreach (var file in files)
@@ -374,18 +415,14 @@ public class SubmitMultipleTransferProofsCommandHandler :
                 sendEmail: false,
                 cancellationToken: cancellationToken);
 
-            await _notificationService.SendNotificationToRolesAsync(
-                new[] { UserRole.ADMIN, UserRole.CONSULTANT },
-                NotificationType.TRANSFER_PROOF_SUBMITTED,
+            await NotifyReviewersAsync(
+                trade,
+                proof,
+                submitterId,
                 "Hồ sơ sang tên SIM mới cần kiểm duyệt",
                 $"Người bán đã nộp {imageCount} ảnh biên bản sang tên cho SIM {phone} (Mã GD: {trade.TradeTransactionCode}). Vui lòng kiểm tra và duyệt hồ sơ.",
-                actionUrl: $"/transfer-review?tradeId={trade.Id}",
-                referenceType: "TradeTransaction",
-                referenceId: trade.Id,
-                metadata: metadata,
-                sendEmail: false,
-                excludeUserId: submitterId,
-                cancellationToken: cancellationToken);
+                metadata,
+                cancellationToken);
         }
         else
         {
@@ -401,18 +438,67 @@ public class SubmitMultipleTransferProofsCommandHandler :
                 sendEmail: false,
                 cancellationToken: cancellationToken);
 
-            await _notificationService.SendNotificationToRolesAsync(
-                new[] { UserRole.ADMIN, UserRole.CONSULTANT },
-                NotificationType.TRANSFER_PROOF_SUBMITTED,
+            await NotifyReviewersAsync(
+                trade,
+                proof,
+                submitterId,
                 "Ảnh nghiệm thu SIM mới cần duyệt & giải ngân",
                 $"Người mua đã nộp {imageCount} ảnh nghiệm thu cho SIM {phone} (Mã GD: {trade.TradeTransactionCode}). Vui lòng kiểm duyệt để niêm phong VB 3 và giải ngân Escrow.",
-                actionUrl: $"/transfer-review?tradeId={trade.Id}",
+                metadata,
+                cancellationToken);
+        }
+    }
+
+    private async Task NotifyReviewersAsync(
+        TradeTransaction trade,
+        TransferProof proof,
+        Guid submitterId,
+        string title,
+        string content,
+        object metadata,
+        CancellationToken cancellationToken)
+    {
+        var actionUrl = $"/transfer-review?tradeId={trade.Id}";
+        if (proof.AssignedToUserId.HasValue && proof.AssignedToUserId.Value != submitterId)
+        {
+            await _notificationService.SendNotificationAsync(
+                proof.AssignedToUserId.Value,
+                NotificationType.TRANSFER_PROOF_SUBMITTED,
+                title,
+                content,
+                actionUrl: actionUrl,
+                referenceType: "TradeTransaction",
+                referenceId: trade.Id,
+                metadata: metadata,
+                sendEmail: false,
+                cancellationToken: cancellationToken);
+
+            await _notificationService.SendNotificationToRolesAsync(
+                new[] { UserRole.ADMIN },
+                NotificationType.TRANSFER_PROOF_SUBMITTED,
+                title,
+                content,
+                actionUrl: actionUrl,
                 referenceType: "TradeTransaction",
                 referenceId: trade.Id,
                 metadata: metadata,
                 sendEmail: false,
                 excludeUserId: submitterId,
                 cancellationToken: cancellationToken);
+            return;
         }
+
+        await _notificationService.SendNotificationToRolesAsync(
+            new[] { UserRole.ADMIN, UserRole.CONSULTANT },
+            NotificationType.TRANSFER_PROOF_SUBMITTED,
+            title,
+            content,
+            actionUrl: actionUrl,
+            referenceType: "TradeTransaction",
+            referenceId: trade.Id,
+            metadata: metadata,
+            sendEmail: false,
+            excludeUserId: submitterId,
+            cancellationToken: cancellationToken);
     }
 }

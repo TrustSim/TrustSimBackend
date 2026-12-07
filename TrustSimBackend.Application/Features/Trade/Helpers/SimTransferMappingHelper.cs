@@ -78,6 +78,27 @@ public static class SimTransferMappingHelper
             IsPriority: proof.IsPriority);
     }
 
+    public static bool HasProofReviewAccess(TradeTransaction trade, Guid userId, bool isAdmin, bool isConsultant)
+    {
+        if (isAdmin || trade.BuyerId == userId || trade.SellerId == userId)
+        {
+            return true;
+        }
+
+        if (!isConsultant || userId == Guid.Empty)
+        {
+            return false;
+        }
+
+        if (trade.Auction?.AssignedProofReviewerId.HasValue == true)
+        {
+            return trade.Auction.AssignedProofReviewerId.Value == userId;
+        }
+
+        return GetMergedProofs(trade)
+            .Any(p => p.ProofStatus == ProofStatus.PENDING && p.AssignedToUserId == userId);
+    }
+
     public static SimTransferDetailsDto BuildSimTransferDetailsDto(
         TradeTransaction trade,
         Guid currentUserId,

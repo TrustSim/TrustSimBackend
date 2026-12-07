@@ -48,6 +48,29 @@ public class TransferProofReviewAssignmentHandlers :
         var nowUtc = _clock.UtcNow;
         var dueAtUtc = nowUtc.AddHours(slaHours);
 
+        var current = await _unitOfWork.TransferProofReviews.GetProofFreshNoTrackingAsync(request.ProofId, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy bộ bằng chứng có ID '{request.ProofId}'.");
+        var trade = _unitOfWork.TradeTransactions != null
+            ? await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(current.AuctionId, cancellationToken)
+            : null;
+        TransferProofReviewStateMapper.EnsureNoConflictOfInterest(
+            request.ActorUserId,
+            trade,
+            current,
+            "nhận xử lý hồ sơ bằng chứng");
+
+        if (current.Auction?.AssignedProofReviewerId is { } existingAuctionReviewerId
+            && existingAuctionReviewerId != request.ActorUserId)
+        {
+            await ThrowFreshStaffConflictAsync(
+                request.ProofId,
+                request.ActorUserId,
+                request.IsAdmin,
+                request.IsConsultant,
+                "Phiên đấu giá này đã được nhân viên khác nhận duyệt (Claim).",
+                cancellationToken);
+        }
+
         var actor = await _unitOfWork.Users.GetByIdAsync(request.ActorUserId, cancellationToken);
         var actorName = TransferProofReviewStateMapper.ResolveDisplayName(actor, request.ActorUserId);
 
@@ -147,6 +170,20 @@ public class TransferProofReviewAssignmentHandlers :
             throw new NotFoundException($"Không tìm thấy bộ bằng chứng có ID '{request.ProofId}'.");
         }
 
+        var trade = _unitOfWork.TradeTransactions != null
+            ? await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(current.AuctionId, cancellationToken)
+            : null;
+        TransferProofReviewStateMapper.EnsureNoConflictOfInterest(
+            request.ActorUserId,
+            trade,
+            current,
+            "điều phối hồ sơ bằng chứng");
+        TransferProofReviewStateMapper.EnsureNoConflictOfInterest(
+            request.AssigneeUserId,
+            trade,
+            current,
+            "được chuyển giao xử lý hồ sơ bằng chứng");
+
         if (current.ProofStatus != ProofStatus.PENDING
             || !current.AssignedToUserId.HasValue
             || current.AssignedToUserId.Value == request.AssigneeUserId
@@ -227,6 +264,17 @@ public class TransferProofReviewAssignmentHandlers :
         var reason = ValidateRequiredReason(request.Reason, "Lý do mở khóa hồ sơ");
         var nowUtc = _clock.UtcNow;
 
+        var current = await _unitOfWork.TransferProofReviews.GetProofFreshNoTrackingAsync(request.ProofId, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy bộ bằng chứng có ID '{request.ProofId}'.");
+        var trade = _unitOfWork.TradeTransactions != null
+            ? await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(current.AuctionId, cancellationToken)
+            : null;
+        TransferProofReviewStateMapper.EnsureNoConflictOfInterest(
+            request.ActorUserId,
+            trade,
+            current,
+            "mở khóa hồ sơ bằng chứng");
+
         var actor = await _unitOfWork.Users.GetByIdAsync(request.ActorUserId, cancellationToken);
         var actorName = TransferProofReviewStateMapper.ResolveDisplayName(actor, request.ActorUserId);
 
@@ -287,6 +335,17 @@ public class TransferProofReviewAssignmentHandlers :
         var expectedVersion = ValidateExpectedVersion(request.ExpectedVersion);
         var reason = ValidateRequiredReason(request.Reason, "Lý do thay đổi mức ưu tiên");
         var nowUtc = _clock.UtcNow;
+
+        var current = await _unitOfWork.TransferProofReviews.GetProofFreshNoTrackingAsync(request.ProofId, cancellationToken)
+            ?? throw new NotFoundException($"Không tìm thấy bộ bằng chứng có ID '{request.ProofId}'.");
+        var trade = _unitOfWork.TradeTransactions != null
+            ? await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(current.AuctionId, cancellationToken)
+            : null;
+        TransferProofReviewStateMapper.EnsureNoConflictOfInterest(
+            request.ActorUserId,
+            trade,
+            current,
+            "thay đổi mức ưu tiên hồ sơ bằng chứng");
 
         var actor = await _unitOfWork.Users.GetByIdAsync(request.ActorUserId, cancellationToken);
         var actorName = TransferProofReviewStateMapper.ResolveDisplayName(actor, request.ActorUserId);
@@ -357,6 +416,15 @@ public class TransferProofReviewAssignmentHandlers :
             throw new NotFoundException($"Không tìm thấy bộ bằng chứng có ID '{request.ProofId}'.");
         }
 
+        var trade = _unitOfWork.TradeTransactions != null
+            ? await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(proof.AuctionId, cancellationToken)
+            : null;
+        TransferProofReviewStateMapper.EnsureNoConflictOfInterest(
+            request.ActorUserId,
+            trade,
+            proof,
+            "mở xử lý hồ sơ bằng chứng");
+
         var actor = await _unitOfWork.Users.GetByIdAsync(request.ActorUserId, cancellationToken);
         var actorName = TransferProofReviewStateMapper.ResolveDisplayName(actor, request.ActorUserId);
         var nowUtc = _clock.UtcNow;
@@ -377,7 +445,6 @@ public class TransferProofReviewAssignmentHandlers :
             "[ProofReview] Action=OPENED ProofId={ProofId} ActorId={ActorId} OpenRequestId={OpenRequestId} Version={Version} Created={Created}",
             proof.Id, request.ActorUserId, request.OpenRequestId, proof.Version, created);
 
-        var trade = await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(proof.AuctionId, cancellationToken);
         var (events, totalEvents) = await _unitOfWork.TransferProofReviews.GetEventsPagedAsync(proof.Id, 1, 20, cancellationToken);
 
         return TransferProofReviewStateMapper.MapToDetailDto(

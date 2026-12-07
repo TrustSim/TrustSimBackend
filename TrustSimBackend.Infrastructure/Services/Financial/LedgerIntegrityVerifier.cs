@@ -37,15 +37,48 @@ public class LedgerIntegrityVerifier : ILedgerIntegrityVerifier
         int limit = 10000,
         CancellationToken cancellationToken = default)
     {
+        var entries = await _unitOfWork.LedgerEntries.GetAllOrderedBySequenceAsync(fromSequence, limit, cancellationToken);
+        return await EvaluateChainEntriesAsync(entries, cancellationToken);
+    }
+
+    public async Task<LedgerIntegrityReportDto> SimulateTamperedChainVerifyAsync(
+        long targetSequence,
+        decimal tamperedAmount,
+        CancellationToken cancellationToken = default)
+    {
+        var entries = await _unitOfWork.LedgerEntries.GetAllOrderedBySequenceAsync(1, 10000, cancellationToken);
+        var clonedEntries = entries.Select(entry => entry.SequenceNumber == targetSequence
+            ? new LedgerEntry
+            {
+                Id = entry.Id,
+                JournalId = entry.JournalId,
+                WalletId = entry.WalletId,
+                AccountType = entry.AccountType,
+                EntryType = entry.EntryType,
+                Amount = tamperedAmount,
+                SequenceNumber = entry.SequenceNumber,
+                PrevHash = entry.PrevHash,
+                EntryHash = entry.EntryHash,
+                Signature = entry.Signature,
+                CreatedAt = entry.CreatedAt,
+                Description = entry.Description
+            }
+            : entry).ToList();
+
+        return await EvaluateChainEntriesAsync(clonedEntries, cancellationToken);
+    }
+
+    private async Task<LedgerIntegrityReportDto> EvaluateChainEntriesAsync(
+        IReadOnlyList<LedgerEntry> entries,
+        CancellationToken cancellationToken)
+    {
         var sw = Stopwatch.StartNew();
         var report = new LedgerIntegrityReportDto
         {
             IsChainValid = true,
-            IsSignatureValid = true
+            IsSignatureValid = true,
+            TotalEntriesScanned = entries.Count
         };
-
-        var entries = await _unitOfWork.LedgerEntries.GetAllOrderedBySequenceAsync(fromSequence, limit, cancellationToken);
-        report.TotalEntriesScanned = entries.Count;
 
         if (entries.Count == 0)
         {
@@ -164,6 +197,7 @@ public class LedgerIntegrityVerifier : ILedgerIntegrityVerifier
         decimal totalPlatformEscrow2030 = 0;
         decimal totalPlatformFee4010 = 0;
         decimal totalPlatformPenalty4020 = 0;
+        decimal totalAdminAdjustment5010 = 0;
 
         foreach (var entry in allEntries)
         {
@@ -194,6 +228,11 @@ public class LedgerIntegrityVerifier : ILedgerIntegrityVerifier
 
                 case FinancialAccountType.PLATFORM_PENALTY_REVENUE:
                     totalPlatformPenalty4020 += delta;
+                    break;
+
+                case FinancialAccountType.ADMIN_ADJUSTMENT:
+                    // TK 5010 là Chi phí/Điều chỉnh quản trị: Debit tăng (+), Credit giảm (-)
+                    totalAdminAdjustment5010 += entry.EntryType == LedgerEntryType.DEBIT ? entry.Amount : -entry.Amount;
                     break;
             }
         }
@@ -267,11 +306,10 @@ public class LedgerIntegrityVerifier : ILedgerIntegrityVerifier
         }
 
         // Kiểm tra phương trình kế toán toàn sàn:
-        // TK 1010 (Tài sản thực tế tại Bank) == Tổng nợ khách hàng (2010 + 2020 + 2030) + Lợi nhuận sàn còn lại (4010 + 4020)
-        // (Tài sản = Nợ phải trả + Vốn chủ sở hữu / Doanh thu giữ lại)
+        // TK 1010 (Tài sản thực tế tại Bank) + TK 5010 (Chi phí điều chỉnh quản trị) == Tổng nợ khách hàng (2010 + 2020 + 2030) + Lợi nhuận sàn còn lại (4010 + 4020)
         var totalCustomerFunds = totalUserAvailable2010 + totalUserLocked2020 + totalPlatformEscrow2030;
         var totalRetainedProfit = totalPlatformFee4010 + totalPlatformPenalty4020;
-        report.IsAccountingEquationBalanced = Math.Abs(totalPlatformBank1010 - (totalCustomerFunds + totalRetainedProfit)) < 0.01m;
+        report.IsAccountingEquationBalanced = Math.Abs((totalPlatformBank1010 + totalAdminAdjustment5010) - (totalCustomerFunds + totalRetainedProfit)) < 0.01m;
 
         return report;
     }

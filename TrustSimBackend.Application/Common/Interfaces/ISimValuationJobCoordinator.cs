@@ -22,6 +22,12 @@ public interface ISimValuationJobCoordinator
         Guid? currentUserId,
         CancellationToken cancellationToken = default);
 
+    Task EnsureJobAccessAsync(
+        Guid jobId,
+        Guid? callerUserId,
+        bool isAdmin,
+        CancellationToken cancellationToken = default);
+
     IAsyncEnumerable<SimValuationProgressEvent> StreamJobEventsAsync(
         Guid jobId,
         CancellationToken cancellationToken = default);

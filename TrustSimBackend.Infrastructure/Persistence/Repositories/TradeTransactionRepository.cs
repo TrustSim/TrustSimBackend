@@ -106,7 +106,8 @@ public class TradeTransactionRepository : ITradeTransactionRepository
                 .ThenInclude(c => c!.DigitalSignatures)
             .Include(t => t.SimTransfer)
                 .ThenInclude(st => st!.TransferProofs)
-                    .ThenInclude(tp => tp.Images);
+                    .ThenInclude(tp => tp.Images)
+            .AsSplitQuery();
     }
 
     public async Task<TradeTransaction?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
@@ -265,6 +266,7 @@ public class TradeTransactionRepository : ITradeTransactionRepository
             .Include(t => t.SimTransfer)
                 .ThenInclude(st => st!.TransferProofs)
                     .ThenInclude(tp => tp.Images)
+            .AsSplitQuery()
             .Where(t => t.SimTransfer != null &&
                 t.SimTransfer.SimTransferStatus != SimTransferStatus.COMPLETED &&
                 t.SimTransfer.SimTransferStatus != SimTransferStatus.CANCELLED &&

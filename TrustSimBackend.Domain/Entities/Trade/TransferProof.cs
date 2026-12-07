@@ -85,4 +85,17 @@ public class TransferProof : AuditableEntity
 
         _images.Add(image);
     }
+
+    /// <summary>
+    /// Bổ sung sự kiện kiểm toán duyệt hồ sơ (chống trùng lặp theo Id và instance).
+    /// </summary>
+    public void AddReviewEvent(TransferProofReviewEvent reviewEvent)
+    {
+        if (_reviewEvents.Any(e => e.Id == reviewEvent.Id) || _reviewEvents.Contains(reviewEvent))
+        {
+            return;
+        }
+
+        _reviewEvents.Add(reviewEvent);
+    }
 }

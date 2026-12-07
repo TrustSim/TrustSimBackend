@@ -22,32 +22,54 @@ public class BroadcastNotificationCommandHandler : IRequestHandler<BroadcastNoti
 
     public async Task<int> Handle(BroadcastNotificationCommand request, CancellationToken cancellationToken)
     {
-        var filter = new AdminUsersQueryFilter
+        const int pageSize = 5000;
+        var pageIndex = 1;
+        var totalSent = 0;
+        var trimmedTitle = request.Title.Trim();
+        var trimmedContent = request.Content.Trim();
+
+        while (true)
         {
-            Role = request.TargetRole,
-            IsActive = true,
-            PageIndex = 1,
-            PageSize = 100000
-        };
+            var filter = new AdminUsersQueryFilter
+            {
+                Role = request.TargetRole,
+                IsActive = true,
+                PageIndex = pageIndex,
+                PageSize = pageSize
+            };
 
-        var (users, _) = await _unitOfWork.Users.GetPagedAsync(
-            filter,
-            cancellationToken: cancellationToken);
+            var (users, totalCount) = await _unitOfWork.Users.GetPagedAsync(
+                filter,
+                cancellationToken: cancellationToken);
 
-        if (!users.Any()) return 0;
+            if (!users.Any())
+            {
+                break;
+            }
 
-        var notifications = users.Select(u => new Notification
-        {
-            Id = Guid.NewGuid(),
-            UserId = u.Id,
-            Title = request.Title.Trim(),
-            Content = request.Content.Trim(),
-            ActionUrl = request.ActionUrl,
-            IsRead = false,
-            CreatedDate = DateTime.UtcNow
-        }).ToList();
+            var now = DateTime.UtcNow;
+            var notifications = users.Select(u => new Notification
+            {
+                Id = Guid.NewGuid(),
+                UserId = u.Id,
+                Title = trimmedTitle,
+                Content = trimmedContent,
+                ActionUrl = request.ActionUrl,
+                IsRead = false,
+                CreatedDate = now
+            }).ToList();
 
-        await _bulkDataService.BulkInsertAsync(notifications, cancellationToken: cancellationToken);
-        return notifications.Count;
+            await _bulkDataService.BulkInsertAsync(notifications, cancellationToken: cancellationToken);
+            totalSent += notifications.Count;
+
+            if (pageIndex * pageSize >= totalCount || users.Count < pageSize)
+            {
+                break;
+            }
+
+            pageIndex++;
+        }
+
+        return totalSent;
     }
 }

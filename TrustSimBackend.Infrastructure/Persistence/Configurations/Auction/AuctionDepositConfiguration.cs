@@ -18,7 +18,8 @@ public class AuctionDepositConfiguration : IEntityTypeConfiguration<AuctionDepos
                .IsRequired()
                .HasConversion<string>()
                .HasMaxLength(30)
-               .HasDefaultValue(DepositType.INITIAL);
+               .HasDefaultValue(DepositType.INITIAL)
+               .HasSentinel(DepositType.INITIAL);
 
         builder.Property(x => x.DepositStatus)
                .IsRequired()

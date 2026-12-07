@@ -36,6 +36,11 @@ public class ImportSimsCommandHandler : IRequestHandler<ImportSimsCommand, Impor
             throw new BadRequestException("File tải lên trống hoặc không hợp lệ.");
         }
 
+        if (request.File.Length > 20 * 1024 * 1024)
+        {
+            throw new BadRequestException("Kích thước tệp import vượt quá giới hạn 20MB.");
+        }
+
         var ext = Path.GetExtension(request.File.FileName).ToLower();
         if (ext != ".xlsx" && ext != ".csv")
         {
@@ -214,19 +219,30 @@ public class ImportSimsCommandHandler : IRequestHandler<ImportSimsCommand, Impor
             });
         }
 
-        // Thực thi Bulk Insert siêu tốc bằng EFCore.BulkExtensions
+        // Thực thi Bulk Insert nguyên tử trong cùng 1 transaction cho cả 3 bảng
         if (simEntitiesToInsert.Any())
         {
-            await _bulkDataService.BulkInsertAsync(simEntitiesToInsert, cancellationToken: cancellationToken);
-
-            if (ownershipsToInsert.Any())
+            await _unitOfWork.BeginTransactionAsync(cancellationToken);
+            try
             {
-                await _bulkDataService.BulkInsertAsync(ownershipsToInsert, cancellationToken: cancellationToken);
+                await _bulkDataService.BulkInsertAsync(simEntitiesToInsert, cancellationToken: cancellationToken);
+
+                if (ownershipsToInsert.Any())
+                {
+                    await _bulkDataService.BulkInsertAsync(ownershipsToInsert, cancellationToken: cancellationToken);
+                }
+
+                if (categoryMappingsToInsert.Any())
+                {
+                    await _bulkDataService.BulkInsertAsync(categoryMappingsToInsert, cancellationToken: cancellationToken);
+                }
+
+                await _unitOfWork.CommitTransactionAsync(cancellationToken);
             }
-
-            if (categoryMappingsToInsert.Any())
+            catch
             {
-                await _bulkDataService.BulkInsertAsync(categoryMappingsToInsert, cancellationToken: cancellationToken);
+                await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+                throw;
             }
         }
 

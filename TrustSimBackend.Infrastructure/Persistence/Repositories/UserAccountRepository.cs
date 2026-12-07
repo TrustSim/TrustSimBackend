@@ -29,6 +29,16 @@ public class UserAccountRepository : IUserAccountRepository
             .FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
     }
 
+    public async Task<UserAuthStatusSnapshot?> GetAuthStatusSnapshotAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return await _context.UserAccounts
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .Where(u => u.Id == id)
+            .Select(u => new UserAuthStatusSnapshot(u.Id, u.IsActive, u.IsDeleted, u.Role, u.SecurityStamp))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<UserAccount?> GetByUserNameAsync(string userName, CancellationToken cancellationToken = default)
     {
         return await _context.UserAccounts

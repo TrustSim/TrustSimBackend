@@ -20,4 +20,13 @@ public interface ILedgerIntegrityVerifier
     /// Đối soát số dư luỹ kế tính toán từ Sổ cái kép với Materialized Balance tức thời của tất cả các ví.
     /// </summary>
     Task<LedgerIntegrityReportDto> GenerateFullAuditReportAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Mô phỏng kiểm tra toàn vẹn chuỗi mắt xích trên bản sao tạm trong bộ nhớ khi 1 bản ghi bị sửa cột Amount
+    /// mà không ghi đè hay vi phạm tính bất biến của LedgerEntry trong cơ sở dữ liệu.
+    /// </summary>
+    Task<LedgerIntegrityReportDto> SimulateTamperedChainVerifyAsync(
+        long targetSequence,
+        decimal tamperedAmount,
+        CancellationToken cancellationToken = default);
 }

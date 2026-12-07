@@ -22,10 +22,24 @@ public class AdminUpdateUserCommandHandler : IRequestHandler<AdminUpdateUserComm
         var user = await _unitOfWork.Users.GetByIdAsync(request.Id, cancellationToken);
         if (user == null) throw new NotFoundException($"Không tìm thấy tài khoản người dùng với ID '{request.Id}'.");
 
+        var roleChanged = user.Role != request.Role;
+
         user.Email = request.Email.Trim().ToLowerInvariant();
         user.NormalizedEmail = user.Email.ToUpperInvariant();
         user.Role = request.Role;
         user.UpdatedDate = DateTime.UtcNow;
+
+        if (roleChanged)
+        {
+            user.SecurityStamp = Guid.NewGuid().ToString("N");
+            if (_unitOfWork.RefreshTokens != null)
+            {
+                await _unitOfWork.RefreshTokens.RevokeAllUserTokensAsync(
+                    user.Id,
+                    "Vai trò tài khoản đã được quản trị viên thay đổi.",
+                    cancellationToken: cancellationToken);
+            }
+        }
 
         if (user.UserProfile == null)
         {

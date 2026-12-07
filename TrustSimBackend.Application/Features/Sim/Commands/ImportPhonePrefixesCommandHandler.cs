@@ -25,9 +25,15 @@ public class ImportPhonePrefixesCommandHandler : IRequestHandler<ImportPhonePref
         _unitOfWork = unitOfWork;
     }
 
+    private const long MaxImportFileBytes = 20 * 1024 * 1024;
+
     public async Task<ImportResult<PhonePrefixDto>> Handle(ImportPhonePrefixesCommand request, CancellationToken cancellationToken)
     {
         if (request.File == null || request.File.Length == 0) throw new BadRequestException("File tải lên trống.");
+        if (request.File.Length > MaxImportFileBytes) throw new BadRequestException("Kích thước tệp import vượt quá giới hạn 20MB.");
+        var ext = Path.GetExtension(request.File.FileName)?.ToLowerInvariant();
+        if (!string.IsNullOrEmpty(ext) && ext != ".xlsx") throw new BadRequestException("Hệ thống chỉ hỗ trợ định dạng file Excel (.xlsx).");
+
         using var stream = request.File.OpenReadStream();
         var rows = await _excelService.ReadExcelAsync<PrefixExcelRow>(stream, cancellationToken: cancellationToken);
 
@@ -37,6 +43,7 @@ public class ImportPhonePrefixesCommandHandler : IRequestHandler<ImportPhonePref
 
         var entities = new List<PhonePrefix>();
         var dtos = new List<PhonePrefixDto>();
+        var seenPrefixes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         int idx = 1;
 
         foreach (var r in rows)
@@ -59,7 +66,7 @@ public class ImportPhonePrefixesCommandHandler : IRequestHandler<ImportPhonePref
                 continue;
             }
 
-            if (await _unitOfWork.PhonePrefixes.ExistsByValueAsync(prefix, cancellationToken: cancellationToken))
+            if (!seenPrefixes.Add(prefix) || await _unitOfWork.PhonePrefixes.ExistsByValueAsync(prefix, cancellationToken: cancellationToken))
             {
                 result.Errors.Add(new ImportRowError { RowIndex = idx, FieldName = "PrefixValue", ErrorMessage = $"Đầu số '{prefix}' đã tồn tại." });
                 result.FailedCount++;

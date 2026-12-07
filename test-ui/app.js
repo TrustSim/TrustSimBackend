@@ -592,6 +592,12 @@ function registerSignalREvents(connection) {
       updateStageParticipantStatus(); // Tự động mở khóa nút Gửi trả giá / Mua ngay khi phiên ACTIVE
       updateBidStepLimits();          // Cập nhật lại các mốc bước giá
       startCountdown(state.activeAuction.endAt, state.activeAuction.startAt, status, state.activeAuction.result?.auctionResultStatus);
+      if (String(status || '').toUpperCase() === 'FAILED') {
+        showSettlementPanel({
+          auctionResultStatus: 'FAILED',
+          cancelledReason: 'Phiên đấu giá kết thúc thất bại.'
+        });
+      }
     }
     debouncedRefreshAll();
   });
@@ -621,9 +627,22 @@ function registerSignalREvents(connection) {
   });
 
   // 7. ReceiveAuctionFailed: (reason)
-  connection.on('ReceiveAuctionFailed', (reason) => {
+  connection.on('ReceiveAuctionFailed', async (reason) => {
     addLog('END', `❌ PHIÊN THẤT BẠI: ${reason || 'Không đạt giá sàn hoặc không có người tham gia'}`);
-    if (state.activeAuction) {
+    if (state.activeAuction?.id) {
+      const targetAuctionId = state.activeAuction.id;
+      try {
+        const latest = await apiRequest(`/api/auctions/${targetAuctionId}`);
+        const latestStatus = String(latest?.auctionStatus || '').toUpperCase();
+        const latestResultStatus = String(latest?.result?.auctionResultStatus || '').toUpperCase();
+        if (latest && latestStatus !== 'FAILED' && latestStatus !== 'CANCELLED' && latestResultStatus !== 'FAILED') {
+          debouncedRefreshAll();
+          return;
+        }
+      } catch {
+        // Fallback áp dụng nếu không xác minh lại được từ server
+      }
+      if (!state.activeAuction || state.activeAuction.id !== targetAuctionId) return;
       state.activeAuction.auctionStatus = 'FAILED';
       const tag = document.getElementById('stageStatusTag');
       if (tag) {
@@ -1777,13 +1796,28 @@ async function fetchCalculatedSellerDeposit(startPrice) {
 
   if (availEl) availEl.textContent = formatVND(available);
 
+  if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+    cachedSellerDepositCalculation = null;
+    if (amountEl) {
+      amountEl.textContent = '0 ₫';
+      amountEl.style.color = '#ef4444';
+    }
+    if (formulaEl) formulaEl.textContent = 'Giá khởi điểm không được là số âm.';
+    if (breakdownEl) breakdownEl.textContent = '';
+    if (badgeEl) {
+      badgeEl.textContent = '⚠️ Giá khởi điểm < 0';
+      badgeEl.style.background = '#ef444422';
+      badgeEl.style.color = '#dc2626';
+    }
+    return 0;
+  }
+
   try {
     const res = await fetch(`${API_BASE_URL}/api/auctions/calculate-seller-deposit?startingPrice=${parsedPrice}`);
+    const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+      throw new Error(json.message || `HTTP ${res.status}`);
     }
-
-    const json = await res.json();
     if (!json.success || !json.data) {
       throw new Error(json.message || 'Lỗi tính toán từ server');
     }

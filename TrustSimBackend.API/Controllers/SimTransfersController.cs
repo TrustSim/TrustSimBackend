@@ -25,12 +25,12 @@ public class SimTransfersController : BaseApiController
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetDetails([FromRoute] Guid tradeId)
     {
-        var result = await Mediator.Send(new GetSimTransferDetailsQuery(tradeId, CurrentUserId, IsAdmin));
+        var result = await Mediator.Send(new GetSimTransferDetailsQuery(tradeId, CurrentUserId, IsAdmin, IsConsultant));
         return Ok(ApiResponse<SimTransferDetailsDto>.SuccessResult(result, "Lấy thông tin tiến trình bàn giao SIM thành công."));
     }
 
     /// <summary>
-    /// [Bên Bán / Bên Mua / Admin] Lấy chi tiết tiến trình bàn giao SIM dựa theo ID Phiên Đấu Giá (AuctionId).
+    /// [Bên Bán / Bên Mua / Admin / Consultant đã nhận duyệt] Lấy chi tiết tiến trình bàn giao SIM dựa theo ID Phiên Đấu Giá (AuctionId).
     /// </summary>
     /// <param name="auctionId">ID của phiên đấu giá SIM.</param>
     [HttpGet("by-auction/{auctionId:guid}")]
@@ -39,7 +39,7 @@ public class SimTransfersController : BaseApiController
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetDetailsByAuction([FromRoute] Guid auctionId)
     {
-        var result = await Mediator.Send(new GetSimTransferDetailsByAuctionQuery(auctionId, CurrentUserId, IsAdmin));
+        var result = await Mediator.Send(new GetSimTransferDetailsByAuctionQuery(auctionId, CurrentUserId, IsAdmin, IsConsultant));
         return Ok(ApiResponse<SimTransferDetailsDto>.SuccessResult(result, "Lấy thông tin tiến trình bàn giao SIM theo phiên đấu giá thành công."));
     }
 
@@ -136,7 +136,7 @@ public class SimTransfersController : BaseApiController
         CancellationToken cancellationToken)
     {
         var file = await Mediator.Send(
-            new GetTransferProofImageContentQuery(transferProofId, imageId, CurrentUserId, IsAdmin || IsConsultant),
+            new GetTransferProofImageContentQuery(transferProofId, imageId, CurrentUserId, IsAdmin || IsConsultant, IsConsultant && !IsAdmin),
             cancellationToken);
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         return File(file.Content, file.ContentType);

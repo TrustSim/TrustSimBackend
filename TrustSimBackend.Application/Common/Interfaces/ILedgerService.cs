@@ -162,6 +162,18 @@ public interface ILedgerService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Nghiệp vụ Admin điều chỉnh số dư ví thủ công đi qua bút toán kép (TK 5010 ADMIN_ADJUSTMENT &lt;-&gt; TK 2010 USER_AVAILABLE).
+    /// </summary>
+    Task<LedgerJournal> PostAdminAdjustmentAsync(
+        Guid walletId,
+        decimal signedAmount,
+        string transactionCode,
+        string reason,
+        Guid? referenceId = null,
+        string? idempotencyKey = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Nghiệp vụ Seller Listing Deposit: Khóa cọc Người bán khi tạo phiên đấu giá (Nợ 2010 / Có 2020).
     /// </summary>
     Task<LedgerJournal> PostSellerListingDepositLockAsync(
