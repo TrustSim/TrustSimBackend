@@ -60,7 +60,7 @@ public class DoubleEntryLedgerService : ILedgerService
             await ValidateWalletBalancesBeforePostingAsync(entries, cancellationToken);
 
             var journalId = Guid.NewGuid();
-            var journalCode = $"JRN-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(100000, 999999)}";
+            var journalCode = $"JRN-{DateTime.UtcNow:yyyyMMdd}-{journalId:N}";
             var now = new DateTime((DateTime.UtcNow.Ticks / 10) * 10, DateTimeKind.Utc);
 
             var journal = new LedgerJournal

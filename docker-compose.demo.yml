@@ -1,0 +1,6 @@
+# Compatibility override. The primary compose file already uses the recording dataset.
+services:
+  backend:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Demo
+      Demo__AutoSeed: "true"

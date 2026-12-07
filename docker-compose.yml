@@ -117,15 +117,23 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_ENVIRONMENT=Demo
+      - Demo__AutoSeed=true
+      - Demo__LegacyAccountsDatabase=trustsim_db
       - ASPNETCORE_URLS=http://+:5130
-      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=trustsim_db;Username=postgres;Password=postgres;Include Error Detail=true;
-      - ConnectionStrings__Redis=redis:6379,abortConnect=false
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=trustsim_demo_recording;Username=postgres;Password=postgres;Include Error Detail=true;
+      - ConnectionStrings__Redis=redis:6379,defaultDatabase=2,abortConnect=false
       - SoftHsm__BaseUrl=http://host.docker.internal:8080
       - Minio__Endpoint=http://minio:9000
       - Minio__PublicUrl=http://localhost:9000
+      - Minio__Bucket=trustsim-demo-files
+      - DigitalSignature__TsaUrl=http://127.0.0.1:1/demo-tsa
+      - DigitalSignature__CertPath=/app/demo-keys/trustsim-platform.pfx
+      - Logging__LogLevel__Default=Warning
       - SimValuation__SearXngBaseUrl=http://searxng:8080
       - SimValuation__EnableGeminiSearchGrounding=false
+    volumes:
+      - demo_signing_keys:/app/demo-keys
     depends_on:
       postgres:
         condition: service_healthy
@@ -139,6 +147,8 @@ services:
       - trustsim-net
 
 volumes:
+  demo_signing_keys:
+    driver: local
   postgres_data:
     driver: local
   pgadmin_data:
