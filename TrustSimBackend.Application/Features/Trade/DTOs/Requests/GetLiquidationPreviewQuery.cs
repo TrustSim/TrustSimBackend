@@ -11,5 +11,6 @@ namespace TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 public record GetLiquidationPreviewQuery(
     Guid TradeId,
     Guid CurrentUserId,
-    bool IsAdmin = false
+    bool IsAdmin = false,
+    bool IsConsultant = false
 ) : IRequest<LiquidationPreviewDto>;

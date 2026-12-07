@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Common.Models;
+using TrustSimBackend.Domain.Repositories;
 
 namespace TrustSimBackend.API.Middlewares;
 
@@ -80,11 +81,12 @@ public class UserContextMiddleware
                         return;
                     }
 
-                    // 1.2. Trích xuất UserId
+                    // 1.2. Trích xuất UserId & đồng bộ trạng thái tài khoản / role thực tế từ DB
                     var userIdClaim = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value
                         ?? principal.FindFirst("nameid")?.Value
                         ?? principal.FindFirst("sub")?.Value;
 
+                    string? authoritativeRole = null;
                     if (!string.IsNullOrEmpty(userIdClaim) && Guid.TryParse(userIdClaim, out var userId))
                     {
                         // 1.3. Kiểm tra Revoke All Sessions theo UserId
@@ -95,11 +97,26 @@ public class UserContextMiddleware
                             return;
                         }
 
+                        var userRepository = context.RequestServices.GetService<IUserAccountRepository>();
+                        if (userRepository != null)
+                        {
+                            var authSnapshot = await userRepository.GetAuthStatusSnapshotAsync(userId, context.RequestAborted);
+                            if (authSnapshot == null || !authSnapshot.IsActive || authSnapshot.IsDeleted)
+                            {
+                                _logger.LogWarning("[UserContextMiddleware] Yêu cầu bị từ chối: UserId {UserId} không tồn tại hoặc đang bị khóa/vô hiệu hóa.", userId);
+                                await WriteErrorResponseAsync(context, StatusCodes.Status401Unauthorized, "Tài khoản đã bị khóa hoặc vô hiệu hóa. Vui lòng liên hệ quản trị viên.");
+                                return;
+                            }
+
+                            authoritativeRole = authSnapshot.Role.ToString();
+                        }
+
                         context.Items["UserId"] = userId;
                     }
 
-                    // Trích xuất Role và chuẩn hóa vào ClaimsIdentity
-                    var roleClaim = principal.FindFirst(ClaimTypes.Role)?.Value 
+                    // Trích xuất Role (ưu tiên tuyệt đối role thực tế từ DB) và chuẩn hóa vào ClaimsIdentity
+                    var roleClaim = authoritativeRole
+                        ?? principal.FindFirst(ClaimTypes.Role)?.Value
                         ?? principal.FindFirst("role")?.Value;
 
                     if (!string.IsNullOrEmpty(roleClaim))
@@ -107,6 +124,17 @@ public class UserContextMiddleware
                         context.Items["UserRole"] = roleClaim;
                         if (principal.Identity is ClaimsIdentity identity)
                         {
+                            if (!string.IsNullOrEmpty(authoritativeRole))
+                            {
+                                var staleRoleClaims = identity.Claims
+                                    .Where(c => c.Type == ClaimTypes.Role || string.Equals(c.Type, "role", StringComparison.OrdinalIgnoreCase))
+                                    .ToList();
+                                foreach (var staleClaim in staleRoleClaims)
+                                {
+                                    identity.RemoveClaim(staleClaim);
+                                }
+                            }
+
                             if (!identity.HasClaim(ClaimTypes.Role, roleClaim))
                             {
                                 identity.AddClaim(new Claim(ClaimTypes.Role, roleClaim));

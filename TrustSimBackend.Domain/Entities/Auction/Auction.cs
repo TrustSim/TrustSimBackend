@@ -81,6 +81,21 @@ namespace TrustSimBackend.Domain.Entities.Auctions
         /// </summary>
         public virtual TradeTransaction? TradeTransaction { get; set; }
 
+        /// <summary>
+        /// Nhân viên được gán duyệt toàn bộ hồ sơ bằng chứng (cả Người Bán và Người Mua, mọi phiên bản) của phiên đấu giá này.
+        /// </summary>
+        public Guid? AssignedProofReviewerId { get; set; }
+
+        /// <summary>
+        /// Thông tin tài khoản nhân viên đang giữ quyền duyệt bằng chứng cho phiên đấu giá này.
+        /// </summary>
+        public virtual UserAccount? AssignedProofReviewer { get; set; }
+
+        /// <summary>
+        /// Thời điểm nhân viên nhận duyệt (Claim) phiên đấu giá này (UTC).
+        /// </summary>
+        public DateTime? ProofReviewClaimedAt { get; set; }
+
         private readonly List<TransferProof> _transferProofs = new();
         /// <summary>
         /// Danh sách các bộ hồ sơ bằng chứng chuyển nhượng SIM thuộc phiên đấu giá này.

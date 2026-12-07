@@ -1,6 +1,7 @@
 using System.Text;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using TrustSimBackend.Application.Common.Exceptions;
@@ -138,7 +139,7 @@ public class PdfFontValidatorTests
         // Arrange
         var uowMock = new Mock<IUnitOfWork>();
         var docRepoMock = new Mock<IDocumentRepository>();
-        var serviceProviderMock = new Mock<IServiceProvider>();
+        var scopeFactoryMock = new Mock<IServiceScopeFactory>();
         var handlerLoggerMock = new Mock<ILogger<UploadDocumentCommandHandler>>();
 
         uowMock.Setup(u => u.Documents).Returns(docRepoMock.Object);
@@ -153,7 +154,7 @@ public class PdfFontValidatorTests
 
         var handler = new UploadDocumentCommandHandler(
             uowMock.Object,
-            serviceProviderMock.Object,
+            scopeFactoryMock.Object,
             _sut,
             handlerLoggerMock.Object);
 

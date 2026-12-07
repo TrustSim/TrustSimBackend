@@ -1,3 +1,4 @@
+using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Trade.DTOs.Responses;
 using TrustSimBackend.Domain.Entities.Identity;
@@ -198,5 +199,25 @@ public static class TransferProofReviewStateMapper
             CreatedAt: proof.CreatedDate,
             Images: images,
             Events: pagedEvents);
+    }
+
+    public static void EnsureNoConflictOfInterest(
+        Guid staffUserId,
+        TradeTransaction? trade,
+        TransferProof? proof,
+        string actionDescription = "xử lý hồ sơ bằng chứng")
+    {
+        if (staffUserId == Guid.Empty)
+        {
+            return;
+        }
+
+        var isPartyToTrade = trade != null && (trade.BuyerId == staffUserId || trade.SellerId == staffUserId);
+        var isSubmitter = proof != null && proof.SubmittedByUserId == staffUserId;
+        if (isPartyToTrade || isSubmitter)
+        {
+            throw new ForbiddenAccessException(
+                $"Xung đột lợi ích: nhân viên là Bên Mua/Bên Bán hoặc người nộp hồ sơ nên không được phép {actionDescription}.");
+        }
     }
 }

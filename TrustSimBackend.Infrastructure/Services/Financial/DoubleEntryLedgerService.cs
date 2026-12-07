@@ -564,6 +564,43 @@ public class DoubleEntryLedgerService : ILedgerService
             cancellationToken);
     }
 
+    public async Task<LedgerJournal> PostAdminAdjustmentAsync(
+        Guid walletId,
+        decimal signedAmount,
+        string transactionCode,
+        string reason,
+        Guid? referenceId = null,
+        string? idempotencyKey = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (signedAmount == 0)
+        {
+            throw new InvalidOperationException("Số tiền điều chỉnh sổ cái phải khác 0.");
+        }
+
+        var absAmount = Math.Abs(signedAmount);
+        var entries = signedAmount > 0
+            ? new List<LedgerEntryParam>
+            {
+                new(FinancialAccountType.ADMIN_ADJUSTMENT, LedgerEntryType.DEBIT, absAmount, null, $"Điều chỉnh cộng số dư ví ({transactionCode}): {reason}"),
+                new(FinancialAccountType.USER_AVAILABLE, LedgerEntryType.CREDIT, absAmount, walletId, $"Ghi có điều chỉnh quản trị ({transactionCode}): {reason}")
+            }
+            : new List<LedgerEntryParam>
+            {
+                new(FinancialAccountType.USER_AVAILABLE, LedgerEntryType.DEBIT, absAmount, walletId, $"Khấu trừ điều chỉnh quản trị ({transactionCode}): {reason}"),
+                new(FinancialAccountType.ADMIN_ADJUSTMENT, LedgerEntryType.CREDIT, absAmount, null, $"Thu hồi điều chỉnh số dư ví ({transactionCode}): {reason}")
+            };
+
+        return await PostJournalAsync(
+            LedgerTransactionType.ADMIN_ADJUSTMENT,
+            $"Admin điều chỉnh số dư ví {transactionCode}: {reason}",
+            entries,
+            "WalletTransaction",
+            referenceId,
+            idempotencyKey ?? $"ADJ-{transactionCode}",
+            cancellationToken);
+    }
+
     public async Task<LedgerJournal> PostSellerListingDepositLockAsync(
         Guid sellerWalletId,
         decimal depositAmount,

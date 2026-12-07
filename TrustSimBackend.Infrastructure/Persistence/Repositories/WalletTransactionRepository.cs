@@ -1,5 +1,9 @@
+using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+using Npgsql;
+using NpgsqlTypes;
 using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Filters;
@@ -15,6 +19,8 @@ namespace TrustSimBackend.Infrastructure.Persistence.Repositories;
 public class WalletTransactionRepository : IWalletTransactionRepository
 {
     private readonly TrustSimDbContext _context;
+    private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> InMemoryWebhookLocks = new();
+    private const long LedgerChainAdvisoryLockKey = 746281935012345L;
 
     public WalletTransactionRepository(TrustSimDbContext context)
     {
@@ -31,6 +37,20 @@ public class WalletTransactionRepository : IWalletTransactionRepository
     public async Task<WalletTransaction?> GetByTransactionCodeAsync(string transactionCode, CancellationToken cancellationToken = default)
     {
         var cleanCode = transactionCode.Trim();
+        if (!_context.Database.IsRelational())
+        {
+            var all = await _context.WalletTransactions
+                .Include(t => t.Wallet)
+                .ToListAsync(cancellationToken);
+
+            var exact = all.FirstOrDefault(t => string.Equals(t.TransactionCode, cleanCode, StringComparison.OrdinalIgnoreCase));
+            if (exact != null) return exact;
+
+            return all.FirstOrDefault(t =>
+                t.TransactionCode.StartsWith(cleanCode, StringComparison.OrdinalIgnoreCase) ||
+                cleanCode.StartsWith(t.TransactionCode, StringComparison.OrdinalIgnoreCase));
+        }
+
         // 1. Thử tìm chính xác (case-insensitive)
         var transaction = await _context.WalletTransactions
             .Include(t => t.Wallet)
@@ -41,9 +61,9 @@ public class WalletTransactionRepository : IWalletTransactionRepository
         // 2. Thử tìm theo prefix hoặc tiền tố (nếu SePay trích xuất code ngắn hơn hoặc dài hơn)
         return await _context.WalletTransactions
             .Include(t => t.Wallet)
-            .FirstOrDefaultAsync(t => 
-                EF.Functions.ILike(t.TransactionCode, cleanCode + "%") || 
-                EF.Functions.ILike(cleanCode, t.TransactionCode + "%"), 
+            .FirstOrDefaultAsync(t =>
+                EF.Functions.ILike(t.TransactionCode, cleanCode + "%") ||
+                EF.Functions.ILike(cleanCode, t.TransactionCode + "%"),
                 cancellationToken);
     }
 
@@ -255,6 +275,74 @@ public class WalletTransactionRepository : IWalletTransactionRepository
     public void Update(WalletTransaction transaction)
     {
         _context.WalletTransactions.Update(transaction);
+    }
+
+    public async Task<IAsyncDisposable> AcquireWebhookLockAsync(
+        Guid walletTransactionId,
+        Guid walletId,
+        CancellationToken cancellationToken = default)
+    {
+        if (_context.Database.IsRelational())
+        {
+            var txEntity = _context.Model.FindEntityType(typeof(WalletTransaction))
+                ?? throw new InvalidOperationException("Không tìm thấy EF Core metadata cho WalletTransaction.");
+            var txTable = txEntity.GetTableName() ?? "wallet_transactions";
+            var txSchema = txEntity.GetSchema();
+            var txIdCol = txEntity.FindProperty(nameof(WalletTransaction.Id))
+                ?.GetColumnName(StoreObjectIdentifier.Table(txTable, txSchema)) ?? "id";
+            var txQualified = FormatTable(txTable, txSchema);
+
+            var walletEntity = _context.Model.FindEntityType(typeof(Wallet))
+                ?? throw new InvalidOperationException("Không tìm thấy EF Core metadata cho Wallet.");
+            var walletTable = walletEntity.GetTableName() ?? "wallets";
+            var walletSchema = walletEntity.GetSchema();
+            var walletIdCol = walletEntity.FindProperty(nameof(Wallet.Id))
+                ?.GetColumnName(StoreObjectIdentifier.Table(walletTable, walletSchema)) ?? "id";
+            var walletQualified = FormatTable(walletTable, walletSchema);
+
+            // Khóa theo thứ tự cố định: WalletTransaction -> Wallet -> Ledger Chain advisory lock (transaction-scoped)
+            var lockTxSql = $"SELECT \"{txIdCol}\" FROM {txQualified} WHERE \"{txIdCol}\" = @p0 FOR UPDATE";
+            await _context.Database.SqlQueryRaw<Guid>(
+                lockTxSql,
+                new NpgsqlParameter("p0", NpgsqlDbType.Uuid) { Value = walletTransactionId })
+                .ToListAsync(cancellationToken);
+
+            var lockWalletSql = $"SELECT \"{walletIdCol}\" FROM {walletQualified} WHERE \"{walletIdCol}\" = @p0 FOR UPDATE";
+            await _context.Database.SqlQueryRaw<Guid>(
+                lockWalletSql,
+                new NpgsqlParameter("p0", NpgsqlDbType.Uuid) { Value = walletId })
+                .ToListAsync(cancellationToken);
+
+            var lockChainSql = "SELECT pg_advisory_xact_lock(@p0) AS \"Value\"";
+            await _context.Database.ExecuteSqlRawAsync(
+                lockChainSql,
+                new object[] { new NpgsqlParameter("p0", NpgsqlDbType.Bigint) { Value = LedgerChainAdvisoryLockKey } },
+                cancellationToken);
+
+            return NoopAsyncDisposable.Instance;
+        }
+
+        var sem = InMemoryWebhookLocks.GetOrAdd(walletTransactionId, _ => new SemaphoreSlim(1, 1));
+        await sem.WaitAsync(cancellationToken);
+        return new SemaphoreReleaser(sem);
+    }
+
+    private static string FormatTable(string tableName, string? schema)
+        => string.IsNullOrWhiteSpace(schema) ? $"\"{tableName}\"" : $"\"{schema}\".\"{tableName}\"";
+
+    private sealed class NoopAsyncDisposable : IAsyncDisposable
+    {
+        public static readonly NoopAsyncDisposable Instance = new();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class SemaphoreReleaser(SemaphoreSlim semaphore) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            semaphore.Release();
+            return ValueTask.CompletedTask;
+        }
     }
 }
 

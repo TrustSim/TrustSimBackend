@@ -32,5 +32,6 @@ public interface IWalletTransactionRepository
     Task<bool> HasActivePendingWithdrawalAsync(Guid walletId, CancellationToken cancellationToken = default);
     Task AddAsync(WalletTransaction transaction, CancellationToken cancellationToken = default);
     void Update(WalletTransaction transaction);
+    Task<IAsyncDisposable> AcquireWebhookLockAsync(Guid walletTransactionId, Guid walletId, CancellationToken cancellationToken = default);
 }
 

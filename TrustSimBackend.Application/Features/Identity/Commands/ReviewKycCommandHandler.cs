@@ -1,5 +1,6 @@
 using MediatR;
 using TrustSimBackend.Application.Common.Exceptions;
+using TrustSimBackend.Application.Features.Identity.Constants;
 using TrustSimBackend.Application.Features.Identity.DTOs.Requests;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
@@ -26,6 +27,8 @@ public class ReviewKycCommandHandler(IUnitOfWork unitOfWork) : IRequestHandler<R
         if (request.Status == VerificationStatus.REJECTED && (string.IsNullOrWhiteSpace(request.RejectionReason) || request.RejectionReason.Trim().Length > 500))
             throw new BadRequestException("Vui lòng nhập lý do từ chối, tối đa 500 ký tự.");
         var profile = verification.UserProfile ?? throw new BadRequestException("Không tìm thấy hồ sơ người dùng.");
+        if (request.AdminUserId == Guid.Empty || profile.UserAccountId == request.AdminUserId)
+            throw new ForbiddenAccessException("Quản trị viên không được tự phê duyệt hoặc từ chối hồ sơ eKYC của chính mình.");
         if (profile.VerificationStatus == VerificationStatus.VERIFIED)
             throw new IdentityAlreadyVerifiedException();
         var latest = await unitOfWork.IdentityVerifications.GetLatestByUserIdAsync(profile.UserAccountId, cancellationToken);
@@ -36,7 +39,7 @@ public class ReviewKycCommandHandler(IUnitOfWork unitOfWork) : IRequestHandler<R
         if (request.Status == VerificationStatus.VERIFIED)
         {
             if (await unitOfWork.Users.ExistsByIdentityNumberAsync(reviewed.IdentityNumber, profile.UserAccountId, cancellationToken))
-                throw new BadRequestException("Thông tin định danh đã được sử dụng.");
+                throw new BadRequestException(IdentityRejectionMessages.DuplicateIdentityAdminApprovalBlocked);
             reviewed.ApplyTo(profile);
         }
         var now = DateTime.UtcNow;

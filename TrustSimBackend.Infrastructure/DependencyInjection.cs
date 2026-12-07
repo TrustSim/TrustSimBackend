@@ -1,3 +1,4 @@
+using Amazon;
 using Amazon.S3;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -294,12 +295,15 @@ public static class DependencyInjection
         });
         services.AddSingleton<IAmazonS3>(sp =>
         {
+            AWSConfigsS3.UseSignatureVersion4 = true;
             var minioSettings = sp.GetRequiredService<IOptions<MinioSettings>>().Value;
             var s3Config = new AmazonS3Config
             {
                 ServiceURL = minioSettings.Endpoint,
                 ForcePathStyle = true,
-                UseHttp = !minioSettings.UseSsl
+                UseHttp = !minioSettings.UseSsl,
+                AuthenticationRegion = "us-east-1",
+                SignatureVersion = "4"
             };
             return new AmazonS3Client(minioSettings.AccessKey, minioSettings.SecretKey, s3Config);
         });

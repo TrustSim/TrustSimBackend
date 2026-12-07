@@ -71,6 +71,8 @@ public class AiValuationController : BaseApiController
     [HttpGet("jobs/{jobId:guid}/stream")]
     public async Task StreamValuationJob([FromRoute] Guid jobId, CancellationToken cancellationToken)
     {
+        var currentUserId = CurrentUserId != Guid.Empty ? CurrentUserId : (Guid?)null;
+        await _jobCoordinator.EnsureJobAccessAsync(jobId, currentUserId, IsAdmin, cancellationToken);
         await WriteSseStreamAsync(jobId, cancellationToken);
     }
 
@@ -79,9 +81,14 @@ public class AiValuationController : BaseApiController
     /// </summary>
     [HttpGet("jobs/{jobId:guid}")]
     [ProducesResponseType(typeof(ApiResponse<SimValuationJobStatusDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetValuationJobStatus([FromRoute] Guid jobId, CancellationToken cancellationToken)
     {
+        var currentUserId = CurrentUserId != Guid.Empty ? CurrentUserId : (Guid?)null;
+        await _jobCoordinator.EnsureJobAccessAsync(jobId, currentUserId, IsAdmin, cancellationToken);
+
         var status = await _jobCoordinator.GetJobStatusAsync(jobId, cancellationToken);
         if (status == null)
         {
@@ -124,7 +131,7 @@ public class AiValuationController : BaseApiController
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> ApplyValuationPrice([FromRoute] Guid valuationId)
     {
-        var command = new ApplyValuationPriceCommand(valuationId, CurrentUserId);
+        var command = new ApplyValuationPriceCommand(valuationId, CurrentUserId, IsAdmin);
         var result = await Mediator.Send(command);
         return Ok(ApiResponse<bool>.SuccessResult(result, "Đã áp dụng mức giá định giá vào số SIM thành công."));
     }

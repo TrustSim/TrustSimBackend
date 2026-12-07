@@ -45,10 +45,7 @@ public class GetLiquidationPreviewQueryHandler : IRequestHandler<GetLiquidationP
             throw new NotFoundException($"Không tìm thấy giao dịch chuyển nhượng có ID '{request.TradeId}'.");
         }
 
-        var isBuyer = trade.BuyerId == request.CurrentUserId;
-        var isSeller = trade.SellerId == request.CurrentUserId;
-
-        if (!isBuyer && !isSeller && !request.IsAdmin)
+        if (!SimTransferMappingHelper.HasProofReviewAccess(trade, request.CurrentUserId, request.IsAdmin, request.IsConsultant))
         {
             throw new ForbiddenAccessException("Bạn không có quyền xem biên bản thanh lý của giao dịch này.");
         }

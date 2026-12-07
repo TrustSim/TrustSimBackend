@@ -5,6 +5,7 @@ using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Helpers;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Common.Models;
+using TrustSimBackend.Application.Features.Identity.Constants;
 using TrustSimBackend.Application.Features.Identity.DTOs.Requests;
 using TrustSimBackend.Application.Features.Identity.DTOs.Responses;
 using TrustSimBackend.Domain.Entities.Identity;
@@ -95,6 +96,38 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
         if (string.IsNullOrWhiteSpace(ocrResult.IdentityNumber))
         {
             throw new InvalidIdentityDocumentException("Không thể đọc được số CMND/CCCD từ hình ảnh cung cấp. Vui lòng chụp rõ nét hơn.");
+        }
+
+        // 5. Kiểm tra trùng lặp số CMND/CCCD với tài khoản khác đã xác thực trước khi so khớp/upload ảnh nhạy cảm
+        var normalizedIdentityNumber = ocrResult.IdentityNumber.Trim().ToUpperInvariant();
+        if (await _unitOfWork.Users.ExistsByIdentityNumberAsync(normalizedIdentityNumber, user.Id, cancellationToken))
+        {
+            var rejectedAt = DateTime.UtcNow;
+            user.UserProfile.KycVersion = Guid.NewGuid();
+            user.UserProfile.VerificationStatus = VerificationStatus.REJECTED;
+            user.UserProfile.UpdatedDate = rejectedAt;
+            _unitOfWork.Users.Update(user);
+
+            var duplicateRejection = new IdentityVerification
+            {
+                Id = Guid.NewGuid(),
+                UserProfileId = user.UserProfile.Id,
+                FrontIdCardUrl = string.Empty,
+                BackIdCardUrl = string.Empty,
+                FaceSelfieUrl = string.Empty,
+                FaceSimilarityScore = 0f,
+                OcrRawData = ocrResult.RawJson,
+                VerificationStatus = VerificationStatus.REJECTED,
+                VerificationMethod = "AUTOMATED_DUPLICATE_IDENTITY_CHECK",
+                RejectionReason = IdentityRejectionMessages.DuplicateIdentitySubmitted,
+                SubmittedAt = rejectedAt,
+                VerifiedAt = rejectedAt
+            };
+
+            await _unitOfWork.IdentityVerifications.AddAsync(duplicateRejection, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            throw new BadRequestException(IdentityRejectionMessages.DuplicateIdentitySubmitted);
         }
 
         // 8. Gọi AWS Rekognition CompareFaces (So khớp CCCD vs Selfie)

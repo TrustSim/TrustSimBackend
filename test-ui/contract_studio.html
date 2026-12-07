@@ -3224,7 +3224,18 @@
         const banner = document.getElementById('verifyResultBanner');
         const isSuccess = data.success ?? data.isSuccess;
 
-        if (isSuccess && data.data?.isValid) {
+        if (!res.ok) {
+          const authOrLookupMsg = data.message || `Không thể xác minh toàn vẹn (HTTP ${res.status}).`;
+          banner.className = 'verify-banner danger';
+          banner.innerHTML = `
+            <i class="fa-solid fa-lock" style="font-size: 26px;"></i>
+            <div>
+              <strong>KHÔNG ĐƯỢC PHÉP / LỖI YÊU CẦU (HTTP ${res.status})</strong>
+              <p style="font-size: 12px; margin-top: 3px;">${authOrLookupMsg}</p>
+            </div>
+          `;
+          showToast(authOrLookupMsg, 'error');
+        } else if (isSuccess && data.data?.isValid) {
           banner.className = 'verify-banner success';
           banner.innerHTML = `
             <i class="fa-solid fa-shield-check" style="font-size: 26px;"></i>

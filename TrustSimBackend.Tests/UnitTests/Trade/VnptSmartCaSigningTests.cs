@@ -2793,10 +2793,19 @@ public class VnptSmartCaSigningTests : IDisposable
 
     private ContractsController CreateContractsController(
         IPdfSigningService pdfSigningService,
-        ISmartCaSignatureVerifier signatureVerifier)
+        ISmartCaSignatureVerifier signatureVerifier,
+        Guid? currentUserId = null,
+        string currentUserRole = "ADMIN")
     {
+        var currentUserMock = new Mock<ICurrentUserService>();
+        var actorId = currentUserId ?? Guid.NewGuid();
+        currentUserMock.Setup(u => u.UserId).Returns(actorId);
+        currentUserMock.Setup(u => u.Role).Returns(currentUserRole);
+        currentUserMock.Setup(u => u.IsAuthenticated).Returns(true);
+
         var services = new ServiceCollection();
         services.AddScoped(_ => _uowMock.Object);
+        services.AddScoped(_ => currentUserMock.Object);
         services.AddSingleton(pdfSigningService);
         services.AddSingleton(signatureVerifier);
         var provider = services.BuildServiceProvider();

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -35,22 +37,22 @@ public class SePayService : ISePayService
 
     public bool ValidateWebhookToken(string? authorizationHeader)
     {
-        var expectedToken = !string.IsNullOrWhiteSpace(_settings.WebhookToken)
-            ? _settings.WebhookToken
-            : _settings.ApiKey;
+        var configuredSecrets = new[] { _settings.WebhookToken, _settings.ApiKey }
+            .Where(s => !string.IsNullOrWhiteSpace(s) && !s.Contains("YOUR_SEPAY", StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
 
-        // Nếu môi trường dev chưa cấu hình Token, tạm thời cho phép
-        if (string.IsNullOrWhiteSpace(expectedToken) || expectedToken.Contains("YOUR_SEPAY"))
+        if (configuredSecrets.Length == 0)
         {
-            _logger.LogWarning("[SePayService] WebhookToken chưa được cấu hình trong appsettings.json. Tạm thời bỏ qua kiểm tra token trong môi trường Test.");
-            return true;
+            _logger.LogError("[SePayService] WebhookToken/ApiKey chưa được cấu hình hợp lệ. Từ chối xác thực Webhook (fail-closed).");
+            return false;
         }
 
-        // Nếu SePay Dashboard chọn 'Không xác thực' (không gửi header Authorization), chấp nhận trong môi trường Test/Dev
         if (string.IsNullOrWhiteSpace(authorizationHeader))
         {
-            _logger.LogWarning("[SePayService] Webhook request không có header Authorization (SePay Dashboard chọn 'Không xác thực'). Cho phép đi qua để cộng tiền nạp thành công.");
-            return true;
+            _logger.LogWarning("[SePayService] Webhook request thiếu header Authorization/X-Api-Key. Từ chối xác thực (fail-closed).");
+            return false;
         }
 
         // SePay gửi header: "Apikey {TOKEN}" hoặc "Bearer {TOKEN}" hoặc token thuần
@@ -64,8 +66,22 @@ public class SePayService : ISePayService
             headerValue = headerValue["Bearer ".Length..].Trim();
         }
 
-        return string.Equals(headerValue, expectedToken, StringComparison.Ordinal)
-            || string.Equals(headerValue, _settings.ApiKey, StringComparison.Ordinal);
+        if (string.IsNullOrEmpty(headerValue))
+        {
+            return false;
+        }
+
+        var providedHash = SHA256.HashData(Encoding.UTF8.GetBytes(headerValue));
+        foreach (var secret in configuredSecrets)
+        {
+            var expectedHash = SHA256.HashData(Encoding.UTF8.GetBytes(secret));
+            if (CryptographicOperations.FixedTimeEquals(providedHash, expectedHash))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public string? ExtractTransactionCode(string content)

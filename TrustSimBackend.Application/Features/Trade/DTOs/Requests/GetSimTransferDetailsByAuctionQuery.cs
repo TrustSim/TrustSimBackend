@@ -9,6 +9,7 @@ namespace TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 public record GetSimTransferDetailsByAuctionQuery(
     Guid AuctionId,
     Guid UserId,
-    bool IsAdmin = false
+    bool IsAdmin = false,
+    bool IsConsultant = false
 ) : IRequest<SimTransferDetailsDto>;
 
