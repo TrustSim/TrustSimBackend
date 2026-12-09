@@ -70,175 +70,225 @@ public class PdfContractService : IPdfContractService
         var sellerProfile = seller?.UserProfile;
         var buyerProfile = buyer?.UserProfile;
 
-        var sb = new StringBuilder();
-        sb.Append("<div class='contract-preview' style='font-family: Arial, sans-serif; line-height: 1.6; color: #1e293b; max-width: 850px; margin: 0 auto; padding: 32px; background: #ffffff; border-radius: 12px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); border: 1px solid #e2e8f0;'>");
-
-        // Header Quốc hiệu & Tiêu ngữ
-        sb.Append("<div style='text-align: center; margin-bottom: 24px; border-bottom: 1px solid #cbd5e1; padding-bottom: 18px;'>");
-        sb.Append("<h3 style='margin: 0; font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px;'>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</h3>");
-        sb.Append("<p style='margin: 4px 0; font-size: 13px; font-weight: bold;'>Độc lập - Tự do - Hạnh phúc</p>");
-        sb.Append("<p style='margin: 0; font-size: 12px; color: #64748b;'>---------------------------------------------------</p>");
-        sb.Append("<h2 style='margin-top: 18px; margin-bottom: 6px; color: #1e40af; font-size: 18px; text-transform: uppercase; font-weight: 800; line-height: 1.3;'>HỢP ĐỒNG THỎA THUẬN CHUYỂN NHƯỢNG QUYỀN SỬ DỤNG SỐ THUÊ BAO</h2>");
-        sb.Append("<p style='margin: 2px 0; font-size: 12px; color: #64748b; font-style: italic;'>(Theo Mẫu số 13 Phụ lục 5 Bộ Thông tin và Truyền thông & Nghị định số 49/2017/NĐ-CP)</p>");
-        sb.Append($"<p style='margin-top: 8px; font-size: 13px; color: #334155;'>Số HĐ: <strong>HĐ-CN/{trade.TradeTransactionCode}</strong> | Ngày khởi tạo: {trade.CreatedDate:dd/MM/yyyy HH:mm} (UTC)</p>");
-        sb.Append("</div>");
-
-        // Căn cứ pháp lý
-        sb.Append("<div style='font-size: 12.5px; color: #4755569; font-style: italic; margin-bottom: 20px; line-height: 1.5; background: #f8fafc; padding: 12px 16px; border-radius: 6px; border-left: 3px solid #3b82f6;'>");
-        sb.Append("<p style='margin: 2px 0;'>- Căn cứ Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015;</p>");
-        sb.Append("<p style='margin: 2px 0;'>- Căn cứ Luật Viễn thông số 24/2023/QH15 ngày 24/11/2023;</p>");
-        sb.Append("<p style='margin: 2px 0;'>- Căn cứ Luật Giao dịch điện tử số 20/2023/QH15 ngày 22/06/2023;</p>");
-        sb.Append("<p style='margin: 2px 0;'>- Căn cứ Nghị định số 49/2017/NĐ-CP về sửa đổi, bổ sung Điều 15 Nghị định 25/2011/NĐ-CP về quản lý thuê bao viễn thông di động;</p>");
-        sb.Append("<p style='margin: 2px 0;'>- Căn cứ Quy chế Hoạt động & Quản lý giao dịch Sàn Đấu giá Trực tuyến TrustSim.</p>");
-        sb.Append("</div>");
-
-        // Phần I: Các bên
-        sb.Append("<h4 style='color: #0f172a; border-bottom: 2px solid #3b82f6; padding-bottom: 6px; font-size: 14px; text-transform: uppercase;'>I. CÁC BÊN THAM GIA GIAO KẾT</h4>");
-
-        // Bên A (Bên Bán)
-        sb.Append("<div style='margin-bottom: 14px; padding: 12px; background: #f1f5f9; border-radius: 6px;'>");
-        sb.Append("<p style='margin: 0 0 6px 0; font-weight: bold; color: #1e3a8a;'>BÊN CHUYỂN QUYỀN (BÊN BÁN / BÊN A):</p>");
-        sb.Append("<table style='width: 100%; font-size: 13px; line-height: 1.6;'>");
-        sb.Append($"<tr><td style='width: 30%; color: #64748b;'>Họ và tên:</td><td style='font-weight: bold;'>{sellerProfile?.FullName ?? seller?.UserName ?? "Chưa cập nhật"}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Số CCCD/Định danh:</td><td style='font-weight: bold;'>{FormatIdentity(sellerProfile?.IdentityNumber)}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Ngày sinh:</td><td>{(sellerProfile?.DateOfBirth.HasValue == true ? sellerProfile.DateOfBirth.Value.ToString("dd/MM/yyyy") : "Chưa cập nhật")}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Địa chỉ thường trú:</td><td>{(string.IsNullOrWhiteSpace(sellerProfile?.Address) ? "Theo hồ sơ eKYC hệ thống" : sellerProfile.Address)}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Số điện thoại / Email:</td><td>{(string.IsNullOrWhiteSpace(sellerProfile?.PhoneNumber) ? seller?.PhoneNumber ?? "N/A" : sellerProfile.PhoneNumber)} | {seller?.Email ?? "N/A"}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Trạng thái ký số:</td><td>{(sellerSigned ? "<span style='color: #16a34a; font-weight: bold;'>✅ ĐÃ KÝ XÁC THỰC OTP</span>" : "<span style='color: #ea580c; font-weight: bold;'>⏳ CHỜ KÝ XÁC NHẬN</span>")}</td></tr>");
-        sb.Append("</table>");
-        sb.Append("</div>");
-
-        // Bên B (Bên Mua)
-        sb.Append("<div style='margin-bottom: 14px; padding: 12px; background: #f1f5f9; border-radius: 6px;'>");
-        sb.Append("<p style='margin: 0 0 6px 0; font-weight: bold; color: #1e3a8a;'>BÊN NHẬN CHUYỂN QUYỀN (BÊN MUA / BÊN B):</p>");
-        sb.Append("<table style='width: 100%; font-size: 13px; line-height: 1.6;'>");
-        sb.Append($"<tr><td style='width: 30%; color: #64748b;'>Họ và tên:</td><td style='font-weight: bold;'>{buyerProfile?.FullName ?? buyer?.UserName ?? "Chưa cập nhật"}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Số CCCD/Định danh:</td><td style='font-weight: bold;'>{FormatIdentity(buyerProfile?.IdentityNumber)}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Ngày sinh:</td><td>{(buyerProfile?.DateOfBirth.HasValue == true ? buyerProfile.DateOfBirth.Value.ToString("dd/MM/yyyy") : "Chưa cập nhật")}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Địa chỉ thường trú:</td><td>{(string.IsNullOrWhiteSpace(buyerProfile?.Address) ? "Theo hồ sơ eKYC hệ thống" : buyerProfile.Address)}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Số điện thoại / Email:</td><td>{(string.IsNullOrWhiteSpace(buyerProfile?.PhoneNumber) ? buyer?.PhoneNumber ?? "N/A" : buyerProfile.PhoneNumber)} | {buyer?.Email ?? "N/A"}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Trạng thái ký số:</td><td>{(buyerSigned ? "<span style='color: #16a34a; font-weight: bold;'>✅ ĐÃ KÝ XÁC THỰC OTP</span>" : "<span style='color: #ea580c; font-weight: bold;'>⏳ CHỜ KÝ XÁC NHẬN</span>")}</td></tr>");
-        sb.Append("</table>");
-        sb.Append("</div>");
-
-        // Bên C (Sàn TrustSim)
-        sb.Append("<div style='margin-bottom: 16px; padding: 12px; background: #f8fafc; border-radius: 6px; border: 1px dashed #94a3b8;'>");
-        sb.Append("<p style='margin: 0 0 6px 0; font-weight: bold; color: #0f172a;'>BÊN TRUNG GIAN TÍN THÁC & GIÁM SÁT (BÊN C - SÀN TRUSTSIM):</p>");
-        sb.Append("<table style='width: 100%; font-size: 13px; line-height: 1.6;'>");
-        sb.Append("<tr><td style='width: 30%; color: #64748b;'>Tên tổ chức:</td><td style='font-weight: bold;'>CÔNG TY CỔ PHẦN CÔNG NGHỆ & ĐẤU GIÁ TRỰC TUYẾN TRUSTSIM</td></tr>");
-        sb.Append("<tr><td style='color: #64748b;'>Đại diện:</td><td>Ban Giám Đốc Điều Hành Nền Tảng TrustSim</td></tr>");
-        sb.Append("<tr><td style='color: #64748b;'>Địa chỉ trụ sở:</td><td>Tòa nhà Công nghệ TrustSim, TP. Hà Nội, Việt Nam</td></tr>");
-        sb.Append("<tr><td style='color: #64748b;'>Vai trò:</td><td>Quản lý tài khoản ký quỹ Escrow bảo đảm tài chính, làm chứng thông điệp dữ liệu điện tử và cấp dấu chứng thư niêm phong PAdES X.509.</td></tr>");
-        sb.Append("</table>");
-        sb.Append("</div>");
-
-        // Phần II: Nội dung điều khoản
-        sb.Append("<h4 style='color: #0f172a; border-bottom: 2px solid #3b82f6; padding-bottom: 6px; font-size: 14px; text-transform: uppercase; margin-top: 24px;'>II. NỘI DUNG VÀ ĐIỀU KHOẢN CHUYỂN NHƯỢNG</h4>");
-
-        sb.Append("<div style='font-size: 13.5px; line-height: 1.7; color: #1e293b; text-align: justify;'>");
-        sb.Append($"<p><strong>Điều 1. Đối tượng hợp đồng và tình trạng tài sản:</strong><br/>");
-        sb.Append($"1.1. Bên A tự nguyện chuyển nhượng và Bên B đồng ý nhận chuyển quyền sử dụng số thuê bao viễn thông di động: <strong style='font-size: 15px; color: #1e40af;'>{phoneStr}</strong> thuộc mạng viễn thông: <strong>{carrierStr}</strong>.<br/>");
-        sb.Append($"1.2. Bên A cam kết là chủ thể hợp pháp duy nhất của số thuê bao {phoneStr}; số thuê bao không bị tranh chấp, khiếu nại, không thuộc diện bị phong tỏa hay kê biên bởi cơ quan có thẩm quyền; không nợ cước dịch vụ viễn thông tại bất kỳ nhà mạng nào.</p>");
-
-        sb.Append($"<p><strong>Điều 2. Giá trị chuyển nhượng và phương thức thanh toán ký quỹ Escrow:</strong><br/>");
-        sb.Append($"2.1. Giá chuyển nhượng quyền sử dụng số thuê bao được xác lập thông qua kết quả đấu giá trực tuyến hợp lệ là: <strong>{priceStr}</strong> (Bằng chữ: <em>{priceWords}</em>).<br/>");
-        sb.Append("2.2. Toàn bộ 100% số tiền chuyển nhượng nói trên đã được Bên B thanh toán đầy đủ và hiện đang được phong tỏa bảo đảm an toàn tuyệt đối trong Quỹ Ký quỹ Escrow do Bên C vận hành.<br/>");
-        sb.Append("2.3. Bên C có nghĩa vụ bảo toàn số tiền này và chỉ thực hiện giải ngân cho Bên A khi thủ tục sang tên đổi chủ đã hoàn tất thành công và được Bên B nghiệm thu hoặc hết 72 giờ đối soát tự động không có khiếu nại.</p>");
-
-        sb.Append("<p><strong>Điều 3. Nghĩa vụ và cam kết về cước phí viễn thông:</strong><br/>");
-        sb.Append($"3.1. Bên A có trách nhiệm thanh toán dứt điểm toàn bộ cước phí viễn thông, cước dịch vụ giá trị gia tăng phát sinh liên quan đến số thuê bao {phoneStr} tính đến thời điểm hoàn tất sang tên tại điểm giao dịch nhà mạng.<br/>");
-        sb.Append($"3.2. Chấm dứt hiệu lực hợp đồng cung cấp và sử dụng dịch vụ viễn thông đã ký trước đây giữa Bên A và Nhà mạng {carrierStr} kể từ thời điểm Bên B hoàn thành đăng ký thông tin thuê bao mới.<br/>");
-        sb.Append("3.3. Toàn bộ các gói cước khuyến mại, chính sách ưu đãi, điểm hội viên tích lũy gắn liền với hợp đồng thuê bao cũ của Bên A sẽ tự động hủy bỏ theo quy định của nhà mạng và không được bảo lưu chuyển giao cho Bên B.</p>");
-
-        sb.Append("<p><strong>Điều 4. Thủ tục sang tên đổi chủ và nghĩa vụ tuân thủ pháp luật:</strong><br/>");
-        sb.Append("4.1. Trong thời hạn tối đa <strong>07 ngày làm việc</strong> kể từ thời điểm Hợp đồng này được niêm phong, Bên A có nghĩa vụ cung cấp mã xác nhận ủy quyền hoặc trực tiếp cùng Bên B đến Điểm cung cấp dịch vụ viễn thông được chỉ định để thực hiện thủ tục chuyển quyền sử dụng.<br/>");
-        sb.Append("4.2. Bên B có nghĩa vụ xuất trình Căn cước công dân gắn chip hợp lệ và thực hiện chụp ảnh chân dung theo đúng quy định tại <strong>Nghị định số 49/2017/NĐ-CP</strong> để hoàn tất đăng ký thuê bao chính chủ mới.</p>");
-
-        sb.Append("<p><strong>Điều 5. Cơ chế giải ngân và chế tài xử lý vi phạm:</strong><br/>");
-        sb.Append("5.1. Khi Bên A cung cấp đầy đủ chứng từ sang tên và Bên B bấm Xác nhận nghiệm thu (hoặc sau 72 giờ không có tranh chấp), Bên C sẽ khấu trừ phí sàn 5% và giải ngân 95% giá trị hợp đồng còn lại cho Bên A.<br/>");
-        sb.Append("5.2. Nếu Bên A từ chối sang tên hoặc vi phạm thời hạn quy định: Toàn bộ tiền cọc cam kết bán của Bên A sẽ bị tịch thu (50% bồi thường cho Bên B, 50% nộp phạt vi phạm); đồng thời Bên C sẽ hoàn trả ngay 100% số tiền Escrow lại cho Bên B.<br/>");
-        sb.Append("5.3. Nếu Bên B vi phạm không hợp tác sang tên quá thời hạn mà không có lý do chính đáng: Tiền đặt trước đấu giá của Bên B sẽ bị tịch thu theo Quy chế sàn.</p>");
-
-        sb.Append("<p><strong>Điều 6. Giá trị pháp lý và phương thức giao kết điện tử:</strong><br/>");
-        sb.Append("6.1. Hợp đồng này được khởi tạo, giao kết và lưu trữ dưới dạng thông điệp dữ liệu điện tử theo quy định của Luật Giao dịch điện tử số 20/2023/QH15, có giá trị pháp lý tương đương văn bản giấy gốc.<br/>");
-        sb.Append("6.2. Hợp đồng có hiệu lực kể từ thời điểm cả Bên A và Bên B hoàn tất ký xác thực OTP và được Bên C niêm phong bằng Chữ ký số PAdES X.509 có nhãn thời gian TSA.</p>");
-        sb.Append("</div>");
-
-        // Bảng ký xác nhận
-        sb.Append("<h4 style='color: #0f172a; border-bottom: 2px solid #3b82f6; padding-bottom: 6px; font-size: 14px; text-transform: uppercase; margin-top: 24px;'>III. XÁC NHẬN CÁC BÊN THAM GIA</h4>");
-        sb.Append("<div style='display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 16px; text-align: center;'>");
-
         var sellerSigRecord = contract?.DigitalSignatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
         var buyerSigRecord = contract?.DigitalSignatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.BUYER);
         var sellerImg = TryExtractAuditJsonProperty(sellerSigRecord?.AuditMetadataJson, "HandwrittenSignatureImageBase64");
         var buyerImg = TryExtractAuditJsonProperty(buyerSigRecord?.AuditMetadataJson, "HandwrittenSignatureImageBase64");
 
+        static string Enc(string? value) => System.Net.WebUtility.HtmlEncode(value ?? string.Empty);
+        static string FormatVnTime(DateTime utc) => utc.AddHours(7).ToString("dd/MM/yyyy HH:mm");
+
+        var sellerFullName = sellerProfile?.FullName ?? seller?.UserName ?? "Chưa cập nhật";
+        var buyerFullName = buyerProfile?.FullName ?? buyer?.UserName ?? "Chưa cập nhật";
+        var sellerPhone = string.IsNullOrWhiteSpace(sellerProfile?.PhoneNumber) ? seller?.PhoneNumber ?? "Chưa cập nhật" : sellerProfile.PhoneNumber;
+        var buyerPhone = string.IsNullOrWhiteSpace(buyerProfile?.PhoneNumber) ? buyer?.PhoneNumber ?? "Chưa cập nhật" : buyerProfile.PhoneNumber;
+        var sellerAddress = string.IsNullOrWhiteSpace(sellerProfile?.Address) ? "Theo hồ sơ eKYC hệ thống" : sellerProfile.Address;
+        var buyerAddress = string.IsNullOrWhiteSpace(buyerProfile?.Address) ? "Theo hồ sơ eKYC hệ thống" : buyerProfile.Address;
+        var sellerDob = sellerProfile?.DateOfBirth.HasValue == true ? sellerProfile.DateOfBirth.Value.ToString("dd/MM/yyyy") : "Chưa cập nhật";
+        var buyerDob = buyerProfile?.DateOfBirth.HasValue == true ? buyerProfile.DateOfBirth.Value.ToString("dd/MM/yyyy") : "Chưa cập nhật";
+        var isAutoEnforced = contract?.IsAutoEnforced ?? false;
+
+        var sellerStatusHtml = sellerSigned
+            ? $"<span style='font-weight: 700; color: #1b4332;'>Đã ký số qua VNPT SmartCA ({(sellerSigRecord != null ? FormatVnTime(sellerSigRecord.SignedAt) : "")})</span>"
+            : isAutoEnforced
+                ? "<span style='font-weight: 700; color: #001743;'>Đã ủy quyền thực thi tự động theo Quy chế sàn</span>"
+                : "<span style='font-style: italic; color: #7c4a03;'>Chưa ký — Chờ xác nhận VNPT SmartCA</span>";
+
+        var buyerStatusHtml = buyerSigned
+            ? $"<span style='font-weight: 700; color: #1b4332;'>Đã ký số qua VNPT SmartCA ({(buyerSigRecord != null ? FormatVnTime(buyerSigRecord.SignedAt) : "")})</span>"
+            : "<span style='font-style: italic; color: #7c4a03;'>Chưa ký — Chờ xác nhận VNPT SmartCA</span>";
+
+        var sb = new StringBuilder();
+        sb.Append("<div class='contract-preview' style='font-family: \"Times New Roman\", Georgia, serif; font-size: 14.5px; line-height: 1.65; color: #111111; background: #ffffff;'>");
+
+        // Header Quốc hiệu & Tiêu ngữ
+        sb.Append("<div style='text-align: center; margin-bottom: 24px;'>");
+        sb.Append("<p style='margin: 0; font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #111111;'>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</p>");
+        sb.Append("<p style='margin: 4px 0 0 0; font-size: 15px; font-weight: 700; color: #111111;'>Độc lập - Tự do - Hạnh phúc</p>");
+        sb.Append("<div style='width: 175px; height: 1px; background: #1f2329; margin: 8px auto 0 auto;'></div>");
+        sb.Append("<h2 style='margin: 28px 0 0 0; font-size: 18px; font-weight: 700; text-transform: uppercase; line-height: 1.38; letter-spacing: 0.015em; color: #111111;'>HỢP ĐỒNG THỎA THUẬN CHUYỂN NHƯỢNG QUYỀN SỬ DỤNG SỐ THUÊ BAO</h2>");
+        sb.Append("<p style='margin: 6px 0 0 0; font-size: 13.5px; font-style: italic; color: #4a505c;'>(Theo Mẫu số 13 Phụ lục 5 Bộ Thông tin và Truyền thông &amp; Nghị định số 49/2017/NĐ-CP)</p>");
+        sb.Append($"<p style='margin: 12px 0 0 0; font-size: 13.5px; color: #111111;'>Số: <strong>HĐ-CN/{Enc(trade.TradeTransactionCode)}</strong> &nbsp;|&nbsp; Ngày lập: {FormatVnTime(trade.CreatedDate)} (GMT+7)</p>");
+        sb.Append("</div>");
+        sb.Append("<hr style='border: 0; border-top: 1px solid #e2e5ea; margin: 20px 0 22px 0;' />");
+
+        // Căn cứ pháp lý (thuần văn bản nghiêng, không hộp màu)
+        sb.Append("<div style='font-size: 14px; font-style: italic; line-height: 1.65; color: #111111; margin: 0 0 26px 0; padding-left: 16px;'>");
+        sb.Append("<p style='margin: 0 0 4px 0;'>– Căn cứ Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015;</p>");
+        sb.Append("<p style='margin: 0 0 4px 0;'>– Căn cứ Luật Viễn thông số 24/2023/QH15 ngày 24/11/2023;</p>");
+        sb.Append("<p style='margin: 0 0 4px 0;'>– Căn cứ Luật Giao dịch điện tử số 20/2023/QH15 ngày 22/06/2023;</p>");
+        sb.Append("<p style='margin: 0 0 4px 0;'>– Căn cứ Nghị định số 49/2017/NĐ-CP về sửa đổi, bổ sung Điều 15 Nghị định 25/2011/NĐ-CP về quản lý thuê bao viễn thông di động;</p>");
+        sb.Append("<p style='margin: 0;'>– Căn cứ Quy chế Hoạt động và Quản lý giao dịch Sàn Đấu giá Trực tuyến TrustSim.</p>");
+        sb.Append("</div>");
+
+        // Phần I: Các bên
+        sb.Append("<h3 style='margin: 26px 0 14px 0; padding-bottom: 6px; border-bottom: 1px solid #1f2329; font-size: 14.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; color: #111111;'>I. CÁC BÊN THAM GIA GIAO KẾT</h3>");
+
+        // Bên A (Bên Bán)
+        sb.Append("<div style='margin-bottom: 18px;'>");
+        sb.Append("<p style='margin: 0 0 6px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; color: #111111;'>1. Bên chuyển quyền (Bên bán / Bên A)</p>");
+        sb.Append("<table style='width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.55;'>");
+        sb.Append($"<tr><td style='width: 31%; padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Họ và tên</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; font-weight: 700; color: #111111;'>{Enc(sellerFullName)}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Số CCCD / Định danh</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(FormatIdentity(sellerProfile?.IdentityNumber))}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Ngày sinh</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(sellerDob)}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Địa chỉ thường trú</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(sellerAddress)}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Điện thoại / Email</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(sellerPhone)} &nbsp;/&nbsp; {Enc(seller?.Email ?? "Chưa cập nhật")}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; color: #4a505c; vertical-align: top;'>Trạng thái ký số</td><td style='padding: 5px 0;'>{sellerStatusHtml}</td></tr>");
+        sb.Append("</table>");
+        sb.Append("</div>");
+
+        // Bên B (Bên Mua)
+        sb.Append("<div style='margin-bottom: 18px;'>");
+        sb.Append("<p style='margin: 0 0 6px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; color: #111111;'>2. Bên nhận chuyển quyền (Bên mua / Bên B)</p>");
+        sb.Append("<table style='width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.55;'>");
+        sb.Append($"<tr><td style='width: 31%; padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Họ và tên</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; font-weight: 700; color: #111111;'>{Enc(buyerFullName)}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Số CCCD / Định danh</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(FormatIdentity(buyerProfile?.IdentityNumber))}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Ngày sinh</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(buyerDob)}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Địa chỉ thường trú</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(buyerAddress)}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Điện thoại / Email</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(buyerPhone)} &nbsp;/&nbsp; {Enc(buyer?.Email ?? "Chưa cập nhật")}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; color: #4a505c; vertical-align: top;'>Trạng thái ký số</td><td style='padding: 5px 0;'>{buyerStatusHtml}</td></tr>");
+        sb.Append("</table>");
+        sb.Append("</div>");
+
+        // Bên C (Sàn TrustSim)
+        sb.Append("<div style='margin-bottom: 18px;'>");
+        sb.Append("<p style='margin: 0 0 6px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; color: #111111;'>3. Bên trung gian tín thác và giám sát (Bên C — Sàn TrustSim)</p>");
+        sb.Append("<table style='width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.55;'>");
+        sb.Append("<tr><td style='width: 31%; padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Tên tổ chức</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; font-weight: 700; color: #111111;'>CÔNG TY CỔ PHẦN CÔNG NGHỆ &amp; ĐẤU GIÁ TRỰC TUYẾN TRUSTSIM</td></tr>");
+        sb.Append("<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Đại diện</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>Ban Giám đốc Điều hành Nền tảng TrustSim</td></tr>");
+        sb.Append("<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Địa chỉ trụ sở</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>Tòa nhà Công nghệ TrustSim, TP. Hà Nội, Việt Nam</td></tr>");
+        sb.Append("<tr><td style='padding: 5px 14px 5px 0; color: #4a505c; vertical-align: top;'>Vai trò</td><td style='padding: 5px 0; color: #111111;'>Quản lý tài khoản ký quỹ Escrow bảo đảm tài chính, chứng thực thông điệp dữ liệu điện tử và cấp dấu chứng thư niêm phong PAdES X.509.</td></tr>");
+        sb.Append("</table>");
+        sb.Append("</div>");
+
+        // Phần II: Nội dung điều khoản
+        sb.Append("<h3 style='margin: 26px 0 14px 0; padding-bottom: 6px; border-bottom: 1px solid #1f2329; font-size: 14.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; color: #111111;'>II. NỘI DUNG VÀ ĐIỀU KHOẢN CHUYỂN NHƯỢNG</h3>");
+
+        sb.Append("<div style='font-size: 14.5px; line-height: 1.65; color: #111111; text-align: justify;'>");
+        sb.Append("<p style='margin: 0 0 12px 0;'><strong>Điều 1. Đối tượng hợp đồng và tình trạng tài sản</strong><br/>");
+        sb.Append($"1.1. Bên A tự nguyện chuyển nhượng và Bên B đồng ý nhận chuyển quyền sử dụng số thuê bao viễn thông di động: <strong style='letter-spacing: 0.03em;'>{Enc(phoneStr)}</strong> thuộc mạng viễn thông <strong>{Enc(carrierStr)}</strong>.<br/>");
+        sb.Append($"1.2. Bên A cam kết là chủ thể hợp pháp duy nhất của số thuê bao {Enc(phoneStr)}; số thuê bao không bị tranh chấp, khiếu nại, không thuộc diện bị phong tỏa hay kê biên bởi cơ quan có thẩm quyền; không nợ cước dịch vụ viễn thông tại bất kỳ nhà mạng nào.</p>");
+
+        sb.Append("<p style='margin: 0 0 12px 0;'><strong>Điều 2. Giá trị chuyển nhượng và phương thức thanh toán ký quỹ Escrow</strong><br/>");
+        sb.Append($"2.1. Giá chuyển nhượng quyền sử dụng số thuê bao được xác lập thông qua kết quả đấu giá trực tuyến hợp lệ là: <strong>{Enc(priceStr)}</strong> (Bằng chữ: <em>{Enc(priceWords)}</em>).<br/>");
+        sb.Append("2.2. Toàn bộ 100% số tiền chuyển nhượng nói trên đã được Bên B thanh toán đầy đủ và hiện đang được phong tỏa bảo đảm an toàn trong Quỹ Ký quỹ Escrow do Bên C vận hành.<br/>");
+        sb.Append("2.3. Bên C có nghĩa vụ bảo toàn số tiền này và chỉ thực hiện giải ngân cho Bên A khi thủ tục sang tên đổi chủ đã hoàn tất thành công và được Bên B nghiệm thu hoặc hết 72 giờ đối soát tự động không có khiếu nại.</p>");
+
+        sb.Append("<p style='margin: 0 0 12px 0;'><strong>Điều 3. Nghĩa vụ và cam kết về cước phí viễn thông</strong><br/>");
+        sb.Append($"3.1. Bên A có trách nhiệm thanh toán dứt điểm toàn bộ cước phí viễn thông, cước dịch vụ giá trị gia tăng phát sinh liên quan đến số thuê bao {Enc(phoneStr)} tính đến thời điểm hoàn tất sang tên tại điểm giao dịch nhà mạng.<br/>");
+        sb.Append($"3.2. Chấm dứt hiệu lực hợp đồng cung cấp và sử dụng dịch vụ viễn thông đã ký trước đây giữa Bên A và Nhà mạng {Enc(carrierStr)} kể từ thời điểm Bên B hoàn thành đăng ký thông tin thuê bao mới.<br/>");
+        sb.Append("3.3. Toàn bộ các gói cước khuyến mại, chính sách ưu đãi, điểm hội viên tích lũy gắn liền với hợp đồng thuê bao cũ của Bên A sẽ tự động hủy bỏ theo quy định của nhà mạng và không được bảo lưu chuyển giao cho Bên B.</p>");
+
+        sb.Append("<p style='margin: 0 0 12px 0;'><strong>Điều 4. Thủ tục sang tên đổi chủ và nghĩa vụ tuân thủ pháp luật</strong><br/>");
+        sb.Append("4.1. Trong thời hạn tối đa <strong>07 ngày làm việc</strong> kể từ thời điểm Hợp đồng này được niêm phong, Bên A có nghĩa vụ cung cấp mã xác nhận ủy quyền hoặc trực tiếp cùng Bên B đến Điểm cung cấp dịch vụ viễn thông được chỉ định để thực hiện thủ tục chuyển quyền sử dụng.<br/>");
+        sb.Append("4.2. Bên B có nghĩa vụ xuất trình Căn cước công dân gắn chip hợp lệ và thực hiện chụp ảnh chân dung theo đúng quy định tại <strong>Nghị định số 49/2017/NĐ-CP</strong> để hoàn tất đăng ký thuê bao chính chủ mới.</p>");
+
+        sb.Append("<p style='margin: 0 0 12px 0;'><strong>Điều 5. Cơ chế giải ngân và chế tài xử lý vi phạm</strong><br/>");
+        sb.Append("5.1. Khi Bên A cung cấp đầy đủ chứng từ sang tên và Bên B bấm Xác nhận nghiệm thu (hoặc sau 72 giờ không có tranh chấp), Bên C sẽ khấu trừ phí sàn 5% và giải ngân 95% giá trị hợp đồng còn lại cho Bên A.<br/>");
+        sb.Append("5.2. Nếu Bên A từ chối sang tên hoặc vi phạm thời hạn quy định: Toàn bộ tiền cọc cam kết bán của Bên A sẽ bị tịch thu (50% bồi thường cho Bên B, 50% nộp phạt vi phạm); đồng thời Bên C sẽ hoàn trả ngay 100% số tiền Escrow lại cho Bên B.<br/>");
+        sb.Append("5.3. Nếu Bên B vi phạm không hợp tác sang tên quá thời hạn mà không có lý do chính đáng: Tiền đặt trước đấu giá của Bên B sẽ bị tịch thu theo Quy chế sàn.</p>");
+
+        sb.Append("<p style='margin: 0 0 12px 0;'><strong>Điều 6. Giá trị pháp lý và phương thức giao kết điện tử</strong><br/>");
+        sb.Append("6.1. Hợp đồng này được khởi tạo, giao kết và lưu trữ dưới dạng thông điệp dữ liệu điện tử theo quy định của Luật Giao dịch điện tử số 20/2023/QH15, có giá trị pháp lý tương đương văn bản giấy gốc.<br/>");
+        sb.Append("6.2. Hợp đồng có hiệu lực kể từ thời điểm cả Bên A và Bên B hoàn tất ký số xác nhận qua ứng dụng <strong>VNPT SmartCA</strong> và được Bên C niêm phong bằng Chữ ký số PAdES X.509 có nhãn thời gian TSA.</p>");
+        sb.Append("</div>");
+
+        // Phần III: Xác nhận 3 cột truyền thống trên nền trắng (không card màu, không bo tròn, không emoji)
+        sb.Append("<h3 style='margin: 28px 0 16px 0; padding-bottom: 6px; border-bottom: 1px solid #1f2329; font-size: 14.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; color: #111111;'>III. XÁC NHẬN CỦA CÁC BÊN THAM GIA</h3>");
+        sb.Append("<div style='display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 20px; text-align: center;'>");
+
         // Cột Bên A
-        sb.Append("<div style='border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #fafafa;'>");
-        sb.Append("<p style='font-weight: bold; margin: 0 0 6px 0; font-size: 13px;'>BÊN CHUYỂN QUYỀN (BÊN A)</p>");
-        sb.Append("<p style='font-size: 12px; color: #64748b; margin: 0 0 10px 0;'>Người có tài sản SIM</p>");
+        sb.Append("<div style='display: flex; flex-direction: column; align-items: center;'>");
+        sb.Append("<p style='margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; line-height: 1.35; color: #111111;'>BÊN CHUYỂN QUYỀN (BÊN A)</p>");
+        sb.Append("<p style='margin: 3px 0 0 0; font-size: 12.5px; font-style: italic; color: #4a505c;'>Người có tài sản SIM</p>");
+        sb.Append("<div style='width: 100%; min-height: 112px; margin: 14px 0 12px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;'>");
         if (sellerSigned)
         {
-            sb.Append("<div style='padding: 8px; background: #dcfce7; border: 1px solid #86efac; border-radius: 6px; color: #166534; font-size: 12px; font-weight: bold;'>");
             if (!string.IsNullOrWhiteSpace(sellerImg))
             {
-                sb.Append($"<div style='margin-bottom: 6px; background: #ffffff; border-radius: 4px; padding: 4px;'><img src='{sellerImg}' alt='Chữ ký Bên Bán' style='max-height: 54px; max-width: 100%; object-fit: contain;' /></div>");
+                sb.Append($"<img src='{sellerImg}' alt='Chữ ký Bên A' style='max-height: 46px; max-width: 100%; object-fit: contain; display: block;' />");
             }
-            sb.Append("✅ ĐÃ KÝ ĐIỆN TỬ<br/><span style='font-size: 10px; font-weight: normal; color: #15803d;'>Xác thực chữ ký số thành công</span>");
+            sb.Append("<div style='width: 100%; border: 1px solid #2d6a4f; padding: 7px 9px; text-align: left; font-family: Inter, Arial, sans-serif; font-size: 10.5px; line-height: 1.42; color: #1b4332;'>");
+            sb.Append("<div style='font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; border-bottom: 1px solid rgba(45,106,79,0.3); padding-bottom: 3px; margin-bottom: 4px;'>Đã ký số hợp lệ</div>");
+            sb.Append($"<div>Ký bởi: {Enc(sellerFullName)}</div>");
+            sb.Append("<div>Phương thức: VNPT SmartCA</div>");
+            if (sellerSigRecord != null)
+            {
+                sb.Append($"<div>Ngày ký: {FormatVnTime(sellerSigRecord.SignedAt)}</div>");
+            }
+            sb.Append("</div>");
+        }
+        else if (isAutoEnforced)
+        {
+            sb.Append("<div style='width: 100%; border: 1px solid #001743; padding: 7px 9px; text-align: left; font-family: Inter, Arial, sans-serif; font-size: 10.5px; line-height: 1.42; color: #001743;'>");
+            sb.Append("<div style='font-weight: 600; text-transform: uppercase; border-bottom: 1px solid rgba(0,23,67,0.25); padding-bottom: 3px; margin-bottom: 4px;'>Ủy quyền cưỡng chế</div>");
+            sb.Append("<div>Sàn TrustSim đại diện xác nhận theo Quy chế sàn.</div>");
             sb.Append("</div>");
         }
         else
         {
-            sb.Append("<div style='padding: 8px; background: #ffedd5; border: 1px solid #fed7aa; border-radius: 6px; color: #c2410c; font-size: 12px; font-weight: bold;'>");
-            sb.Append("⏳ CHỜ KÝ XÁC NHẬN<br/><span style='font-size: 10px; font-weight: normal; color: #9a3412;'>Đang chờ ký xác nhận</span>");
-            sb.Append("</div>");
+            sb.Append("<span style='font-size: 12.5px; font-style: italic; color: #6e7582; line-height: 1.45;'>Chờ ký xác nhận<br/>qua VNPT SmartCA</span>");
         }
-        sb.Append($"<p style='margin: 8px 0 0 0; font-size: 12px; font-weight: bold;'>{sellerProfile?.FullName ?? seller?.UserName}</p>");
+        sb.Append("</div>");
+        sb.Append($"<p style='margin: 0; font-size: 13.5px; font-weight: 700; color: #111111;'>{Enc(sellerFullName)}</p>");
         sb.Append("</div>");
 
         // Cột Bên B
-        sb.Append("<div style='border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #fafafa;'>");
-        sb.Append("<p style='font-weight: bold; margin: 0 0 6px 0; font-size: 13px;'>BÊN NHẬN CHUYỂN QUYỀN (BÊN B)</p>");
-        sb.Append("<p style='font-size: 12px; color: #64748b; margin: 0 0 10px 0;'>Người trúng đấu giá</p>");
+        sb.Append("<div style='display: flex; flex-direction: column; align-items: center;'>");
+        sb.Append("<p style='margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; line-height: 1.35; color: #111111;'>BÊN NHẬN CHUYỂN QUYỀN (BÊN B)</p>");
+        sb.Append("<p style='margin: 3px 0 0 0; font-size: 12.5px; font-style: italic; color: #4a505c;'>Người trúng đấu giá</p>");
+        sb.Append("<div style='width: 100%; min-height: 112px; margin: 14px 0 12px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;'>");
         if (buyerSigned)
         {
-            sb.Append("<div style='padding: 8px; background: #dcfce7; border: 1px solid #86efac; border-radius: 6px; color: #166534; font-size: 12px; font-weight: bold;'>");
             if (!string.IsNullOrWhiteSpace(buyerImg))
             {
-                sb.Append($"<div style='margin-bottom: 6px; background: #ffffff; border-radius: 4px; padding: 4px;'><img src='{buyerImg}' alt='Chữ ký Bên Mua' style='max-height: 54px; max-width: 100%; object-fit: contain;' /></div>");
+                sb.Append($"<img src='{buyerImg}' alt='Chữ ký Bên B' style='max-height: 46px; max-width: 100%; object-fit: contain; display: block;' />");
             }
-            sb.Append("✅ ĐÃ KÝ ĐIỆN TỬ<br/><span style='font-size: 10px; font-weight: normal; color: #15803d;'>Xác thực chữ ký số thành công</span>");
+            sb.Append("<div style='width: 100%; border: 1px solid #2d6a4f; padding: 7px 9px; text-align: left; font-family: Inter, Arial, sans-serif; font-size: 10.5px; line-height: 1.42; color: #1b4332;'>");
+            sb.Append("<div style='font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; border-bottom: 1px solid rgba(45,106,79,0.3); padding-bottom: 3px; margin-bottom: 4px;'>Đã ký số hợp lệ</div>");
+            sb.Append($"<div>Ký bởi: {Enc(buyerFullName)}</div>");
+            sb.Append("<div>Phương thức: VNPT SmartCA</div>");
+            if (buyerSigRecord != null)
+            {
+                sb.Append($"<div>Ngày ký: {FormatVnTime(buyerSigRecord.SignedAt)}</div>");
+            }
             sb.Append("</div>");
         }
         else
         {
-            sb.Append("<div style='padding: 8px; background: #ffedd5; border: 1px solid #fed7aa; border-radius: 6px; color: #c2410c; font-size: 12px; font-weight: bold;'>");
-            sb.Append("⏳ CHỜ KÝ XÁC NHẬN<br/><span style='font-size: 10px; font-weight: normal; color: #9a3412;'>Đang chờ thao tác OTP</span>");
-            sb.Append("</div>");
+            sb.Append("<span style='font-size: 12.5px; font-style: italic; color: #6e7582; line-height: 1.45;'>Chờ ký xác nhận<br/>qua VNPT SmartCA</span>");
         }
-        sb.Append($"<p style='margin: 8px 0 0 0; font-size: 12px; font-weight: bold;'>{buyerProfile?.FullName ?? buyer?.UserName}</p>");
+        sb.Append("</div>");
+        sb.Append($"<p style='margin: 0; font-size: 13.5px; font-weight: 700; color: #111111;'>{Enc(buyerFullName)}</p>");
         sb.Append("</div>");
 
         // Cột Bên C
-        sb.Append("<div style='border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #fafafa;'>");
-        sb.Append("<p style='font-weight: bold; margin: 0 0 6px 0; font-size: 13px;'>SÀN TRUSTSIM (BÊN C)</p>");
-        sb.Append("<p style='font-size: 12px; color: #64748b; margin: 0 0 10px 0;'>Đơn vị trung gian tín thác</p>");
+        sb.Append("<div style='display: flex; flex-direction: column; align-items: center;'>");
+        sb.Append("<p style='margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; line-height: 1.35; color: #111111;'>SÀN TRUSTSIM (BÊN C)</p>");
+        sb.Append("<p style='margin: 3px 0 0 0; font-size: 12.5px; font-style: italic; color: #4a505c;'>Đơn vị trung gian tín thác</p>");
+        sb.Append("<div style='width: 100%; min-height: 112px; margin: 14px 0 12px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;'>");
         if (isSealed)
         {
-            sb.Append("<div style='padding: 8px; background: #dbeafe; border: 1px solid #93c5fd; border-radius: 6px; color: #1e40af; font-size: 12px; font-weight: bold;'>");
-            sb.Append("🔒 ĐÃ NIÊM PHONG PAdES<br/><span style='font-size: 10px; font-weight: normal; color: #1d4ed8;'>Timestamp TSA X.509</span>");
+            sb.Append("<div style='width: 100%; border: 1px solid #001743; padding: 7px 9px; text-align: left; font-family: Inter, Arial, sans-serif; font-size: 10.5px; line-height: 1.42; color: #001743;'>");
+            sb.Append("<div style='font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; border-bottom: 1px solid rgba(0,23,67,0.25); padding-bottom: 3px; margin-bottom: 4px;'>Đã niêm phong PAdES</div>");
+            sb.Append("<div>Tổ chức: TrustSim Platform</div>");
+            sb.Append("<div>Chứng thư: X.509 · TSA Verified</div>");
+            if (contract?.SealedAt.HasValue == true)
+            {
+                sb.Append($"<div>Thời điểm: {FormatVnTime(contract.SealedAt.Value)}</div>");
+            }
             sb.Append("</div>");
         }
         else
         {
-            sb.Append("<div style='padding: 8px; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; color: #475569; font-size: 12px; font-weight: bold;'>");
-            sb.Append("⏳ CHỜ CẢ 2 BÊN KÝ<br/><span style='font-size: 10px; font-weight: normal; color: #64748b;'>Sẽ niêm phong tự động</span>");
-            sb.Append("</div>");
+            sb.Append("<span style='font-size: 12.5px; font-style: italic; color: #6e7582; line-height: 1.45;'>Chờ Bên A và Bên B hoàn tất ký<br/>để niêm phong PAdES X.509</span>");
         }
-        sb.Append("<p style='margin: 8px 0 0 0; font-size: 12px; font-weight: bold;'>TRUSTSIM PLATFORM</p>");
+        sb.Append("</div>");
+        sb.Append("<p style='margin: 0; font-size: 13.5px; font-weight: 700; color: #111111;'>TRUSTSIM PLATFORM</p>");
         sb.Append("</div>");
 
         sb.Append("</div>"); // đóng grid chữ ký
+        sb.Append($"<div style='margin-top: 32px; padding-top: 10px; border-top: 1px solid #e2e5ea; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-family: Inter, Arial, sans-serif; font-size: 11px; color: #6e7582;'><span>Văn bản điện tử phát hành bởi Hệ thống TrustSim</span><span>Mã hồ sơ: HĐ-CN/{Enc(trade.TradeTransactionCode)}</span></div>");
         sb.Append("</div>"); // đóng container
 
         return sb.ToString();
@@ -293,7 +343,7 @@ public class PdfContractService : IPdfContractService
         var pTitle = new Paragraph("HỢP ĐỒNG THỎA THUẬN CHUYỂN NHƯỢNG QUYỀN SỬ DỤNG SỐ THUÊ BAO")
             .SetTextAlignment(TextAlignment.CENTER)
             .SetFontSize(13)
-            .SetFontColor(ColorConstants.BLUE)
+            .SetFontColor(ColorConstants.BLACK)
             .SetMarginTop(10);
         if (boldFont != null) pTitle.SetFont(boldFont); else pTitle.SetBold();
         document.Add(pTitle);
@@ -340,7 +390,7 @@ public class PdfContractService : IPdfContractService
         document.Add(new Paragraph($"Điều 3. Nghĩa vụ cước viễn thông: Bên A cam kết thanh toán dứt điểm toàn bộ nợ cước trước thời điểm sang tên. Hợp đồng dịch vụ cũ của Bên A với Nhà mạng chấm dứt hiệu lực khi Bên B hoàn tất đăng ký mới. Mọi gói cước khuyến mại, điểm ưu đãi cũ của Bên A sẽ tự động hủy bỏ theo quy định nhà mạng.").SetFontSize(9));
         document.Add(new Paragraph($"Điều 4. Thủ tục sang tên đổi chủ: Trong thời hạn 07 ngày làm việc kể từ ngày hợp đồng có hiệu lực, Bên A có nghĩa vụ phối hợp làm thủ tục chuyển quyền sử dụng. Bên B có trách nhiệm xuất trình CCCD gắn chip và chụp ảnh chân dung theo đúng Nghị định 49/2017/NĐ-CP để đăng ký thuê bao chính chủ mới.").SetFontSize(9));
         document.Add(new Paragraph("Điều 5. Cơ chế giải ngân và chế tài: Khi sang tên thành công và nghiệm thu, Bên C khấu trừ 5% phí sàn và giải ngân 95% số tiền còn lại cho Bên A. Nếu Bên A vi phạm không sang tên, toàn bộ tiền cọc cam kết bán sẽ bị tịch thu (50% bồi thường Bên B, 50% phạt quỹ sàn) và hoàn trả 100% Escrow cho Bên B.").SetFontSize(9));
-        document.Add(new Paragraph("Điều 6. Hiệu lực pháp lý: Hợp đồng được giao kết dưới hình thức thông điệp dữ liệu điện tử theo Luật Giao dịch điện tử số 20/2023/QH15, xác thực bằng OTP liên kết giao dịch và được Bên C niêm phong Chữ ký số PAdES X.509 có gắn nhãn thời gian TSA.").SetFontSize(9));
+        document.Add(new Paragraph("Điều 6. Hiệu lực pháp lý: Hợp đồng được giao kết dưới hình thức thông điệp dữ liệu điện tử theo Luật Giao dịch điện tử số 20/2023/QH15, ký số xác nhận qua ứng dụng VNPT SmartCA và được Bên C niêm phong Chữ ký số PAdES X.509 có gắn nhãn thời gian TSA.").SetFontSize(9));
 
         if (isAutoEnforced)
         {
@@ -630,103 +680,133 @@ public class PdfContractService : IPdfContractService
         var sellerProfile = seller?.UserProfile;
         var buyerProfile = buyer?.UserProfile;
 
-        var sb = new StringBuilder();
-        sb.Append("<div class='liquidation-preview' style='font-family: Arial, sans-serif; line-height: 1.6; color: #1e293b; max-width: 850px; margin: 0 auto; padding: 32px; background: #ffffff; border-radius: 12px; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1); border: 1px solid #e2e8f0;'>");
+        static string Enc(string? value) => System.Net.WebUtility.HtmlEncode(value ?? string.Empty);
+        static string FormatVnTime(DateTime utc) => utc.AddHours(7).ToString("dd/MM/yyyy HH:mm");
 
-        // Header
-        sb.Append("<div style='text-align: center; margin-bottom: 24px; border-bottom: 1px solid #cbd5e1; padding-bottom: 18px;'>");
-        sb.Append("<h3 style='margin: 0; font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.5px;'>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</h3>");
-        sb.Append("<p style='margin: 4px 0; font-size: 13px; font-weight: bold;'>Độc lập - Tự do - Hạnh phúc</p>");
-        sb.Append("<p style='margin: 0; font-size: 12px; color: #64748b;'>---------------------------------------------------</p>");
-        sb.Append("<h2 style='margin-top: 18px; margin-bottom: 6px; color: #15803d; font-size: 18px; text-transform: uppercase; font-weight: 800; line-height: 1.3;'>BIÊN BẢN NGHIỆM THU BÀN GIAO VÀ THANH LÝ HỢP ĐỒNG ĐIỆN TỬ</h2>");
-        sb.Append($"<p style='margin: 2px 0; font-size: 12.5px; color: #475569; font-style: italic;'>V/v: Nghiệm thu hoàn thành chuyển quyền sử dụng SIM và thanh lý Hợp đồng số: <strong>{trade.TradeTransactionCode}</strong></p>");
-        sb.Append($"<p style='margin-top: 8px; font-size: 13px; color: #334155;'>Số BB: <strong>TL-HD/{trade.TradeTransactionCode}</strong> | Ngày lập: {DateTime.UtcNow:dd/MM/yyyy HH:mm} (UTC)</p>");
+        var buyerFullName = buyerProfile?.FullName ?? buyer?.UserName ?? "Chưa cập nhật";
+        var sellerFullName = sellerProfile?.FullName ?? seller?.UserName ?? "Chưa cập nhật";
+        var buyerPhone = string.IsNullOrWhiteSpace(buyerProfile?.PhoneNumber) ? buyer?.PhoneNumber ?? "Chưa cập nhật" : buyerProfile.PhoneNumber;
+        var sellerPhone = string.IsNullOrWhiteSpace(sellerProfile?.PhoneNumber) ? seller?.PhoneNumber ?? "Chưa cập nhật" : sellerProfile.PhoneNumber;
+
+        var sb = new StringBuilder();
+        sb.Append("<div class='liquidation-preview' style='font-family: \"Times New Roman\", Georgia, serif; font-size: 14.5px; line-height: 1.65; color: #111111; background: #ffffff;'>");
+
+        // Header Quốc hiệu & Tiêu ngữ
+        sb.Append("<div style='text-align: center; margin-bottom: 24px;'>");
+        sb.Append("<p style='margin: 0; font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #111111;'>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</p>");
+        sb.Append("<p style='margin: 4px 0 0 0; font-size: 15px; font-weight: 700; color: #111111;'>Độc lập - Tự do - Hạnh phúc</p>");
+        sb.Append("<div style='width: 175px; height: 1px; background: #1f2329; margin: 8px auto 0 auto;'></div>");
+        sb.Append("<h2 style='margin: 28px 0 0 0; font-size: 18px; font-weight: 700; text-transform: uppercase; line-height: 1.38; letter-spacing: 0.015em; color: #111111;'>BIÊN BẢN NGHIỆM THU BÀN GIAO VÀ THANH LÝ HỢP ĐỒNG ĐIỆN TỬ</h2>");
+        sb.Append($"<p style='margin: 6px 0 0 0; font-size: 13.5px; font-style: italic; color: #4a505c;'>V/v: Nghiệm thu hoàn thành chuyển quyền sử dụng SIM và thanh lý Hợp đồng số <strong>{Enc(trade.TradeTransactionCode)}</strong></p>");
+        sb.Append($"<p style='margin: 12px 0 0 0; font-size: 13.5px; color: #111111;'>Số: <strong>TL-HD/{Enc(trade.TradeTransactionCode)}</strong> &nbsp;|&nbsp; Ngày lập: {FormatVnTime(DateTime.UtcNow)} (GMT+7)</p>");
         sb.Append("</div>");
+        sb.Append("<hr style='border: 0; border-top: 1px solid #e2e5ea; margin: 20px 0 22px 0;' />");
 
         // Phần I: Các bên
-        sb.Append("<h4 style='color: #0f172a; border-bottom: 2px solid #16a34a; padding-bottom: 6px; font-size: 14px; text-transform: uppercase;'>I. CÁC BÊN THAM GIA GIAO KẾT THANH LÝ</h4>");
+        sb.Append("<h3 style='margin: 24px 0 14px 0; padding-bottom: 6px; border-bottom: 1px solid #1f2329; font-size: 14.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; color: #111111;'>I. CÁC BÊN THAM GIA GIAO KẾT THANH LÝ</h3>");
 
         // Bên A (Bên Mua)
-        sb.Append("<div style='margin-bottom: 14px; padding: 12px; background: #f0fdf4; border-radius: 6px; border: 1px solid #bbf7d0;'>");
-        sb.Append("<p style='margin: 0 0 6px 0; font-weight: bold; color: #166534;'>BÊN NHẬN CHUYỂN QUYỀN (BÊN MUA / BÊN A - ĐẠI DIỆN NGHIỆM THU):</p>");
-        sb.Append("<table style='width: 100%; font-size: 13px; line-height: 1.6;'>");
-        sb.Append($"<tr><td style='width: 30%; color: #64748b;'>Họ và tên:</td><td style='font-weight: bold;'>{buyerProfile?.FullName ?? buyer?.UserName ?? "Chưa cập nhật"}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Số CCCD/Định danh:</td><td style='font-weight: bold;'>{FormatIdentity(buyerProfile?.IdentityNumber)}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Số điện thoại / Email:</td><td>{(string.IsNullOrWhiteSpace(buyerProfile?.PhoneNumber) ? buyer?.PhoneNumber ?? "N/A" : buyerProfile.PhoneNumber)} | {buyer?.Email ?? "N/A"}</td></tr>");
-        sb.Append("<tr><td style='color: #64748b;'>Kết quả nghiệm thu:</td><td><span style='color: #16a34a; font-weight: bold;'>✅ ĐÃ XÁC NHẬN NHẬN SIM CHÍNH CHỦ, SÓNG ỔN ĐỊNH</span></td></tr>");
+        sb.Append("<div style='margin-bottom: 18px;'>");
+        sb.Append("<p style='margin: 0 0 6px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; color: #111111;'>1. Bên nhận chuyển quyền (Bên mua / Bên A — Đại diện nghiệm thu)</p>");
+        sb.Append("<table style='width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.55;'>");
+        sb.Append($"<tr><td style='width: 31%; padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Họ và tên</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; font-weight: 700; color: #111111;'>{Enc(buyerFullName)}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Số CCCD / Định danh</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(FormatIdentity(buyerProfile?.IdentityNumber))}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Điện thoại / Email</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(buyerPhone)} &nbsp;/&nbsp; {Enc(buyer?.Email ?? "Chưa cập nhật")}</td></tr>");
+        sb.Append("<tr><td style='padding: 5px 14px 5px 0; color: #4a505c; vertical-align: top;'>Kết quả nghiệm thu</td><td style='padding: 5px 0; font-weight: 700; color: #1b4332;'>Đã xác nhận nhận SIM chính chủ, hoạt động ổn định</td></tr>");
         sb.Append("</table>");
         sb.Append("</div>");
 
         // Bên B (Bên Bán)
-        sb.Append("<div style='margin-bottom: 14px; padding: 12px; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0;'>");
-        sb.Append("<p style='margin: 0 0 6px 0; font-weight: bold; color: #1e3a8a;'>BÊN CHUYỂN QUYỀN (BÊN BÁN / BÊN B - BÊN BÀN GIAO):</p>");
-        sb.Append("<table style='width: 100%; font-size: 13px; line-height: 1.6;'>");
-        sb.Append($"<tr><td style='width: 30%; color: #64748b;'>Họ và tên:</td><td style='font-weight: bold;'>{sellerProfile?.FullName ?? seller?.UserName ?? "Chưa cập nhật"}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Số CCCD/Định danh:</td><td style='font-weight: bold;'>{FormatIdentity(sellerProfile?.IdentityNumber)}</td></tr>");
-        sb.Append($"<tr><td style='color: #64748b;'>Số điện thoại / Email:</td><td>{(string.IsNullOrWhiteSpace(sellerProfile?.PhoneNumber) ? seller?.PhoneNumber ?? "N/A" : sellerProfile.PhoneNumber)} | {seller?.Email ?? "N/A"}</td></tr>");
-        sb.Append("<tr><td style='color: #64748b;'>Tình trạng bàn giao:</td><td><span style='color: #16a34a; font-weight: bold;'>✅ ĐÃ HOÀN TẤT THỦ TỤC SANG TÊN TẠI NHÀ MẠNG</span></td></tr>");
+        sb.Append("<div style='margin-bottom: 18px;'>");
+        sb.Append("<p style='margin: 0 0 6px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; color: #111111;'>2. Bên chuyển quyền (Bên bán / Bên B — Bên bàn giao)</p>");
+        sb.Append("<table style='width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.55;'>");
+        sb.Append($"<tr><td style='width: 31%; padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Họ và tên</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; font-weight: 700; color: #111111;'>{Enc(sellerFullName)}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Số CCCD / Định danh</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(FormatIdentity(sellerProfile?.IdentityNumber))}</td></tr>");
+        sb.Append($"<tr><td style='padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Điện thoại / Email</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; color: #111111;'>{Enc(sellerPhone)} &nbsp;/&nbsp; {Enc(seller?.Email ?? "Chưa cập nhật")}</td></tr>");
+        sb.Append("<tr><td style='padding: 5px 14px 5px 0; color: #4a505c; vertical-align: top;'>Tình trạng bàn giao</td><td style='padding: 5px 0; font-weight: 700; color: #1b4332;'>Đã hoàn tất thủ tục sang tên tại nhà mạng</td></tr>");
         sb.Append("</table>");
         sb.Append("</div>");
 
         // Bên C (Sàn TrustSim)
-        sb.Append("<div style='margin-bottom: 16px; padding: 12px; background: #f8fafc; border-radius: 6px; border: 1px dashed #94a3b8;'>");
-        sb.Append("<p style='margin: 0 0 6px 0; font-weight: bold; color: #0f172a;'>BÊN TRUNG GIAN TÍN THÁC & TẤT TOÁN ESCROW (BÊN C - SÀN TRUSTSIM):</p>");
-        sb.Append("<table style='width: 100%; font-size: 13px; line-height: 1.6;'>");
-        sb.Append("<tr><td style='width: 30%; color: #64748b;'>Tên tổ chức:</td><td style='font-weight: bold;'>CÔNG TY CỔ PHẦN CÔNG NGHỆ & ĐẤU GIÁ TRỰC TUYẾN TRUSTSIM</td></tr>");
-        sb.Append("<tr><td style='color: #64748b;'>Trách nhiệm:</td><td>Tất toán Quỹ Ký quỹ Escrow, giải ngân tài chính cho Bên Bán và niêm phong số PAdES X.509.</td></tr>");
+        sb.Append("<div style='margin-bottom: 18px;'>");
+        sb.Append("<p style='margin: 0 0 6px 0; font-size: 14px; font-weight: 700; text-transform: uppercase; color: #111111;'>3. Bên trung gian tín thác và tất toán Escrow (Bên C — Sàn TrustSim)</p>");
+        sb.Append("<table style='width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.55;'>");
+        sb.Append("<tr><td style='width: 31%; padding: 5px 14px 5px 0; border-bottom: 1px solid #e2e5ea; color: #4a505c; vertical-align: top;'>Tên tổ chức</td><td style='padding: 5px 0; border-bottom: 1px solid #e2e5ea; font-weight: 700; color: #111111;'>CÔNG TY CỔ PHẦN CÔNG NGHỆ &amp; ĐẤU GIÁ TRỰC TUYẾN TRUSTSIM</td></tr>");
+        sb.Append("<tr><td style='padding: 5px 14px 5px 0; color: #4a505c; vertical-align: top;'>Trách nhiệm</td><td style='padding: 5px 0; color: #111111;'>Tất toán Quỹ Ký quỹ Escrow, giải ngân tài chính cho Bên Bán và niêm phong số PAdES X.509.</td></tr>");
         sb.Append("</table>");
         sb.Append("</div>");
 
         // Phần II: Nội dung nghiệm thu và thanh lý
-        sb.Append("<h4 style='color: #0f172a; border-bottom: 2px solid #16a34a; padding-bottom: 6px; font-size: 14px; text-transform: uppercase; margin-top: 24px;'>II. NỘI DUNG NGHIỆM THU VÀ QUYẾT TOÁN TÀI CHÍNH</h4>");
+        sb.Append("<h3 style='margin: 26px 0 14px 0; padding-bottom: 6px; border-bottom: 1px solid #1f2329; font-size: 14.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; color: #111111;'>II. NỘI DUNG NGHIỆM THU VÀ QUYẾT TOÁN TÀI CHÍNH</h3>");
 
-        sb.Append("<div style='font-size: 13.5px; line-height: 1.7; color: #1e293b; text-align: justify;'>");
-        sb.Append($"<p><strong>Điều 1. Nghiệm thu hoàn tất việc chuyển giao quyền sử dụng:</strong><br/>");
-        sb.Append($"1.1. Bên A xác nhận Bên B đã phối hợp hoàn tất toàn bộ thủ tục sang tên đổi chủ quyền sử dụng số thuê bao viễn thông: <strong style='font-size: 15px; color: #166534;'>{phoneStr}</strong> thuộc mạng <strong>{carrierStr}</strong> tại Điểm giao dịch nhà mạng theo đúng quy định tại Nghị định số 49/2017/NĐ-CP.<br/>");
-        sb.Append($"1.2. Bên A xác nhận đã nhận bàn giao SIM, đã kích hoạt sử dụng có sóng, nghe gọi/SMS bình thường; tra cứu thông tin chính chủ (qua đầu số 1414) khớp hoàn toàn với thông tin Căn cước công dân của Bên A.<br/>");
+        sb.Append("<div style='font-size: 14.5px; line-height: 1.65; color: #111111; text-align: justify;'>");
+        sb.Append("<p style='margin: 0 0 12px 0;'><strong>Điều 1. Nghiệm thu hoàn tất việc chuyển giao quyền sử dụng</strong><br/>");
+        sb.Append($"1.1. Bên A xác nhận Bên B đã phối hợp hoàn tất toàn bộ thủ tục sang tên đổi chủ quyền sử dụng số thuê bao viễn thông: <strong style='letter-spacing: 0.03em;'>{Enc(phoneStr)}</strong> thuộc mạng <strong>{Enc(carrierStr)}</strong> tại Điểm giao dịch nhà mạng theo đúng quy định tại Nghị định số 49/2017/NĐ-CP.<br/>");
+        sb.Append("1.2. Bên A xác nhận đã nhận bàn giao SIM, đã kích hoạt sử dụng có sóng, nghe gọi/SMS bình thường; tra cứu thông tin chính chủ (qua đầu số 1414) khớp hoàn toàn với thông tin Căn cước công dân của Bên A.<br/>");
         sb.Append("1.3. Hai bên thống nhất nghiệm thu đạt yêu cầu 100%, không có bất kỳ tranh chấp hay khiếu nại nào về quyền sử dụng thuê bao.</p>");
 
-        sb.Append($"<p><strong>Điều 2. Quyết toán tài chính và giải tỏa Quỹ Ký quỹ Escrow:</strong><br/>");
-        sb.Append($"2.1. Tổng giá trị chuyển nhượng theo Hợp đồng: <strong>{priceStr}</strong> (Bằng chữ: <em>{priceWords}</em>).<br/>");
-        sb.Append($"2.2. Phí dịch vụ sàn giao dịch TrustSim (5%): <strong>{feeStr}</strong> (Bằng chữ: <em>{feeWords}</em>).<br/>");
-        sb.Append($"2.3. Số tiền thực nhận giải ngân cho Bên Bán (Bên B): <strong style='font-size: 15px; color: #15803d;'>{payoutStr}</strong> (Bằng chữ: <em>{payoutWords}</em>).<br/>");
+        sb.Append("<p style='margin: 0 0 12px 0;'><strong>Điều 2. Quyết toán tài chính và giải tỏa Quỹ Ký quỹ Escrow</strong><br/>");
+        sb.Append($"2.1. Tổng giá trị chuyển nhượng theo Hợp đồng: <strong>{Enc(priceStr)}</strong> (Bằng chữ: <em>{Enc(priceWords)}</em>).<br/>");
+        sb.Append($"2.2. Phí dịch vụ sàn giao dịch TrustSim (5%): <strong>{Enc(feeStr)}</strong> (Bằng chữ: <em>{Enc(feeWords)}</em>).<br/>");
+        sb.Append($"2.3. Số tiền thực nhận giải ngân cho Bên Bán (Bên B): <strong>{Enc(payoutStr)}</strong> (Bằng chữ: <em>{Enc(payoutWords)}</em>).<br/>");
         sb.Append("2.4. Căn cứ kết quả nghiệm thu thành công, Bên C đã thực hiện giải tỏa Quỹ Ký quỹ Escrow, ghi có số tiền thực nhận vào Số dư ví khả dụng của Bên B và hoàn tất quyết toán phí dịch vụ.</p>");
 
-        sb.Append("<p><strong>Điều 3. Chấm dứt hiệu lực hợp đồng và cam kết dứt điểm:</strong><br/>");
-        sb.Append($"3.1. Kể từ thời điểm Biên bản này được ký và niêm phong, Hợp đồng chuyển nhượng quyền sử dụng số thuê bao số <strong>{trade.TradeTransactionCode}</strong> chính thức hết hiệu lực và chấm dứt mọi quyền, nghĩa vụ giữa các bên.<br/>");
+        sb.Append("<p style='margin: 0 0 12px 0;'><strong>Điều 3. Chấm dứt hiệu lực hợp đồng và cam kết dứt điểm</strong><br/>");
+        sb.Append($"3.1. Kể từ thời điểm Biên bản này được ký và niêm phong, Hợp đồng chuyển nhượng quyền sử dụng số thuê bao số <strong>{Enc(trade.TradeTransactionCode)}</strong> chính thức hết hiệu lực và chấm dứt mọi quyền, nghĩa vụ giữa các bên.<br/>");
         sb.Append("3.2. Hai bên cam kết không còn bất kỳ khiếu nại, khiếu kiện hay đòi hỏi bồi thường tài chính nào khác liên quan đến giao dịch này.<br/>");
         sb.Append("3.3. Bên B cam kết bảo mật toàn bộ dữ liệu cá nhân của Bên A và không thực hiện bất kỳ hành vi nào gây ảnh hưởng đến quyền sử dụng số thuê bao của Bên A trong tương lai.</p>");
 
-        sb.Append("<p><strong>Điều 4. Giá trị pháp lý điện tử:</strong><br/>");
+        sb.Append("<p style='margin: 0 0 12px 0;'><strong>Điều 4. Giá trị pháp lý điện tử</strong><br/>");
         sb.Append("Biên bản này được lập dưới dạng chứng từ điện tử theo quy định của Luật Giao dịch điện tử số 20/2023/QH15, có giá trị pháp lý tương đương văn bản giấy gốc và được niêm phong xác thực bằng Chữ ký số PAdES X.509 có gắn nhãn thời gian TSA của Sàn TrustSim.</p>");
         sb.Append("</div>");
 
-        // Bảng xác nhận
-        sb.Append("<h4 style='color: #0f172a; border-bottom: 2px solid #16a34a; padding-bottom: 6px; font-size: 14px; text-transform: uppercase; margin-top: 24px;'>III. XÁC NHẬN CỦA CÁC BÊN</h4>");
-        sb.Append("<div style='display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; margin-top: 16px; text-align: center;'>");
+        // Phần III: Xác nhận 3 cột truyền thống
+        sb.Append("<h3 style='margin: 28px 0 16px 0; padding-bottom: 6px; border-bottom: 1px solid #1f2329; font-size: 14.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em; color: #111111;'>III. XÁC NHẬN CỦA CÁC BÊN</h3>");
+        sb.Append("<div style='display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 20px; text-align: center;'>");
 
-        sb.Append("<div style='border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #fafafa;'>");
-        sb.Append("<p style='font-weight: bold; margin: 0 0 4px 0; font-size: 13px;'>BÊN MUA (BÊN A)</p>");
-        sb.Append("<p style='font-size: 11px; color: #64748b; margin: 0 0 10px 0;'>Bên nghiệm thu nhận SIM</p>");
-        sb.Append("<div style='padding: 8px; background: #dcfce7; border: 1px solid #86efac; border-radius: 6px; color: #166534; font-size: 12px; font-weight: bold;'>✅ ĐÃ NGHIỆM THU<br/><span style='font-size: 10px; font-weight: normal; color: #15803d;'>Xác nhận nhận SIM chính chủ</span></div>");
-        sb.Append($"<p style='margin: 8px 0 0 0; font-size: 12px; font-weight: bold;'>{buyerProfile?.FullName ?? buyer?.UserName}</p>");
+        sb.Append("<div style='display: flex; flex-direction: column; align-items: center;'>");
+        sb.Append("<p style='margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; line-height: 1.35; color: #111111;'>BÊN MUA (BÊN A)</p>");
+        sb.Append("<p style='margin: 3px 0 0 0; font-size: 12.5px; font-style: italic; color: #4a505c;'>Bên nghiệm thu nhận SIM</p>");
+        sb.Append("<div style='width: 100%; min-height: 92px; margin: 14px 0 12px 0; display: flex; align-items: center; justify-content: center;'>");
+        sb.Append("<div style='width: 100%; border: 1px solid #2d6a4f; padding: 7px 9px; text-align: left; font-family: Inter, Arial, sans-serif; font-size: 10.5px; line-height: 1.42; color: #1b4332;'>");
+        sb.Append("<div style='font-weight: 600; text-transform: uppercase; border-bottom: 1px solid rgba(45,106,79,0.3); padding-bottom: 3px; margin-bottom: 4px;'>Đã nghiệm thu</div>");
+        sb.Append("<div>Xác nhận nhận SIM chính chủ</div>");
+        sb.Append("</div></div>");
+        sb.Append($"<p style='margin: 0; font-size: 13.5px; font-weight: 700; color: #111111;'>{Enc(buyerFullName)}</p>");
         sb.Append("</div>");
 
-        sb.Append("<div style='border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #fafafa;'>");
-        sb.Append("<p style='font-weight: bold; margin: 0 0 4px 0; font-size: 13px;'>BÊN BÁN (BÊN B)</p>");
-        sb.Append("<p style='font-size: 11px; color: #64748b; margin: 0 0 10px 0;'>Bên bàn giao quyền sở hữu</p>");
-        sb.Append("<div style='padding: 8px; background: #dcfce7; border: 1px solid #86efac; border-radius: 6px; color: #166534; font-size: 12px; font-weight: bold;'>✅ ĐÃ BÀN GIAO<br/><span style='font-size: 10px; font-weight: normal; color: #15803d;'>Hoàn tất sang tên viễn thông</span></div>");
-        sb.Append($"<p style='margin: 8px 0 0 0; font-size: 12px; font-weight: bold;'>{sellerProfile?.FullName ?? seller?.UserName}</p>");
+        sb.Append("<div style='display: flex; flex-direction: column; align-items: center;'>");
+        sb.Append("<p style='margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; line-height: 1.35; color: #111111;'>BÊN BÁN (BÊN B)</p>");
+        sb.Append("<p style='margin: 3px 0 0 0; font-size: 12.5px; font-style: italic; color: #4a505c;'>Bên bàn giao quyền sở hữu</p>");
+        sb.Append("<div style='width: 100%; min-height: 92px; margin: 14px 0 12px 0; display: flex; align-items: center; justify-content: center;'>");
+        sb.Append("<div style='width: 100%; border: 1px solid #2d6a4f; padding: 7px 9px; text-align: left; font-family: Inter, Arial, sans-serif; font-size: 10.5px; line-height: 1.42; color: #1b4332;'>");
+        sb.Append("<div style='font-weight: 600; text-transform: uppercase; border-bottom: 1px solid rgba(45,106,79,0.3); padding-bottom: 3px; margin-bottom: 4px;'>Đã bàn giao</div>");
+        sb.Append("<div>Hoàn tất sang tên viễn thông</div>");
+        sb.Append("</div></div>");
+        sb.Append($"<p style='margin: 0; font-size: 13.5px; font-weight: 700; color: #111111;'>{Enc(sellerFullName)}</p>");
         sb.Append("</div>");
 
-        sb.Append("<div style='border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px; background: #fafafa;'>");
-        sb.Append("<p style='font-weight: bold; margin: 0 0 4px 0; font-size: 13px;'>SÀN TRUSTSIM (BÊN C)</p>");
-        sb.Append("<p style='font-size: 11px; color: #64748b; margin: 0 0 10px 0;'>Đơn vị trung gian tất toán</p>");
-        sb.Append("<div style='padding: 8px; background: #dbeafe; border: 1px solid #93c5fd; border-radius: 6px; color: #1e40af; font-size: 12px; font-weight: bold;'>🔒 NIÊM PHONG PAdES<br/><span style='font-size: 10px; font-weight: normal; color: #1d4ed8;'>Giải ngân & Đóng giao dịch</span></div>");
-        sb.Append("<p style='margin: 8px 0 0 0; font-size: 12px; font-weight: bold;'>TRUSTSIM PLATFORM</p>");
+        sb.Append("<div style='display: flex; flex-direction: column; align-items: center;'>");
+        sb.Append("<p style='margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; line-height: 1.35; color: #111111;'>SÀN TRUSTSIM (BÊN C)</p>");
+        sb.Append("<p style='margin: 3px 0 0 0; font-size: 12.5px; font-style: italic; color: #4a505c;'>Đơn vị trung gian tất toán</p>");
+        sb.Append("<div style='width: 100%; min-height: 92px; margin: 14px 0 12px 0; display: flex; align-items: center; justify-content: center;'>");
+        if (isSealed)
+        {
+            sb.Append("<div style='width: 100%; border: 1px solid #001743; padding: 7px 9px; text-align: left; font-family: Inter, Arial, sans-serif; font-size: 10.5px; line-height: 1.42; color: #001743;'>");
+            sb.Append("<div style='font-weight: 600; text-transform: uppercase; border-bottom: 1px solid rgba(0,23,67,0.25); padding-bottom: 3px; margin-bottom: 4px;'>Đã niêm phong PAdES</div>");
+            sb.Append("<div>Giải ngân &amp; Đóng giao dịch</div>");
+            sb.Append("</div>");
+        }
+        else
+        {
+            sb.Append("<span style='font-size: 12.5px; font-style: italic; color: #6e7582; line-height: 1.45;'>Chờ hoàn tất tất toán<br/>để niêm phong PAdES X.509</span>");
+        }
+        sb.Append("</div>");
+        sb.Append("<p style='margin: 0; font-size: 13.5px; font-weight: 700; color: #111111;'>TRUSTSIM PLATFORM</p>");
         sb.Append("</div>");
 
         sb.Append("</div>"); // đóng grid
+        sb.Append($"<div style='margin-top: 32px; padding-top: 10px; border-top: 1px solid #e2e5ea; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-family: Inter, Arial, sans-serif; font-size: 11px; color: #6e7582;'><span>Văn bản điện tử phát hành bởi Hệ thống TrustSim</span><span>Mã hồ sơ: TL-HD/{Enc(trade.TradeTransactionCode)}</span></div>");
         sb.Append("</div>"); // đóng container
 
         return sb.ToString();

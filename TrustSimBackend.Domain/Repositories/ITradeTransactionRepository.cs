@@ -55,4 +55,10 @@ public interface ITradeTransactionRepository
     
     // Tìm các giao dịch đã quá hạn ký quỹ để hệ thống tự động hủy
     Task<IReadOnlyList<TradeTransaction>> GetExpiredEscrowTransactionsAsync(DateTime currentTime);
+
+    // Kiểm tra xem số SIM có đang bị giữ bởi giao dịch chuyển nhượng hoạt động hoặc tranh chấp mở hay không
+    Task<bool> HasActiveTradeOrDisputeHoldForSimAsync(
+        Guid simNumberId,
+        Guid? excludeTradeId = null,
+        CancellationToken cancellationToken = default);
 }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 using Pgvector;
@@ -1071,6 +1071,8 @@ namespace TrustSimBackend.Infrastructure.Migrations
                     registration_end_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     author_id = table.Column<Guid>(type: "uuid", nullable: false),
                     sim_number_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    assigned_proof_reviewer_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    proof_review_claimed_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     is_active = table.Column<bool>(type: "boolean", nullable: false),
                     created_date = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     created_by = table.Column<string>(type: "text", nullable: true),
@@ -1087,6 +1089,12 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         name: "fk_auctions_sim_numbers_sim_number_id",
                         column: x => x.sim_number_id,
                         principalTable: "sim_numbers",
+                        principalColumn: "id",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
+                        name: "fk_auctions_user_account_assigned_proof_reviewer_id",
+                        column: x => x.assigned_proof_reviewer_id,
+                        principalTable: "user_account",
                         principalColumn: "id",
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
@@ -2415,6 +2423,11 @@ namespace TrustSimBackend.Infrastructure.Migrations
                 column: "wallet_id");
 
             migrationBuilder.CreateIndex(
+                name: "ix_auctions_assigned_proof_reviewer_id",
+                table: "auctions",
+                column: "assigned_proof_reviewer_id");
+
+            migrationBuilder.CreateIndex(
                 name: "ix_auctions_auction_code",
                 table: "auctions",
                 column: "auction_code",
@@ -3220,6 +3233,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
             migrationBuilder.DropForeignKey(
                 name: "fk_auction_participants_user_account_user_account_id",
                 table: "auction_participants");
+
+            migrationBuilder.DropForeignKey(
+                name: "fk_auctions_user_account_assigned_proof_reviewer_id",
+                table: "auctions");
 
             migrationBuilder.DropForeignKey(
                 name: "fk_auctions_user_account_author_id",

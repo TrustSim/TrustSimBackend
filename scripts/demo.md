@@ -90,14 +90,16 @@ Dùng ID phiên ở đường dẫn `/auctions/{id}` và ID giao dịch ở `/tr
 
 ## Tài khoản mặc định từ DB cũ
 
-Compose cũng đọc các tài khoản mặc định trong trustsim_db qua cấu hình Demo__LegacyAccountsDatabase. Khi chưa có trong DB demo, seeder chép nguyên tên đăng nhập, email, mật khẩu đã băm, trạng thái tài khoản, hồ sơ, vai trò và các quyền gắn với tài khoản. Tài khoản đã tồn tại trong demo được giữ theo trạng thái hiện có khi chạy lại.
+Khi reset `trustsim_demo_recording`, Compose tự tạo tài khoản mặc định, hồ sơ eKYC, SIM sở hữu và kết quả xác minh mẫu từ seeder. Cấu hình `TRUSTSIM_DEMO_LEGACY_DATABASE` chỉ dùng khi chủ động muốn nhập thêm dữ liệu từ một DB cũ. Khi chạy lại, seeder giữ hồ sơ eKYC và SIM đã có.
 
-Các tài khoản gồm admin, consultant_01, draflame, nguyenquan, seller_vip_phuquy, seller_daiphat, bidder_dai_gia, bidder_kinh_doanh, bidder_phong_thuy, bidder_alpha, bidder_beta, bidder_moderate_funds, user_ekyc_pending, user_ekyc_rejected và user_suspicious_bot. Mật khẩu của mỗi tài khoản dùng theo DB cũ, gồm cả mật khẩu riêng của draflame.
+Các tài khoản gồm admin, consultant_01, nguyenquan, seller_vip_phuquy, seller_daiphat, bidder_dai_gia, bidder_kinh_doanh, bidder_phong_thuy, bidder_alpha, bidder_beta, bidder_moderate_funds, user_ekyc_pending, user_ekyc_rejected và user_suspicious_bot. Tạo `draflame` trực tiếp qua màn hình đăng ký ở đầu buổi demo, sau đó thực hiện eKYC và thêm SIM sở hữu.
 
 Ví được khởi tạo với số dư mẫu từ danh mục tài khoản cũ thông qua bút toán nạp trong sổ cái demo. Các khoản cọc của phiên cũ thuộc về DB cũ. Hồ sơ khóa ký số cần được thiết lập trên ứng dụng nếu tài khoản chưa có hồ sơ ký hợp lệ ở DB demo.
 
-Seeder bổ sung lịch sử eKYC, dữ liệu OCR, kết quả duyệt, đường dẫn ảnh, SIM sở hữu, lịch sử xác minh SIM và phân loại SIM còn thiếu từ DB cũ. Trạng thái xác thực, trạng thái SIM và trạng thái sở hữu được giữ nguyên. Các danh mục nhà mạng, đầu số, nhịp số và loại SIM được đối chiếu theo mã/giá trị khi liên kết.
+Nếu cấu hình nguồn tùy chọn, seeder ưu tiên nhập lịch sử eKYC, dữ liệu OCR, kết quả duyệt, đường dẫn ảnh, SIM sở hữu và kết quả xác minh SIM từ DB đó. Sau đó nó bổ sung dữ liệu mẫu còn thiếu cho các tài khoản mặc định. Để quay về chế độ tự tạo mẫu, bỏ `TRUSTSIM_DEMO_LEGACY_DATABASE` khỏi môi trường hoặc file env đang dùng.
 
-Việc bổ sung chạy cả khi tài khoản đã có trong demo và không ghi đè bản ghi đã tồn tại. SIM cũ đang IN_AUCTION hoặc TRANSFERRED vẫn giữ trạng thái đó; tác vụ này không chuyển các phiên đấu giá, giao dịch hoặc khoản cọc cũ sang demo và không tự mở bán lại SIM. Đường dẫn ảnh giữ nguyên từ DB cũ, nên cần giữ nơi lưu tệp cũ để xem lại ảnh.
+Việc bổ sung chạy cả khi tài khoản đã có trong demo và giữ các bản ghi đã tồn tại. Bộ SIM mẫu giữ trạng thái gốc trong fixture, kể cả IN_AUCTION hoặc TRANSFERRED. Ảnh eKYC nhập từ DB cũ dùng đường dẫn nguồn; bộ mẫu tạo từ code dùng đường dẫn minh họa.
 
 Kiểm tra dữ liệu đã nhập bằng `.\scripts\verify-legacy-assets.ps1`. Script so sánh các trường nghiệp vụ với DB nguồn; các ngày audit ghi nhận lần nhập được loại khỏi phép so sánh. Nếu đã chỉnh dữ liệu tài khoản cũ trong demo sau khi nhập, sai khác được báo để kiểm tra, seeder không tự ghi đè thay đổi đó.
+
+`trustsim_legacy_recovery_20261206` là nguồn phục hồi tùy chọn đã dựng ngày 08/12/2026. Reset dữ liệu demo bằng cách xóa riêng DB `trustsim_demo_recording`, sau đó khởi động lại Compose. Giữ các volume để lưu DB khác, tệp và khóa ký. Kiểm tra tên đăng nhập `draflame` còn trống trước buổi quay. Nếu DB đã được seed bằng phiên bản cũ, tài khoản đã tạo vẫn tồn tại cho đến khi chuyển sang DB demo mới hoặc reset DB demo. Script đối chiếu theo bản ghi nguồn chỉ dành cho trường hợp nhập từ DB cũ, vì dữ liệu mẫu mới có ID lịch sử và thời điểm tạo riêng.

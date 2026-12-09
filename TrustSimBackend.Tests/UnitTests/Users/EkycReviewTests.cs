@@ -1,10 +1,12 @@
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Moq;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Identity.Commands;
 using TrustSimBackend.Application.Features.Identity.DTOs.Requests;
 using TrustSimBackend.Domain.Entities.Identity;
@@ -37,11 +39,13 @@ public class EkycReviewTests
         _verifications.Setup(x => x.GetLatestByUserIdAsync(_user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(_verification);
     }
     private ConfirmEkycCommand Command() => new(_verification.Id, _user.Id, _data, _verification.ReviewVersion, true);
-    private Task Confirm(ConfirmEkycCommand? command = null) => new ConfirmEkycCommandHandler(_uow.Object).Handle(command ?? Command(), default);
+    private Task Confirm(ConfirmEkycCommand? command = null) =>
+        new ConfirmEkycCommandHandler(_uow.Object, Options.Create(new AwsRekognitionSettings()))
+            .Handle(command ?? Command(), default);
     private Task Review(VerificationStatus status = VerificationStatus.VERIFIED) => new ReviewKycCommandHandler(_uow.Object).Handle(new(status, "Giấy tờ cần chụp lại", _verification.Id, Guid.NewGuid(), _verification.ReviewVersion, true), default);
 
     [Fact]
-    public async Task Confirm_HighFaceScore_SealsAssertionsWithoutPublishingIdentityOrActivatingKeys()
+    public async Task Confirm_HighFaceScoreWithIncompleteOcr_SealsAssertionsWithoutPublishingIdentity()
     {
         var raw = _verification.OcrRawData;
         await Confirm();
@@ -53,6 +57,43 @@ public class EkycReviewTests
         _verification.OcrRawData.Should().Be(raw);
         _verification.UserConfirmedAt.Should().NotBeNull();
         _user.UserSecurityProfile.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(85f, false, VerificationStatus.PENDING_VERIFICATION)]
+    [InlineData(85.1f, false, VerificationStatus.VERIFIED)]
+    [InlineData(99f, true, VerificationStatus.PENDING_VERIFICATION)]
+    public async Task Confirm_AutoApprovesOnlyStrictlyAboveThresholdWithMatchingOcr(
+        float score, bool editIdentity, VerificationStatus expectedStatus)
+    {
+        _verification.FaceSimilarityScore = score;
+        _verification.OcrRawData = JsonSerializer.Serialize(new
+        {
+            extractedInfo = new
+            {
+                fullName = _data.FullName,
+                identityNumber = _data.IdentityNumber,
+                dateOfBirth = "25/03/1995",
+                placeOfResidence = _data.Address
+            }
+        });
+        var data = editIdentity ? _data with { IdentityNumber = "012345678902" } : _data;
+
+        await Confirm(Command() with { ReviewedData = data });
+
+        _verification.VerificationStatus.Should().Be(expectedStatus);
+        _user.UserProfile!.VerificationStatus.Should().Be(expectedStatus);
+        _verification.VerifiedByUserId.Should().BeNull();
+        if (expectedStatus == VerificationStatus.VERIFIED)
+        {
+            _verification.VerifiedAt.Should().NotBeNull();
+            _user.UserProfile.IdentityNumber.Should().Be(_data.IdentityNumber);
+        }
+        else
+        {
+            _verification.VerifiedAt.Should().BeNull();
+            _user.UserProfile.IdentityNumber.Should().BeEmpty();
+        }
     }
     [Fact]
     public async Task Confirm_CannotUseAnotherUsersDraft()

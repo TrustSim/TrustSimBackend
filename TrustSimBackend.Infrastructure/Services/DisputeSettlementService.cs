@@ -165,7 +165,8 @@ public class DisputeSettlementService(TrustSimDbContext db, ICurrentUserService 
                     trade.SimTransfer!.SimTransferStatus = SimTransferStatus.COMPLETED;
                     trade.TransferContract!.ContractStatus = ContractStatus.COMPLETED;
                     foreach (var old in activeOwnerships.Where(x => x.UserAccountId != trade.BuyerId)) old.OwnershipStatus = OwnershipStatus.ENDED;
-                    if (!activeOwnerships.Any(x => x.UserAccountId == trade.BuyerId))
+                    var existingBuyerOwnership = activeOwnerships.FirstOrDefault(x => x.UserAccountId == trade.BuyerId);
+                    if (existingBuyerOwnership == null)
                     {
                         var ownership = new SimOwnership { Id = Guid.NewGuid(), SimNumberId = trade.SimNumberId, UserAccountId = trade.BuyerId,
                             OwnershipStatus = OwnershipStatus.ACTIVE, AcquistionType = AcquistionType.AUCTION_TRANSFER };
@@ -173,7 +174,38 @@ public class DisputeSettlementService(TrustSimDbContext db, ICurrentUserService 
                         db.SimVerifications.Add(new() { Id = Guid.NewGuid(), SimOwnershipId = ownership.Id,
                             VerificationStatus = VerificationStatus.VERIFIED, VerificationMethod = "DISPUTE_ADMIN_CONFIRMED", RequestedAt = now, VerifiedAt = now });
                     }
-                    if (trade.SimNumber != null) trade.SimNumber.SimStatus = SimStatus.TRANSFERRED;
+                    else
+                    {
+                        existingBuyerOwnership.OwnershipStatus = OwnershipStatus.ACTIVE;
+                        existingBuyerOwnership.AcquistionType = AcquistionType.AUCTION_TRANSFER;
+                        var hasVerified = await db.SimVerifications.AnyAsync(
+                            v => v.SimOwnershipId == existingBuyerOwnership.Id && v.VerificationStatus == VerificationStatus.VERIFIED, ct);
+                        if (!hasVerified)
+                        {
+                            db.SimVerifications.Add(new() { Id = Guid.NewGuid(), SimOwnershipId = existingBuyerOwnership.Id,
+                                VerificationStatus = VerificationStatus.VERIFIED, VerificationMethod = "DISPUTE_ADMIN_CONFIRMED", RequestedAt = now, VerifiedAt = now });
+                        }
+                    }
+                    if (trade.SimNumber != null && trade.SimNumber.SimStatus != SimStatus.SUSPENDED)
+                    {
+                        var hasOtherActiveAuction = await db.Auctions.AnyAsync(
+                            a => a.SimNumberId == trade.SimNumberId
+                                 && (a.AuctionStatus == AuctionStatus.DRAFT || a.AuctionStatus == AuctionStatus.SCHEDULE || a.AuctionStatus == AuctionStatus.ACTIVE), ct);
+                        var hasOtherActiveTradeOrHold = await db.TradeTransactions.AnyAsync(
+                            other => other.SimNumberId == trade.SimNumberId && other.Id != trade.Id
+                                     && (other.TradeTransactionStatus == TradeTransactionStatus.PendingEscrow
+                                         || other.TradeTransactionStatus == TradeTransactionStatus.PendingSignature
+                                         || other.TradeTransactionStatus == TradeTransactionStatus.PendingTransfer
+                                         || other.TradeTransactionStatus == TradeTransactionStatus.Disputed), ct)
+                            || await db.TradeDisputeHolds.AnyAsync(
+                                hold => hold.ReleasedAtUtc == null && hold.TradeId != trade.Id
+                                        && db.TradeTransactions.Any(other => other.Id == hold.TradeId && other.SimNumberId == trade.SimNumberId), ct);
+
+                        if (!hasOtherActiveAuction && !hasOtherActiveTradeOrHold)
+                        {
+                            trade.SimNumber.SimStatus = SimStatus.AVAILABLE;
+                        }
+                    }
                     db.TransferProofOutboxMessages.Add(new() { Id = Guid.NewGuid(), TradeId = trade.Id,
                         DeduplicationKey = $"TRADE_COMPLETE_SIDE_EFFECTS:{trade.Id:N}", MessageType = "TRADE_COMPLETE_POST_COMMIT", CreatedAtUtc = now,
                         PayloadJson = JsonSerializer.Serialize(new { source = "DISPUTE_SETTLEMENT", escrowAmount = amount, platformFeeAmount = fee, netSellerPayout = amount - fee }) });

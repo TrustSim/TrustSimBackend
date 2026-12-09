@@ -7,7 +7,7 @@ using TrustSimBackend.Domain.Entities.Identity;
 
 namespace TrustSimBackend.Application.Features.Identity.DTOs.Requests;
 
-/// <summary>User assertions; only a reviewer can accept them as verified attributes.</summary>
+/// <summary>User assertions checked against stored OCR for automatic approval or reviewed manually.</summary>
 public record EkycReviewedData(string FullName, string IdentityNumber, string DateOfBirth, string Address)
 {
     public EkycReviewedData NormalizeAndValidate()

@@ -136,7 +136,7 @@ public sealed partial class DemoDbSeeder
                     () => ledger.PostEscrowReleaseAsync(sellerWallet.Id, result.FinalPrice, fee, escrow.Id), auction.Id, escrow.Id);
                 escrow.EscrowStatus = EscrowStatus.RELEASED;
                 escrow.ReleasedAt = trade.CompletedAt;
-                auction.SimNumber.SimStatus = SimStatus.TRANSFERRED;
+                auction.SimNumber.SimStatus = SimStatus.AVAILABLE;
                 auction.SimNumber.SimOwnerships.Single(ownership => ownership.OwnershipStatus == OwnershipStatus.ACTIVE)
                     .OwnershipStatus = OwnershipStatus.ENDED;
                 AddOwnership(auction.SimNumber, buyer, $"transfer:{code}");

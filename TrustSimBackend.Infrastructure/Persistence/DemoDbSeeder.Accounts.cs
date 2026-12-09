@@ -49,6 +49,9 @@ public sealed partial class DemoDbSeeder
             // Run even for accounts imported by an earlier version of the seeder.
             if (source != null)
                 await SeedLegacyVerificationAndSimsAsync(source);
+
+            await DbSeeder.SeedDefaultIdentityVerificationsAsync(db, onlyMissing: true);
+            await DbSeeder.SeedSimsAndOwnershipsAsync(db, onlyMissing: true);
         }
         finally
         {
@@ -69,8 +72,7 @@ public sealed partial class DemoDbSeeder
             SecurityStamp = Guid.NewGuid().ToString(), Role = seed.Role
         };
         if (original == null)
-            account.PasswordHash = new PasswordHasher<UserAccount>().HashPassword(account,
-                seed.UserName == "draflame" ? "Phuhotboy123@" : Password);
+            account.PasswordHash = new PasswordHasher<UserAccount>().HashPassword(account, Password);
 
         var existing = await db.UserAccounts.IgnoreQueryFilters().SingleOrDefaultAsync(user => user.Id == account.Id);
         if (existing != null)
@@ -119,8 +121,9 @@ public sealed partial class DemoDbSeeder
         }
         await db.SaveChangesAsync();
         // Initial funding is posted to the demo ledger; legacy locked deposits belong to the old auctions.
-        if (seed.Available > 0)
-            await RecordAsync(wallet, seed.Available, AuctionTransactionType.TOP_UP_CREDIT,
-                () => ledger.PostDepositAsync(wallet.Id, seed.Available, $"DEMO-DEFAULT-{seed.UserName}", null));
+        var initialFunding = seed.UserName == "nguyenquan" ? 4_000m : seed.Available;
+        if (initialFunding > 0)
+            await RecordAsync(wallet, initialFunding, AuctionTransactionType.TOP_UP_CREDIT,
+                () => ledger.PostDepositAsync(wallet.Id, initialFunding, $"DEMO-DEFAULT-{seed.UserName}", null));
     }
 }

@@ -817,6 +817,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("AssignedProofReviewerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_proof_reviewer_id");
+
                     b.Property<string>("AuctionCode")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -877,6 +881,10 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("lock_version");
 
+                    b.Property<DateTime?>("ProofReviewClaimedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proof_review_claimed_at");
+
                     b.Property<DateTime>("RegistrationEndAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("registration_end_at");
@@ -913,6 +921,9 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_auctions");
+
+                    b.HasIndex("AssignedProofReviewerId")
+                        .HasDatabaseName("ix_auctions_assigned_proof_reviewer_id");
 
                     b.HasIndex("AuctionCode")
                         .IsUnique()
@@ -5687,6 +5698,12 @@ namespace TrustSimBackend.Infrastructure.Migrations
 
             modelBuilder.Entity("TrustSimBackend.Domain.Entities.Auctions.Auction", b =>
                 {
+                    b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "AssignedProofReviewer")
+                        .WithMany()
+                        .HasForeignKey("AssignedProofReviewerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_auctions_user_account_assigned_proof_reviewer_id");
+
                     b.HasOne("TrustSimBackend.Domain.Entities.Identity.UserAccount", "Author")
                         .WithMany("Auctions")
                         .HasForeignKey("AuthorId")
@@ -5700,6 +5717,8 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_auctions_sim_numbers_sim_number_id");
+
+                    b.Navigation("AssignedProofReviewer");
 
                     b.Navigation("Author");
 

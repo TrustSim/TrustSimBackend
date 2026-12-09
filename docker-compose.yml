@@ -119,8 +119,11 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Demo
       - Demo__AutoSeed=true
-      - Demo__LegacyAccountsDatabase=trustsim_db
+      - Demo__LegacyAccountsDatabase=${TRUSTSIM_DEMO_LEGACY_DATABASE:-}
       - ASPNETCORE_URLS=http://+:5130
+      - EmailSettings__Username
+      - EmailSettings__SenderEmail
+      - EmailSettings__Password
       - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=trustsim_demo_recording;Username=postgres;Password=postgres;Include Error Detail=true;
       - ConnectionStrings__Redis=redis:6379,defaultDatabase=2,abortConnect=false
       - SoftHsm__BaseUrl=http://host.docker.internal:8080

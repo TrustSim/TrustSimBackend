@@ -455,54 +455,20 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
             trade.TransferContract.ContractStatus = ContractStatus.COMPLETED;
         }
 
-        // 1. Cập nhật quyền sở hữu SIM
-        var activeOwnerships = (await _unitOfWork.SimOwnerships.GetActiveOwnershipsBySimNumberIdAsync(trade.SimNumberId, cancellationToken))?.ToList() ?? new List<SimOwnership>();
-        if (activeOwnerships.Count == 0)
-        {
-            var singleActive = await _unitOfWork.SimOwnerships.GetActiveOwnershipBySimNumberIdAsync(trade.SimNumberId, cancellationToken);
-            if (singleActive != null) activeOwnerships.Add(singleActive);
-        }
+        // 1. Cập nhật quyền sở hữu SIM (chủ cũ ENDED, người mua ACTIVE + xác minh idempotent) và đưa SIM về AVAILABLE khi đủ điều kiện
+        await SimTransferOwnershipHelper.TransferOwnershipToBuyerAsync(
+            _unitOfWork,
+            trade.SimNumberId,
+            trade.BuyerId,
+            "AUCTION_TRANSFER_APPROVED",
+            now,
+            cancellationToken);
 
-        foreach (var oldOwnership in activeOwnerships.Where(o => o.UserAccountId != trade.BuyerId))
-        {
-            oldOwnership.OwnershipStatus = OwnershipStatus.ENDED;
-            _unitOfWork.SimOwnerships.Update(oldOwnership);
-        }
-
-        var existingBuyerOwnership = activeOwnerships.FirstOrDefault(o => o.UserAccountId == trade.BuyerId);
-        if (existingBuyerOwnership == null)
-        {
-            var newBuyerOwnership = new SimOwnership
-            {
-                Id = Guid.NewGuid(),
-                SimNumberId = trade.SimNumberId,
-                UserAccountId = trade.BuyerId,
-                OwnershipStatus = OwnershipStatus.ACTIVE,
-                AcquistionType = AcquistionType.AUCTION_TRANSFER
-            };
-            await _unitOfWork.SimOwnerships.AddAsync(newBuyerOwnership, cancellationToken);
-
-            await _unitOfWork.SimVerifications.AddAsync(new SimVerification
-            {
-                Id = Guid.NewGuid(),
-                SimOwnershipId = newBuyerOwnership.Id,
-                VerificationStatus = VerificationStatus.VERIFIED,
-                VerificationMethod = "AUCTION_TRANSFER_APPROVED",
-                RequestedAt = now,
-                VerifiedAt = now
-            }, cancellationToken);
-        }
-        else
-        {
-            existingBuyerOwnership.OwnershipStatus = OwnershipStatus.ACTIVE;
-            _unitOfWork.SimOwnerships.Update(existingBuyerOwnership);
-        }
-
-        if (trade.SimNumber != null)
-        {
-            trade.SimNumber.SimStatus = SimStatus.TRANSFERRED;
-            _unitOfWork.SimNumbers.Update(trade.SimNumber);
-        }
+        await SimTransferOwnershipHelper.ResolvePostTransferSimStatusAsync(
+            _unitOfWork,
+            trade.SimNumber,
+            trade.Id,
+            cancellationToken);
 
         // 2. Giải ngân Escrow & Ledger trong cùng transaction
         var escrowAmount = trade.Escrow?.EscrowAmount ?? 0m;
@@ -762,58 +728,20 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
             trade.TransferContract.ContractStatus = ContractStatus.COMPLETED;
         }
 
-        // 2. CẬP NHẬT TOÀN BỘ QUYỀN SỞ HỮU SIM: CHỦ CŨ -> ENDED, CHỦ MỚI -> ACTIVE
-        var activeOwnerships = (await _unitOfWork.SimOwnerships.GetActiveOwnershipsBySimNumberIdAsync(trade.SimNumberId, cancellationToken))?.ToList() ?? new List<SimOwnership>();
-        if (activeOwnerships.Count == 0)
-        {
-            var singleActive = await _unitOfWork.SimOwnerships.GetActiveOwnershipBySimNumberIdAsync(trade.SimNumberId, cancellationToken);
-            if (singleActive != null)
-            {
-                activeOwnerships.Add(singleActive);
-            }
-        }
+        // 2. CẬP NHẬT TOÀN BỘ QUYỀN SỞ HỮU SIM: CHỦ CŨ -> ENDED, CHỦ MỚI -> ACTIVE + XÁC MINH IDEMPOTENT & ĐƯA SIM VỀ AVAILABLE KHI ĐỦ ĐIỀU KIỆN
+        await SimTransferOwnershipHelper.TransferOwnershipToBuyerAsync(
+            _unitOfWork,
+            trade.SimNumberId,
+            trade.BuyerId,
+            "AUCTION_TRANSFER_APPROVED",
+            now,
+            cancellationToken);
 
-        foreach (var oldOwnership in activeOwnerships.Where(o => o.UserAccountId != trade.BuyerId))
-        {
-            oldOwnership.OwnershipStatus = OwnershipStatus.ENDED;
-            _unitOfWork.SimOwnerships.Update(oldOwnership);
-        }
-
-        var existingBuyerOwnership = activeOwnerships.FirstOrDefault(o => o.UserAccountId == trade.BuyerId);
-        if (existingBuyerOwnership == null)
-        {
-            var newBuyerOwnership = new SimOwnership
-            {
-                Id = Guid.NewGuid(),
-                SimNumberId = trade.SimNumberId,
-                UserAccountId = trade.BuyerId,
-                OwnershipStatus = OwnershipStatus.ACTIVE,
-                AcquistionType = AcquistionType.AUCTION_TRANSFER
-            };
-            await _unitOfWork.SimOwnerships.AddAsync(newBuyerOwnership, cancellationToken);
-
-            var verification = new SimVerification
-            {
-                Id = Guid.NewGuid(),
-                SimOwnershipId = newBuyerOwnership.Id,
-                VerificationStatus = VerificationStatus.VERIFIED,
-                VerificationMethod = "AUCTION_TRANSFER_APPROVED",
-                RequestedAt = now,
-                VerifiedAt = now
-            };
-            await _unitOfWork.SimVerifications.AddAsync(verification, cancellationToken);
-        }
-        else
-        {
-            existingBuyerOwnership.OwnershipStatus = OwnershipStatus.ACTIVE;
-            _unitOfWork.SimOwnerships.Update(existingBuyerOwnership);
-        }
-
-        if (trade.SimNumber != null)
-        {
-            trade.SimNumber.SimStatus = SimStatus.TRANSFERRED;
-            _unitOfWork.SimNumbers.Update(trade.SimNumber);
-        }
+        await SimTransferOwnershipHelper.ResolvePostTransferSimStatusAsync(
+            _unitOfWork,
+            trade.SimNumber,
+            trade.Id,
+            cancellationToken);
 
         // 3. GIẢI NGÂN QUỸ ESCROW & MỞ ĐÓNG BĂNG VÍ CẢ 2 BÊN
         var escrowAmount = trade.Escrow?.EscrowAmount ?? 0m;

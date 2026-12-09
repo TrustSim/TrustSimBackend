@@ -511,7 +511,7 @@ public class SimTransferReviewAndProofTests
                                         v.VerificationMethod == "AUCTION_TRANSFER_APPROVED"),
             It.IsAny<CancellationToken>()), Times.Once);
 
-        trade.SimNumber.SimStatus.Should().Be(SimStatus.TRANSFERRED);
+        trade.SimNumber.SimStatus.Should().Be(SimStatus.AVAILABLE);
         _mockUow.Verify(u => u.SimNumbers.Update(trade.SimNumber), Times.Once);
 
         _mockLedgerService.Verify(l => l.PostEscrowReleaseAsync(

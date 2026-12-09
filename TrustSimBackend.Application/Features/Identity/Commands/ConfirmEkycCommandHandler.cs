@@ -1,16 +1,22 @@
+using System.Globalization;
 using System.Text.Json;
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Identity.Constants;
 using TrustSimBackend.Application.Features.Identity.DTOs.Requests;
 using TrustSimBackend.Application.Features.Identity.DTOs.Responses;
+using TrustSimBackend.Domain.Entities.Identity;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
 
 namespace TrustSimBackend.Application.Features.Identity.Commands;
 
-/// <summary>Seal the applicant's assertions. No verified identity is changed here.</summary>
-public class ConfirmEkycCommandHandler(IUnitOfWork unitOfWork) : IRequestHandler<ConfirmEkycCommand, UserProfileDto>
+/// <summary>Seal the applicant's assertions and approve eligible Rekognition matches.</summary>
+public class ConfirmEkycCommandHandler(
+    IUnitOfWork unitOfWork,
+    IOptions<AwsRekognitionSettings> settings) : IRequestHandler<ConfirmEkycCommand, UserProfileDto>
 {
     public async Task<UserProfileDto> Handle(ConfirmEkycCommand request, CancellationToken cancellationToken)
     {
@@ -61,15 +67,29 @@ public class ConfirmEkycCommandHandler(IUnitOfWork unitOfWork) : IRequestHandler
 
             throw new BadRequestException(IdentityRejectionMessages.DuplicateIdentitySubmitted);
         }
+        var now = DateTime.UtcNow;
+        var autoApprove = verification.VerificationMethod == IdentityVerification.AutomatedRekognitionMethod
+            && verification.FaceSimilarityScore > settings.Value.AutoApproveSimilarityThreshold
+            && MatchesStoredOcr(verification.OcrRawData, reviewed);
         verification.ReviewedDataJson = JsonSerializer.Serialize(reviewed);
-        verification.UserConfirmedAt = DateTime.UtcNow;
+        verification.UserConfirmedAt = now;
         verification.ReviewVersion = Guid.NewGuid();
-        verification.VerificationMethod = "MANUAL_ADMIN_REVIEW";
-        verification.UpdatedDate = DateTime.UtcNow;
-        // Face comparison is not proof of liveness or document authenticity.
-        profile.VerificationStatus = VerificationStatus.PENDING_VERIFICATION;
+        verification.UpdatedDate = now;
+        if (autoApprove)
+        {
+            reviewed.ApplyTo(profile);
+            verification.VerificationStatus = VerificationStatus.VERIFIED;
+            verification.VerifiedAt = now;
+            verification.VerifiedByUserId = null;
+            verification.RejectionReason = null;
+        }
+        else
+        {
+            verification.VerificationMethod = "MANUAL_ADMIN_REVIEW";
+        }
+        profile.VerificationStatus = verification.VerificationStatus;
         profile.KycVersion = Guid.NewGuid();
-        profile.UpdatedDate = DateTime.UtcNow;
+        profile.UpdatedDate = now;
         unitOfWork.Users.Update(user);
         unitOfWork.IdentityVerifications.Update(verification);
         await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -83,5 +103,43 @@ public class ConfirmEkycCommandHandler(IUnitOfWork unitOfWork) : IRequestHandler
             VerificationStatus = profile.VerificationStatus, Role = user.Role.ToString(), IsActive = user.IsActive,
             WalletBalance = user.Wallet?.AvailableBalance ?? 0
         };
+    }
+
+    private static bool MatchesStoredOcr(string? rawData, EkycReviewedData reviewed)
+    {
+        if (string.IsNullOrWhiteSpace(rawData)) return false;
+
+        try
+        {
+            using var document = JsonDocument.Parse(rawData);
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("extractedInfo", out var extracted)
+                || extracted.ValueKind != JsonValueKind.Object)
+                return false;
+
+            if (!DateOnly.TryParseExact(ReadText("dateOfBirth"), "dd/MM/yyyy", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var dateOfBirth))
+                return false;
+
+            var ocrData = new EkycReviewedData(
+                ReadText("fullName"),
+                ReadText("identityNumber"),
+                dateOfBirth.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                ReadText("placeOfResidence")).NormalizeAndValidate();
+            return ocrData == reviewed;
+
+            string ReadText(string property) =>
+                extracted.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+                    ? value.GetString() ?? string.Empty
+                    : string.Empty;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+        catch (BadRequestException)
+        {
+            return false;
+        }
     }
 }

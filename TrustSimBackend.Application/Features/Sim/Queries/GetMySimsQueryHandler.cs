@@ -45,6 +45,7 @@ public class GetMySimsQueryHandler : IRequestHandler<GetMySimsQuery, PagedResult
                     .Select(m => m.SimCategory!.CategoryName)
                     .ToList(),
                 OwnerId = o.UserAccountId,
+                AcquisitionType = o.AcquistionType,
                 VerificationStatus = latestVerification?.VerificationStatus,
                 CreatedDate = o.CreatedDate
             };

@@ -462,11 +462,47 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
         else
         {
             existingBuyerOwnership.OwnershipStatus = OwnershipStatus.ACTIVE;
+            existingBuyerOwnership.AcquistionType = AcquistionType.AUCTION_TRANSFER;
+            var hasVerified = await _context.SimVerifications.AnyAsync(
+                v => v.SimOwnershipId == existingBuyerOwnership.Id && v.VerificationStatus == VerificationStatus.VERIFIED,
+                cancellationToken);
+            if (!hasVerified)
+            {
+                await _context.SimVerifications.AddAsync(new SimVerification
+                {
+                    Id = Guid.NewGuid(),
+                    SimOwnershipId = existingBuyerOwnership.Id,
+                    VerificationStatus = VerificationStatus.VERIFIED,
+                    VerificationMethod = "AUCTION_TRANSFER_AUTO_LIQUIDATED",
+                    RequestedAt = now,
+                    VerifiedAt = now
+                }, cancellationToken);
+            }
         }
 
-        if (trade.SimNumber != null)
+        if (trade.SimNumber != null && trade.SimNumber.SimStatus != SimStatus.SUSPENDED)
         {
-            trade.SimNumber.SimStatus = SimStatus.TRANSFERRED;
+            var hasOtherActiveAuction = await _context.Auctions.AnyAsync(
+                a => a.SimNumberId == trade.SimNumberId
+                     && (a.AuctionStatus == AuctionStatus.DRAFT || a.AuctionStatus == AuctionStatus.SCHEDULE || a.AuctionStatus == AuctionStatus.ACTIVE),
+                cancellationToken);
+            var hasOtherActiveTradeOrHold = await _context.TradeTransactions.AnyAsync(
+                t => t.SimNumberId == trade.SimNumberId
+                     && t.Id != trade.Id
+                     && (t.TradeTransactionStatus == TradeTransactionStatus.PendingEscrow
+                         || t.TradeTransactionStatus == TradeTransactionStatus.PendingSignature
+                         || t.TradeTransactionStatus == TradeTransactionStatus.PendingTransfer
+                         || t.TradeTransactionStatus == TradeTransactionStatus.Disputed),
+                cancellationToken)
+                || await _context.TradeDisputeHolds.AnyAsync(
+                    h => h.ReleasedAtUtc == null && h.TradeId != trade.Id
+                         && _context.TradeTransactions.Any(t => t.Id == h.TradeId && t.SimNumberId == trade.SimNumberId),
+                    cancellationToken);
+
+            if (!hasOtherActiveAuction && !hasOtherActiveTradeOrHold)
+            {
+                trade.SimNumber.SimStatus = SimStatus.AVAILABLE;
+            }
         }
 
         var escrowAmount = trade.Escrow?.EscrowAmount ?? 0m;

@@ -26,10 +26,12 @@ public class SimListItemDto
     // Danh mục
     public List<string> CategoryNames { get; set; } = new();
 
-    // Người sở hữu hiện tại
+    // Người sở hữu hiện tại & nguồn tiếp nhận
     public Guid? OwnerId { get; set; }
     public string? OwnerFullName { get; set; }
     public string? OwnerPhoneNumber { get; set; }
+    public AcquistionType? AcquisitionType { get; set; }
+    public string? AcquisitionTypeName => AcquisitionType?.ToString();
 
     // Trạng thái xác minh
     public VerificationStatus? VerificationStatus { get; set; }

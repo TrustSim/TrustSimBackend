@@ -51,6 +51,18 @@ public class UpdateSimPriceCommandHandler : IRequestHandler<UpdateSimPriceComman
             throw new BadRequestException($"Không thể cập nhật giá niêm yết khi số SIM đang ở trạng thái '{sim.SimStatus}'.");
         }
 
+        if (_unitOfWork.Auctions != null
+            && await _unitOfWork.Auctions.ExistsActiveAuctionForSimAsync(sim.Id, cancellationToken))
+        {
+            throw new BadRequestException("Không thể cập nhật giá niêm yết khi số SIM đang có phiên đấu giá hoạt động.");
+        }
+
+        if (_unitOfWork.TradeTransactions != null
+            && await _unitOfWork.TradeTransactions.HasActiveTradeOrDisputeHoldForSimAsync(sim.Id, null, cancellationToken))
+        {
+            throw new BadRequestException("Không thể cập nhật giá niêm yết khi số SIM đang trong quá trình chuyển nhượng hoặc tranh chấp.");
+        }
+
         sim.Price = request.Price;
         _unitOfWork.SimNumbers.Update(sim);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

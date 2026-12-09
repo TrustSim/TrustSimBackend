@@ -152,40 +152,19 @@ public class ConfirmSimTransferCommandHandler : IRequestHandler<ConfirmSimTransf
                     lockedTrade.TransferContract.ContractStatus = ContractStatus.COMPLETED;
                 }
 
-                var strictActiveOwnerships = (await _unitOfWork.SimOwnerships.GetActiveOwnershipsBySimNumberIdAsync(lockedTrade.SimNumberId, cancellationToken))?.ToList() ?? new List<SimOwnership>();
-                foreach (var oldOwnership in strictActiveOwnerships.Where(o => o.UserAccountId != lockedTrade.BuyerId))
-                {
-                    oldOwnership.OwnershipStatus = OwnershipStatus.ENDED;
-                    _unitOfWork.SimOwnerships.Update(oldOwnership);
-                }
+                await SimTransferOwnershipHelper.TransferOwnershipToBuyerAsync(
+                    _unitOfWork,
+                    lockedTrade.SimNumberId,
+                    lockedTrade.BuyerId,
+                    "BUYER_CONFIRMED_RECEIPT",
+                    now,
+                    cancellationToken);
 
-                if (!strictActiveOwnerships.Any(o => o.UserAccountId == lockedTrade.BuyerId))
-                {
-                    var newBuyerOwnership = new SimOwnership
-                    {
-                        Id = Guid.NewGuid(),
-                        SimNumberId = lockedTrade.SimNumberId,
-                        UserAccountId = lockedTrade.BuyerId,
-                        OwnershipStatus = OwnershipStatus.ACTIVE,
-                        AcquistionType = AcquistionType.AUCTION_TRANSFER
-                    };
-                    await _unitOfWork.SimOwnerships.AddAsync(newBuyerOwnership, cancellationToken);
-                    await _unitOfWork.SimVerifications.AddAsync(new SimVerification
-                    {
-                        Id = Guid.NewGuid(),
-                        SimOwnershipId = newBuyerOwnership.Id,
-                        VerificationStatus = VerificationStatus.VERIFIED,
-                        VerificationMethod = "BUYER_CONFIRMED_RECEIPT",
-                        RequestedAt = now,
-                        VerifiedAt = now
-                    }, cancellationToken);
-                }
-
-                if (lockedTrade.SimNumber != null)
-                {
-                    lockedTrade.SimNumber.SimStatus = SimStatus.TRANSFERRED;
-                    _unitOfWork.SimNumbers.Update(lockedTrade.SimNumber);
-                }
+                await SimTransferOwnershipHelper.ResolvePostTransferSimStatusAsync(
+                    _unitOfWork,
+                    lockedTrade.SimNumber,
+                    lockedTrade.Id,
+                    cancellationToken);
 
                 var strictEscrowAmount = lockedTrade.Escrow?.EscrowAmount ?? 0m;
                 var strictPlatformFee = Math.Round(strictEscrowAmount * SimTransferMappingHelper.DefaultPlatformFeePercent, 2);
@@ -311,58 +290,20 @@ public class ConfirmSimTransferCommandHandler : IRequestHandler<ConfirmSimTransf
             p.VerifiedAt = now;
         }
 
-        // 2. Chuyển giao quyền sở hữu SIM (SimOwnership, SimVerification & SimNumber.SimStatus)
-        var activeOwnerships = (await _unitOfWork.SimOwnerships.GetActiveOwnershipsBySimNumberIdAsync(trade.SimNumberId, cancellationToken))?.ToList() ?? new List<SimOwnership>();
-        if (activeOwnerships.Count == 0)
-        {
-            var singleActive = await _unitOfWork.SimOwnerships.GetActiveOwnershipBySimNumberIdAsync(trade.SimNumberId, cancellationToken);
-            if (singleActive != null)
-            {
-                activeOwnerships.Add(singleActive);
-            }
-        }
+        // 2. Chuyển giao quyền sở hữu SIM (chủ cũ ENDED, người mua ACTIVE + xác minh idempotent) & đưa SIM về AVAILABLE khi đủ điều kiện
+        await SimTransferOwnershipHelper.TransferOwnershipToBuyerAsync(
+            _unitOfWork,
+            trade.SimNumberId,
+            trade.BuyerId,
+            "AUCTION_TRANSFER_APPROVED",
+            now,
+            cancellationToken);
 
-        foreach (var oldOwnership in activeOwnerships.Where(o => o.UserAccountId != trade.BuyerId))
-        {
-            oldOwnership.OwnershipStatus = OwnershipStatus.ENDED;
-            _unitOfWork.SimOwnerships.Update(oldOwnership);
-        }
-
-        var existingBuyerOwnership = activeOwnerships.FirstOrDefault(o => o.UserAccountId == trade.BuyerId);
-        if (existingBuyerOwnership == null)
-        {
-            var newBuyerOwnership = new SimOwnership
-            {
-                Id = Guid.NewGuid(),
-                SimNumberId = trade.SimNumberId,
-                UserAccountId = trade.BuyerId,
-                OwnershipStatus = OwnershipStatus.ACTIVE,
-                AcquistionType = AcquistionType.AUCTION_TRANSFER
-            };
-            await _unitOfWork.SimOwnerships.AddAsync(newBuyerOwnership, cancellationToken);
-
-            var verification = new SimVerification
-            {
-                Id = Guid.NewGuid(),
-                SimOwnershipId = newBuyerOwnership.Id,
-                VerificationStatus = VerificationStatus.VERIFIED,
-                VerificationMethod = "AUCTION_TRANSFER_APPROVED",
-                RequestedAt = now,
-                VerifiedAt = now
-            };
-            await _unitOfWork.SimVerifications.AddAsync(verification, cancellationToken);
-        }
-        else
-        {
-            existingBuyerOwnership.OwnershipStatus = OwnershipStatus.ACTIVE;
-            _unitOfWork.SimOwnerships.Update(existingBuyerOwnership);
-        }
-
-        if (trade.SimNumber != null)
-        {
-            trade.SimNumber.SimStatus = SimStatus.TRANSFERRED;
-            _unitOfWork.SimNumbers.Update(trade.SimNumber);
-        }
+        await SimTransferOwnershipHelper.ResolvePostTransferSimStatusAsync(
+            _unitOfWork,
+            trade.SimNumber,
+            trade.Id,
+            cancellationToken);
 
         // 3. Khởi tạo, niêm phong chữ ký số PAdES và lưu trữ Văn bản 3: Biên bản nghiệm thu và thanh lý giao dịch điện tử
         if (trade.TransferContract == null)

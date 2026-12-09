@@ -40,6 +40,10 @@ public sealed partial class DemoDbSeeder(TrustSimDbContext db, IServiceProvider 
             await SeedScenariosAsync();
             await db.SaveChangesAsync();
         }
+        else
+        {
+            await DbSeeder.SeedCarrierCatalogAsync(db);
+        }
 
         await SeedDefaultAccountsAsync();
         await EnsureLiveAccountsCanSignAsync();
