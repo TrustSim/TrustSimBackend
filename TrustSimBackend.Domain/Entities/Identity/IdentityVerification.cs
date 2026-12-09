@@ -10,6 +10,7 @@ namespace TrustSimBackend.Domain.Entities.Identity;
 /// </summary>
 public class IdentityVerification : AuditableEntity
 {
+    public const string AutomatedRekognitionMethod = "AUTOMATED_AWS_REKOGNITION";
 
     // --- Foreign Key ---
     /// <summary>ID của hồ sơ cá nhân (<see cref="UserProfile"/>) thực hiện yêu cầu xác minh này.</summary>
@@ -39,7 +40,7 @@ public class IdentityVerification : AuditableEntity
     public Guid ReviewVersion { get; set; } = Guid.NewGuid();
 
     /// <summary>Phương thức xác minh: AUTOMATED_AWS_REKOGNITION hoặc MANUAL_ADMIN_REVIEW.</summary>
-    public string VerificationMethod { get; set; } = "AUTOMATED_AWS_REKOGNITION";
+    public string VerificationMethod { get; set; } = AutomatedRekognitionMethod;
 
     // --- Trạng thái ---
     /// <summary>Trạng thái xử lý của yêu cầu xác minh: PENDING_VERIFICATION, VERIFIED, REJECTED, EXPIRED.</summary>

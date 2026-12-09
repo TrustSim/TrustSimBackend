@@ -765,7 +765,7 @@ public class SimTransferProofAndReviewTests
         trade.TradeTransactionStatus.Should().Be(TradeTransactionStatus.Completed);
         trade.TransferContract.ContractStatus.Should().Be(ContractStatus.COMPLETED);
         oldOwnership.OwnershipStatus.Should().Be(OwnershipStatus.ENDED);
-        trade.SimNumber.SimStatus.Should().Be(SimStatus.TRANSFERRED);
+        trade.SimNumber.SimStatus.Should().Be(SimStatus.AVAILABLE);
         trade.Escrow.EscrowStatus.Should().Be(EscrowStatus.RELEASED);
     }
 

@@ -17,6 +17,7 @@ namespace TrustSimBackend.Application.Features.Auction.Commands;
 public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyCommand, AuctionResultDto>
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAuctionSettlementScopeFactory _settlementScopes;
     private readonly ILedgerService _ledgerService;
     private readonly IAuctionRealtimeNotifier _realtimeNotifier;
     private readonly IAuctionDelayQueueService _delayQueue;
@@ -27,6 +28,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
 
     public AcceptDutchBuyCommandHandler(
         IUnitOfWork unitOfWork,
+        IAuctionSettlementScopeFactory settlementScopes,
         ILedgerService ledgerService,
         IAuctionRealtimeNotifier realtimeNotifier,
         IAuctionDelayQueueService delayQueue,
@@ -36,6 +38,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         IUserSigningEligibilityService? signingEligibility = null)
     {
         _unitOfWork = unitOfWork;
+        _settlementScopes = settlementScopes;
         _ledgerService = ledgerService;
         _realtimeNotifier = realtimeNotifier;
         _delayQueue = delayQueue;
@@ -52,6 +55,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
             await _signingEligibility.EnsureCanParticipateInAuctionAsync(request.UserId, cancellationToken);
         }
 
+        await using var settlement = await _settlementScopes.BeginAsync(request.AuctionId, cancellationToken);
         var auction = await _unitOfWork.Auctions.GetByIdAsync(request.AuctionId, cancellationToken);
         if (auction == null)
         {
@@ -61,6 +65,18 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         if (auction.AuctionType != AuctionType.DUTCH)
         {
             throw new BadRequestException("Phiên đấu giá này không phải là loại hình đấu giá giảm dần (Dutch Auction).");
+        }
+
+        if (auction.AuctionStatus == AuctionStatus.END)
+        {
+            var existing = await _unitOfWork.Auctions.GetResultByAuctionIdAsync(auction.Id, cancellationToken);
+            var existingParticipant = await _unitOfWork.Auctions.GetParticipantAsync(auction.Id, request.UserId, cancellationToken);
+            if (existing != null && existingParticipant != null && existing.WinnerId == existingParticipant.Id
+                && existing.AuctionResultStatus is AuctionResultStatus.CONFIRMED or AuctionResultStatus.PENDING_PAYMENT)
+                return new AuctionResultDto { Id = existing.Id, AuctionId = auction.Id, WinnerId = existing.WinnerId,
+                    FinalPrice = existing.FinalPrice, AuctionResultStatus = existing.AuctionResultStatus,
+                    WinType = existing.WinType, SettledAt = existing.SettledAt, PaymentDeadline = existing.PaymentDeadline,
+                    DeterminedAt = existing.DeterminedAt, ConfirmedAt = existing.ConfirmedAt };
         }
 
         var now = DateTime.UtcNow;
@@ -110,14 +126,6 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         auction.CurrentPrice = currentPrice;
         auction.LockVersion++;
 
-        // Hủy job mở phiên / đếm nhịp hạ giá trong Redis Delay Queue
-        if (canJitActivate)
-        {
-            await _delayQueue.CancelJobAsync(auction.Id, AuctionDelayJobTypes.AUCTION_PRE_WARM, cancellationToken);
-            await _delayQueue.CancelJobAsync(auction.Id, AuctionDelayJobTypes.AUCTION_START, cancellationToken);
-        }
-        await _delayQueue.CancelJobAsync(auction.Id, AuctionDelayJobTypes.DUTCH_PRICE_DROP, cancellationToken);
-
         // Tạo bản ghi Bid chiến thắng
         var winningBid = new Bid
         {
@@ -155,6 +163,8 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
             DeterminedAt = now,
             ConfirmedAt = now
         };
+
+        var loserNotifications = new List<Func<Task>>();
 
         // 1. Hoàn cọc & ghi nhận Sổ cái cho các người tham gia khác (người thua)
         foreach (var p in auction.Participants)
@@ -197,14 +207,14 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
                 await _unitOfWork.AuctionTransactions.AddAsync(refundTx, cancellationToken);
 
                 // Gửi thông báo hoàn cọc cho người tham gia khác
-                await _notificationService.SendNotificationAsync(
+                loserNotifications.Add(async () => await _notificationService.SendNotificationAsync(
                     userId: p.UserAccountId,
                     type: NotificationType.AUCTION_DEPOSIT_REFUNDED,
                     title: $"💵 Hoàn cọc phiên Hà Lan {auction.AuctionCode}",
                     content: $"Phiên đấu giá SIM {auction.SimNumber?.PhoneNumber} đã kết thúc do có người mua ngay. Khoản tiền cọc {dep.DepositAmount:N0} VNĐ của bạn đã được hoàn trả về ví khả dụng.",
                     referenceType: "Auction",
                     referenceId: auction.Id,
-                    cancellationToken: cancellationToken);
+                    cancellationToken: cancellationToken));
             }
 
             if (w != null)
@@ -224,9 +234,11 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
 
         if (winnerWallet != null)
         {
-            var winnerDeposit = participant.Deposits.FirstOrDefault(d => d.DepositStatus == DepositStatus.LOCKED);
-            var depositPaid = winnerDeposit?.DepositAmount ?? 0m;
-            var remainingRequired = currentPrice - depositPaid;
+            var winnerDeposits = participant.Deposits.Where(d => d.DepositStatus == DepositStatus.LOCKED).ToList();
+            var winnerDeposit = winnerDeposits.FirstOrDefault();
+            var depositPaid = winnerDeposits.Sum(d => d.DepositAmount);
+            var availableBefore = winnerWallet.AvailableBalance;
+            var remainingRequired = Math.Max(0m, currentPrice - depositPaid);
 
             if (winnerWallet.AvailableBalance >= remainingRequired)
             {
@@ -283,11 +295,11 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
                     escrowId,
                     cancellationToken);
 
-                if (winnerDeposit != null)
+                foreach (var appliedDeposit in winnerDeposits)
                 {
-                    winnerDeposit.DepositStatus = DepositStatus.APPLIED_TO_ESCROW;
-                    winnerDeposit.AppliedtoEscrowedAt = now;
-                    winnerDeposit.Escrow = escrow;
+                    appliedDeposit.DepositStatus = DepositStatus.APPLIED_TO_ESCROW;
+                    appliedDeposit.AppliedtoEscrowedAt = now;
+                    appliedDeposit.Escrow = escrow;
                 }
 
                 var auctionTx = new AuctionTransaction
@@ -299,7 +311,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
                     AuctionTransactionType = AuctionTransactionType.ESCROW_HOLD,
                     TransactionStatus = TransactionStatus.COMPLETED,
                     Amount = currentPrice,
-                    BalanceBefore = winnerWallet.AvailableBalance + remainingRequired,
+                    BalanceBefore = availableBefore,
                     BalanceAfter = winnerWallet.AvailableBalance,
                     LedgerJournalId = journal.Id,
                     JournalCode = journal.JournalCode,
@@ -348,6 +360,17 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         await _unitOfWork.Auctions.AddResultAsync(resultEntity, cancellationToken);
         _unitOfWork.Auctions.Update(auction);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await settlement.CommitAsync(cancellationToken);
+
+        // Hủy job mở phiên / đếm nhịp hạ giá trong Redis Delay Queue
+        if (canJitActivate)
+        {
+            await _delayQueue.CancelJobAsync(auction.Id, AuctionDelayJobTypes.AUCTION_PRE_WARM, cancellationToken);
+            await _delayQueue.CancelJobAsync(auction.Id, AuctionDelayJobTypes.AUCTION_START, cancellationToken);
+        }
+        await _delayQueue.CancelJobAsync(auction.Id, AuctionDelayJobTypes.DUTCH_PRICE_DROP, cancellationToken);
+
+        foreach (var send in loserNotifications) await send();
 
         if (settledTrade != null)
         {

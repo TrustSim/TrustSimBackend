@@ -11,7 +11,7 @@ COPY TrustSimBackend.API/TrustSimBackend.API.csproj TrustSimBackend.API/
 COPY TrustSimBackend.Tests/TrustSimBackend.Tests.csproj TrustSimBackend.Tests/
 
 # Khôi phục dependencies
-RUN dotnet restore TrustSimBackend.sln
+RUN dotnet restore TrustSimBackend.API/TrustSimBackend.API.csproj
 
 # Sao chép toàn bộ mã nguồn
 COPY . .

@@ -43,19 +43,13 @@ public class SeedSimMasterDataCommandHandler : IRequestHandler<SeedSimMasterData
             await _unitOfWork.SimMasterData.AddFormatRhythmAsync(r, cancellationToken);
         }
 
-        // 2. SimCarriers
-        var carriers = new List<SimCarrier>
+        foreach (var carrier in SimCarrierSeedCatalog.CreateCarriers())
         {
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000001"), CarrierCode = "VTT", CarrierName = "Viettel", LogoImg = "https://cdn.trustsim.vn/carriers/viettel.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000002"), CarrierCode = "VNP", CarrierName = "Vinaphone", LogoImg = "https://cdn.trustsim.vn/carriers/vinaphone.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000003"), CarrierCode = "VMS", CarrierName = "Mobifone", LogoImg = "https://cdn.trustsim.vn/carriers/mobifone.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000004"), CarrierCode = "VNM", CarrierName = "Vietnamobile", LogoImg = "https://cdn.trustsim.vn/carriers/vietnamobile.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000005"), CarrierCode = "GML", CarrierName = "Gmobile", LogoImg = "https://cdn.trustsim.vn/carriers/gmobile.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000006"), CarrierCode = "WNT", CarrierName = "Wintel", LogoImg = "https://cdn.trustsim.vn/carriers/wintel.png" },
-        };
-        foreach (var c in carriers)
+            await _unitOfWork.SimMasterData.AddCarrierAsync(carrier, cancellationToken);
+        }
+        foreach (var prefix in SimCarrierSeedCatalog.CreatePrefixes())
         {
-            await _unitOfWork.SimMasterData.AddCarrierAsync(c, cancellationToken);
+            await _unitOfWork.SimMasterData.AddPhonePrefixAsync(prefix, cancellationToken);
         }
 
         // 3. SimCategories

@@ -180,16 +180,13 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
             SubmittedAt = DateTime.UtcNow
         };
 
-        bool isAutoApproved = false;
         string returnMessage;
 
-        if (faceMatch.IsMatched && faceMatch.SimilarityScore >= _settings.AutoApproveSimilarityThreshold)
+        if (faceMatch.IsMatched && faceMatch.SimilarityScore > _settings.AutoApproveSimilarityThreshold)
         {
-            // Đạt chuẩn xuất sắc qua AI -> Chờ người dùng xác nhận ở API 2 để cập nhật vào hồ sơ
-            isAutoApproved = false;
             verification.VerificationStatus = VerificationStatus.PENDING_VERIFICATION;
-            verification.VerificationMethod = "MANUAL_ADMIN_REVIEW";
-            returnMessage = "Phân tích AI eKYC thành công! Vui lòng kiểm tra lại thông tin và bấm Xác nhận để hoàn tất cập nhật hồ sơ.";
+            verification.VerificationMethod = IdentityVerification.AutomatedRekognitionMethod;
+            returnMessage = "Ảnh đạt ngưỡng đối chiếu tự động. Vui lòng kiểm tra thông tin trên giấy tờ rồi xác nhận.";
         }
         else if (faceMatch.SimilarityScore >= _settings.ManualReviewSimilarityThreshold)
         {
@@ -202,7 +199,7 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
         {
             // Dưới ngưỡng -> TỪ CHỐI (REJECTED)
             verification.VerificationStatus = VerificationStatus.REJECTED;
-            verification.VerificationMethod = "AUTOMATED_AWS_REKOGNITION";
+            verification.VerificationMethod = IdentityVerification.AutomatedRekognitionMethod;
             verification.RejectionReason = $"Độ tương đồng khuôn mặt không đạt yêu cầu ({faceMatch.SimilarityScore:F1}% < {_settings.ManualReviewSimilarityThreshold:F0}%).";
             verification.VerifiedAt = DateTime.UtcNow;
 
@@ -233,7 +230,7 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
             ReviewExpiresAt = verification.ReviewExpiresAt,
             UserProfileId = user.UserProfile.Id,
             VerificationStatus = verification.VerificationStatus,
-            IsAutoApproved = isAutoApproved,
+            IsAutoApproved = false,
             FaceSimilarityScore = faceMatch.SimilarityScore,
             ExtractedFullName = ocrResult.FullName ?? string.Empty,
             ExtractedIdentityNumber = ocrResult.IdentityNumber ?? string.Empty,

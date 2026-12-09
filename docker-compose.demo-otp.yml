@@ -1,0 +1,29 @@
+# ==============================================================================
+# DEMO-ONLY OVERRIDE: Bật log Information cho OtpService để lấy mã OTP SMS
+# khi quay video demo / kiểm thử luồng xác thực SIM trên môi trường local.
+#
+# CẢNH BÁO BẢO MẬT:
+# - KHÔNG sử dụng file này trên môi trường staging / production.
+# - File docker-compose.yml mặc định giữ nguyên Logging__LogLevel__Default=Warning
+#   nên mã OTP không bị ghi log khi chạy bình thường.
+# - KHÔNG chụp màn hình, dán log chứa mã OTP vào báo cáo hoặc commit log lên Git.
+# - Lưu ý: OtpService lưu OTP trong IMemoryCache (in-memory). Mỗi lần recreate/restart
+#   container backend sẽ xóa toàn bộ mã OTP đã sinh trước đó — hãy gửi lại OTP sau khi bật.
+#
+# Cách bật (chạy trong thư mục TrustSimBackend/):
+#   docker compose -f docker-compose.yml -f docker-compose.demo-otp.yml up -d backend
+#
+# Cách lọc nhanh dòng log OTP (PowerShell):
+#   docker logs -f trustsim-backend-api | Select-String "TrustSim OTP|SpeedSMS"
+#
+# Cách lọc nhanh dòng log OTP (Bash):
+#   docker logs -f trustsim-backend-api | grep -E "TrustSim OTP|SpeedSMS"
+#
+# Cách tắt ngay sau khi demo xong (quay về mức Warning mặc định):
+#   docker compose -f docker-compose.yml up -d backend
+# ==============================================================================
+
+services:
+  backend:
+    environment:
+      - Logging__LogLevel__TrustSimBackend.Infrastructure.Services.OtpService=Information

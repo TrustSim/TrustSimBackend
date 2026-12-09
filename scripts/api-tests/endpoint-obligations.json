@@ -1,0 +1,744 @@
+{
+  "delete /api/auctionalerts/{id}": {
+    "ownership": "required"
+  },
+  "delete /api/carriers/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "delete /api/categories/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "delete /api/documents/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "delete /api/formatrhythms/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "delete /api/phoneprefixes/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "delete /api/sims/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "delete /api/users/me/signatures/{id}": {
+    "ownership": "required"
+  },
+  "get /api/ai/consultant/eval/results": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/ai/consultant/mcp/tools": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/ai/consultant/sessions": {
+    "ownership": "required"
+  },
+  "get /api/ai/consultant/sessions/{id}/messages": {
+    "ownership": "required"
+  },
+  "get /api/ai/consultant/telemetry": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/ai/valuation/jobs/{id}": {
+    "ownership": "required"
+  },
+  "get /api/ai/valuation/jobs/{id}/stream": {
+    "ownership": "required"
+  },
+  "get /api/ai/valuation/sim/{id}/history": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/auctionalerts": {
+    "ownership": "required",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/auctionalerts/maintenance": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/auctions": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/auctions/{id}": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/auctions/{id}/bids": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/auctions/calculate-seller-deposit": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/auctions/export": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/auctions/my-pending-settlements": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately."
+  },
+  "get /api/auditlogs": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/auditlogs/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/auditlogs/export": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/auth/profile": {
+    "ownership": "Shared platform reference/audit/document resources; access uses endpoint RBAC or explicit public policy, with no per-account owner field.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/carriers": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/carriers/{id}": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/carriers/export": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/carriers/import-template": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/categories": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/categories/{id}": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/categories/export": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/categories/import-template": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/chat/conversations": {
+    "ownership": "required"
+  },
+  "get /api/chat/conversations/{id}/messages": {
+    "ownership": "required"
+  },
+  "get /api/chat/users/search": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately."
+  },
+  "get /api/contracts/{id}/download": {
+    "ownership": "required"
+  },
+  "get /api/contracts/{id}/liquidation/download": {
+    "ownership": "required"
+  },
+  "get /api/contracts/{id}/liquidation/preview": {
+    "ownership": "required"
+  },
+  "get /api/contracts/{id}/preview": {
+    "ownership": "required"
+  },
+  "get /api/contracts/{id}/smartca/certificates": {
+    "ownership": "required"
+  },
+  "get /api/contracts/{id}/smartca/pending": {
+    "ownership": "required"
+  },
+  "get /api/contracts/{id}/winning-notice": {
+    "ownership": "required"
+  },
+  "get /api/disputes": {
+    "ownership": "required"
+  },
+  "get /api/disputes/{id}": {
+    "ownership": "required"
+  },
+  "get /api/disputes/{id}/events": {
+    "ownership": "required"
+  },
+  "get /api/disputes/{id}/proofs/{id}/content": {
+    "ownership": "required"
+  },
+  "get /api/disputes/admin/holds": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/disputes/admin/reviews": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/disputes/admin/reviews/{id}": {
+    "ownership": "required"
+  },
+  "get /api/disputes/admin/reviews/{id}/events": {
+    "ownership": "required"
+  },
+  "get /api/disputes/admin/reviews/{id}/settlement": {
+    "ownership": "required"
+  },
+  "get /api/disputes/eligibility": {
+    "ownership": "required"
+  },
+  "get /api/disputes/export": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/documents": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/documents/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/documents/ai/{id}/status": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/documents/export": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/formatrhythms": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/formatrhythms/{id}": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/formatrhythms/export": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/formatrhythms/import-template": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/notifications": {
+    "ownership": "required"
+  },
+  "get /api/notifications/unread-count": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/phoneprefixes": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/phoneprefixes/{id}": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/phoneprefixes/export": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/phoneprefixes/import-template": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/sims": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/sims/{id}": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/sims/admin": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/sims/export": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "get /api/sims/import-template": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/sims/my-ownerships": {
+    "ownership": "required"
+  },
+  "get /api/sims/my-sims": {
+    "ownership": "required"
+  },
+  "get /api/simtransfers/{id}": {
+    "ownership": "required"
+  },
+  "get /api/simtransfers/admin/auction/{id}/review": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/simtransfers/admin/pending-reviews": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/simtransfers/admin/pending-reviews/by-auction": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/simtransfers/admin/proof-reviews": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/simtransfers/admin/proof-reviews/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/simtransfers/admin/proof-reviews/{id}/events": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/simtransfers/by-auction/{id}": {
+    "ownership": "required"
+  },
+  "get /api/simtransfers/proofs/{id}/images/{id}/content": {
+    "ownership": "required"
+  },
+  "get /api/tradetransactions": {
+    "ownership": "required"
+  },
+  "get /api/tradetransactions/{id}": {
+    "ownership": "required"
+  },
+  "get /api/tradetransactions/admin": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/tradetransactions/code/{id}": {
+    "ownership": "required"
+  },
+  "get /api/tradetransactions/export": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/users/admin": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/users/admin/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/users/admin/export": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/users/admin/kyc": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/users/admin/kyc/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/users/admin/kyc/export": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/users/kyc/history": {
+    "ownership": "required"
+  },
+  "get /api/users/kyc/status": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/users/me/pin/status": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/users/me/signatures": {
+    "ownership": "required",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/users/me/signing-eligibility": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/users/me/smartca-status": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/wallets/admin": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/wallets/admin/financial/overview": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/wallets/admin/financial/revenue-history": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/wallets/admin/ledger/audit": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/wallets/admin/ledger/journals": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/wallets/admin/ledger/journals/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/wallets/admin/transactions": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/wallets/admin/transactions/export": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/wallets/admin/withdrawals": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "get /api/wallets/me": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "get /api/wallets/statement": {
+    "ownership": "Shared platform reference/audit/document resources; access uses endpoint RBAC or explicit public policy, with no per-account owner field."
+  },
+  "get /api/wallets/transactions": {
+    "ownership": "required"
+  },
+  "get /api/wallets/transactions/{id}": {
+    "ownership": "required"
+  },
+  "patch /api/auctions/{id}/cancel": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "patch /api/notifications/{id}/read": {
+    "ownership": "required"
+  },
+  "patch /api/tradetransactions/{id}/status": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "patch /api/users/admin/{id}/status": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "patch /api/wallets/admin/{id}/freeze": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/ai/consultant/chat": {
+    "ownership": "required"
+  },
+  "post /api/ai/consultant/chat/stream": {
+    "ownership": "required"
+  },
+  "post /api/ai/consultant/eval/run": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "post /api/ai/consultant/mcp": {
+    "ownership": "required"
+  },
+  "post /api/ai/valuation/apply/{id}": {
+    "ownership": "required"
+  },
+  "post /api/ai/valuation/estimate": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "post /api/ai/valuation/estimate/async": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "post /api/ai/valuation/estimate/stream": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "post /api/auctionalerts": {
+    "ownership": "required"
+  },
+  "post /api/auctionalerts/maintenance/{id}/retry": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/auctions": {
+    "ownership": "required"
+  },
+  "post /api/auctions/{id}/bids": {
+    "ownership": "required"
+  },
+  "post /api/auctions/{id}/confirm-payment": {
+    "ownership": "required"
+  },
+  "post /api/auctions/{id}/dutch-buy": {
+    "ownership": "required"
+  },
+  "post /api/auctions/{id}/forfeit-purchase": {
+    "ownership": "required"
+  },
+  "post /api/auctions/{id}/register": {
+    "ownership": "required"
+  },
+  "post /api/auctions/{id}/runner-up/accept": {
+    "ownership": "required"
+  },
+  "post /api/auctions/{id}/runner-up/reject": {
+    "ownership": "required"
+  },
+  "post /api/auctions/{id}/runner-up/seller-decision": {
+    "ownership": "required"
+  },
+  "post /api/auth/forgot-password": {
+    "ownership": "Account bootstrap or credential/OTP operation; identity proof is checked by the auth workflow, rather than an already authenticated resource owner."
+  },
+  "post /api/auth/login": {
+    "ownership": "Account bootstrap or credential/OTP operation; identity proof is checked by the auth workflow, rather than an already authenticated resource owner."
+  },
+  "post /api/auth/logout": {
+    "ownership": "Account bootstrap or credential/OTP operation; identity proof is checked by the auth workflow, rather than an already authenticated resource owner.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "post /api/auth/refresh-token": {
+    "ownership": "Account bootstrap or credential/OTP operation; identity proof is checked by the auth workflow, rather than an already authenticated resource owner.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "post /api/auth/register": {
+    "ownership": "Account bootstrap or credential/OTP operation; identity proof is checked by the auth workflow, rather than an already authenticated resource owner."
+  },
+  "post /api/auth/reset-password": {
+    "ownership": "Account bootstrap or credential/OTP operation; identity proof is checked by the auth workflow, rather than an already authenticated resource owner."
+  },
+  "post /api/auth/revoke-all": {
+    "ownership": "Account bootstrap or credential/OTP operation; identity proof is checked by the auth workflow, rather than an already authenticated resource owner.",
+    "negativeNa": "No caller-supplied payload, route ID or query parameters; business-invalid input does not apply. Authentication/revocation remains a separate obligation where protected."
+  },
+  "post /api/auth/verify-email": {
+    "ownership": "Account bootstrap or credential/OTP operation; identity proof is checked by the auth workflow, rather than an already authenticated resource owner."
+  },
+  "post /api/carriers": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/carriers/import": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/categories": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/categories/import": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/chat/conversations/{id}/claim": {
+    "ownership": "required"
+  },
+  "post /api/chat/conversations/{id}/messages": {
+    "ownership": "required"
+  },
+  "post /api/chat/conversations/{id}/read": {
+    "ownership": "required"
+  },
+  "post /api/chat/conversations/{id}/resolve": {
+    "ownership": "required"
+  },
+  "post /api/chat/conversations/direct": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately."
+  },
+  "post /api/chat/conversations/support": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/contracts/{id}/inapp-sign": {
+    "ownership": "required"
+  },
+  "post /api/contracts/{id}/send-otp": {
+    "ownership": "required"
+  },
+  "post /api/contracts/{id}/sign": {
+    "ownership": "required"
+  },
+  "post /api/contracts/{id}/smartca/sign": {
+    "ownership": "required"
+  },
+  "post /api/contracts/{id}/smartca/sign/{id}/check": {
+    "ownership": "required"
+  },
+  "post /api/contracts/{id}/smartca/transactions/{id}/check-status": {
+    "ownership": "required"
+  },
+  "post /api/contracts/{id}/verify-integrity": {
+    "ownership": "required"
+  },
+  "post /api/contracts/smartca/webhook": {
+    "ownership": "Server callback identity and server-side verification apply; caller account ownership does not apply to a provider callback."
+  },
+  "post /api/disputes": {
+    "ownership": "required"
+  },
+  "post /api/disputes/{id}/proofs": {
+    "ownership": "required"
+  },
+  "post /api/disputes/{id}/resolve": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/disputes/admin/holds/{id}/resume": {
+    "ownership": "required"
+  },
+  "post /api/disputes/admin/reviews/{id}/claim": {
+    "ownership": "required"
+  },
+  "post /api/disputes/admin/reviews/{id}/notes": {
+    "ownership": "required"
+  },
+  "post /api/disputes/admin/reviews/{id}/priority": {
+    "ownership": "required"
+  },
+  "post /api/disputes/admin/reviews/{id}/reassign": {
+    "ownership": "required"
+  },
+  "post /api/disputes/admin/reviews/{id}/unassign": {
+    "ownership": "required"
+  },
+  "post /api/disputes/admin/reviews/{id}/open": {
+    "ownership": "required"
+  },
+  "post /api/disputes/admin/reviews/{id}/settlement": {
+    "ownership": "required"
+  },
+  "post /api/disputes/evidence-uploads": {
+    "ownership": "required"
+  },
+  "post /api/documents": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/documents/ai/ingest": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/documents/ai/upload": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/documents/pdf/verify-fonts": {
+    "ownership": "Shared platform reference/audit/document resources; access uses endpoint RBAC or explicit public policy, with no per-account owner field."
+  },
+  "post /api/formatrhythms": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/formatrhythms/import": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/mockbankpayout/phase1-request": {
+    "ownership": "Subject is bound by the server to the authenticated caller; no caller-selected wallet or user ID is accepted."
+  },
+  "post /api/mockbankpayout/phase2a-success": {
+    "ownership": "Server callback identity and server-side verification apply; caller account ownership does not apply to a provider callback."
+  },
+  "post /api/mockbankpayout/phase2b-failed": {
+    "ownership": "Server callback identity and server-side verification apply; caller account ownership does not apply to a provider callback."
+  },
+  "post /api/mockbankpayout/simulate-callback": {
+    "ownership": "Server callback identity and server-side verification apply; caller account ownership does not apply to a provider callback."
+  },
+  "post /api/notifications/broadcast": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/phoneprefixes": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/phoneprefixes/import": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/sims": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/sims/import": {
+    "ownership": "Shared platform reference/audit/document resources; access uses endpoint RBAC or explicit public policy, with no per-account owner field."
+  },
+  "post /api/sims/ownership-verification/send-otp": {
+    "ownership": "required"
+  },
+  "post /api/sims/ownership-verification/verify": {
+    "ownership": "required"
+  },
+  "post /api/sims/register": {
+    "ownership": "required"
+  },
+  "post /api/simtransfers/{id}/confirm": {
+    "ownership": "required"
+  },
+  "post /api/simtransfers/{id}/proofs": {
+    "ownership": "required"
+  },
+  "post /api/simtransfers/admin/proof-reviews/{id}/claim": {
+    "ownership": "required"
+  },
+  "post /api/simtransfers/admin/proof-reviews/{id}/open": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/simtransfers/admin/proof-reviews/{id}/priority": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/simtransfers/admin/proof-reviews/{id}/reassign": {
+    "ownership": "required"
+  },
+  "post /api/simtransfers/admin/proof-reviews/{id}/unassign": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/simtransfers/admin/proofs/{id}/review": {
+    "ownership": "required"
+  },
+  "post /api/simtransfers/by-auction/{id}/proofs": {
+    "ownership": "required"
+  },
+  "post /api/simtransfers/proofs/{id}/withdraw": {
+    "ownership": "required"
+  },
+  "post /api/tradetransactions": {
+    "ownership": "required"
+  },
+  "post /api/users/admin": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/users/admin/kyc/{id}/review": {
+    "ownership": "required"
+  },
+  "post /api/users/kyc/confirm-ekyc": {
+    "ownership": "required"
+  },
+  "post /api/users/kyc/submit-ekyc": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately."
+  },
+  "post /api/users/me/pin/change": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately."
+  },
+  "post /api/users/me/pin/setup": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately."
+  },
+  "post /api/users/me/pin/verify": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately."
+  },
+  "post /api/users/me/signatures": {
+    "ownership": "Subject is bound by the server to the authenticated JWT/cookie. No caller-selected owned object ID is accepted on this route; credential/revocation and current-user workflows are tested separately."
+  },
+  "post /api/users/me/signatures/{id}/activate": {
+    "ownership": "required"
+  },
+  "post /api/vision/ocr/detect-text": {
+    "ownership": "Public catalog/auction/valuation metadata is readable across accounts by the declared contract; no private owner restriction applies."
+  },
+  "post /api/wallets/admin/{id}/adjust-balance": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/wallets/admin/financial/withdraw-profit": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/wallets/admin/ledger/simulate-tamper-test": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/wallets/admin/ledger/verify-chain": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "post /api/wallets/deposit": {
+    "ownership": "required"
+  },
+  "post /api/wallets/deposit-intent": {
+    "ownership": "required"
+  },
+  "post /api/wallets/sepay-webhook": {
+    "ownership": "Server callback identity and server-side verification apply; caller account ownership does not apply to a provider callback."
+  },
+  "post /api/wallets/withdraw": {
+    "ownership": "Shared platform reference/audit/document resources; access uses endpoint RBAC or explicit public policy, with no per-account owner field."
+  },
+  "put /api/auctionalerts/{id}": {
+    "ownership": "required"
+  },
+  "put /api/auth/avatar": {
+    "ownership": "Account bootstrap or credential/OTP operation; identity proof is checked by the auth workflow, rather than an already authenticated resource owner."
+  },
+  "put /api/auth/change-password": {
+    "ownership": "Account bootstrap or credential/OTP operation; identity proof is checked by the auth workflow, rather than an already authenticated resource owner."
+  },
+  "put /api/auth/profile": {
+    "ownership": "required"
+  },
+  "put /api/carriers/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "put /api/categories/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "put /api/documents/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "put /api/formatrhythms/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "put /api/phoneprefixes/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "put /api/sims/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "put /api/users/admin/{id}": {
+    "ownership": "Platform-wide staff management/read operation; tested role policy governs access. Assignment/conflict-of-interest routes requiring object checks are listed separately."
+  },
+  "put /api/users/me/signatures/{id}": {
+    "ownership": "required"
+  }
+}

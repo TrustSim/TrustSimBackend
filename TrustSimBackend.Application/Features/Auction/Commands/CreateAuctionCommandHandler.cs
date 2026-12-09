@@ -55,9 +55,50 @@ public class CreateAuctionCommandHandler : IRequestHandler<CreateAuctionCommand,
             throw new NotFoundException($"Không tìm thấy số SIM với ID '{request.SimNumberId}'.");
         }
 
+        if (sim.SimStatus == SimStatus.SUSPENDED)
+        {
+            throw new BadRequestException("Số SIM này đang bị đình chỉ hoạt động, không thể tạo phiên đấu giá.");
+        }
+
+        // Xác thực chủ sở hữu đang hoạt động và hồ sơ xác minh SIM của chính người gọi API
+        var activeOwnerships = _unitOfWork.SimOwnerships != null
+            ? (await _unitOfWork.SimOwnerships.GetActiveOwnershipsBySimNumberIdAsync(sim.Id, cancellationToken))?.ToList() ?? new()
+            : new();
+        if (activeOwnerships.Count == 0 && _unitOfWork.SimOwnerships != null)
+        {
+            var singleActive = await _unitOfWork.SimOwnerships.GetActiveOwnershipBySimNumberIdAsync(sim.Id, cancellationToken);
+            if (singleActive != null) activeOwnerships.Add(singleActive);
+        }
+
+        var currentOwnership = activeOwnerships.FirstOrDefault(o => o.UserAccountId == request.AuthorId);
+        if (currentOwnership == null)
+        {
+            throw new ForbiddenAccessException("Bạn không phải chủ sở hữu hiện tại của số SIM này nên không thể tạo phiên đấu giá.");
+        }
+
+        if (_unitOfWork.SimVerifications != null)
+        {
+            var verifications = await _unitOfWork.SimVerifications.GetByOwnershipIdAsync(currentOwnership.Id, cancellationToken);
+            if (verifications == null || !verifications.Any(v => v.VerificationStatus == VerificationStatus.VERIFIED))
+            {
+                throw new BadRequestException("Số SIM này chưa được xác thực chính chủ nên chưa thể tạo phiên đấu giá.");
+            }
+        }
+
+        if (await _unitOfWork.Auctions.ExistsActiveAuctionForSimAsync(sim.Id, cancellationToken))
+        {
+            throw new BadRequestException("Số SIM này hiện đang có phiên đấu giá hoạt động.");
+        }
+
+        if (_unitOfWork.TradeTransactions != null
+            && await _unitOfWork.TradeTransactions.HasActiveTradeOrDisputeHoldForSimAsync(sim.Id, null, cancellationToken))
+        {
+            throw new BadRequestException("Số SIM này đang trong quá trình chuyển nhượng hoặc tạm giữ do tranh chấp, chưa thể tạo phiên đấu giá.");
+        }
+
         if (sim.SimStatus != SimStatus.AVAILABLE)
         {
-            throw new BadRequestException("Số SIM này không ở trạng thái sẵn sàng để tạo phiên đấu giá.");
+            throw new BadRequestException($"Số SIM này đang ở trạng thái '{sim.SimStatus}', không sẵn sàng để tạo phiên đấu giá.");
         }
 
         // Kiểm tra và tính toán tiền cọc Người Bán (Seller Listing Deposit) tại Server: Clamp(StartingPrice * Rate, Min, Max)

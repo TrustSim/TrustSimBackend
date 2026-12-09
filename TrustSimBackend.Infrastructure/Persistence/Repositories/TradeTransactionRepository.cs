@@ -286,4 +286,50 @@ public class TradeTransactionRepository : ITradeTransactionRepository
                      && t.EscrowDeadline < currentTime)
             .ToListAsync();
     }
+
+    public async Task<bool> HasActiveTradeOrDisputeHoldForSimAsync(
+        Guid simNumberId,
+        Guid? excludeTradeId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var hasActiveTrade = await _dbContext.TradeTransactions
+            .AsNoTracking()
+            .AnyAsync(
+                t => t.SimNumberId == simNumberId
+                     && (!excludeTradeId.HasValue || t.Id != excludeTradeId.Value)
+                     && (t.TradeTransactionStatus == TradeTransactionStatus.PendingEscrow
+                         || t.TradeTransactionStatus == TradeTransactionStatus.PendingSignature
+                         || t.TradeTransactionStatus == TradeTransactionStatus.PendingTransfer
+                         || t.TradeTransactionStatus == TradeTransactionStatus.Disputed
+                         || (t.SimTransfer != null
+                             && t.SimTransfer.SimTransferStatus != SimTransferStatus.COMPLETED
+                             && t.SimTransfer.SimTransferStatus != SimTransferStatus.CANCELLED)),
+                cancellationToken);
+
+        if (hasActiveTrade)
+        {
+            return true;
+        }
+
+        var hasActiveHold = await _dbContext.TradeDisputeHolds
+            .AsNoTracking()
+            .AnyAsync(
+                h => h.ReleasedAtUtc == null
+                     && (!excludeTradeId.HasValue || h.TradeId != excludeTradeId.Value)
+                     && _dbContext.TradeTransactions.Any(t => t.Id == h.TradeId && t.SimNumberId == simNumberId),
+                cancellationToken);
+
+        if (hasActiveHold)
+        {
+            return true;
+        }
+
+        return await _dbContext.DisputeTickets
+            .AsNoTracking()
+            .AnyAsync(
+                d => (d.Status == DisputeStatus.OPEN || d.Status == DisputeStatus.INVESTIGATING)
+                     && (!excludeTradeId.HasValue || d.TradeTransactionId != excludeTradeId.Value)
+                     && _dbContext.TradeTransactions.Any(t => t.Id == d.TradeTransactionId && t.SimNumberId == simNumberId),
+                cancellationToken);
+    }
 }

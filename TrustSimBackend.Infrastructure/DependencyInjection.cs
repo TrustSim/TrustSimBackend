@@ -225,6 +225,7 @@ public static class DependencyInjection
         // Anti-Sleep KeepAlive Worker for Cloud PaaS
         services.AddHostedService<HsmKeepAliveBackgroundService>();
         services.AddScoped<ILedgerService, DoubleEntryLedgerService>();
+        services.AddScoped<IAuctionSettlementScopeFactory, AuctionSettlementScopeFactory>();
         services.AddScoped<ILedgerIntegrityVerifier, LedgerIntegrityVerifier>();
         services.AddScoped<IIdempotencyService, IdempotencyService>();
         services.AddScoped<IMockBankPayoutGatewayService, MockBankPayoutGatewayService>();

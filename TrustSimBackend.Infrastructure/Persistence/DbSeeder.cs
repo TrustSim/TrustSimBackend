@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using TrustSimBackend.Infrastructure.Services.Ai;
 using Microsoft.Extensions.Logging.Abstractions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Features.Sim;
 using TrustSimBackend.Domain.Entities.Ai;
 using TrustSimBackend.Domain.Entities.Auctions;
 using TrustSimBackend.Domain.Entities.Financial;
@@ -27,25 +28,29 @@ public static class DbSeeder
 {
     // Hash mật khẩu "Password123@" theo chuẩn ASP.NET Core Identity PBKDF2
     private static readonly string DefaultPasswordHash = new PasswordHasher<UserAccount>().HashPassword(null!, "Password123@");
-    // Hash mật khẩu "Phuhotboy123@" cho tài khoản draflame
-    private static readonly string DraflamePasswordHash = new PasswordHasher<UserAccount>().HashPassword(null!, "Phuhotboy123@");
     // Hash mã PIN mặc định "123456" cho các tài khoản email giả (khớp định dạng UserPinService)
     private static readonly string DefaultSeedPinHash = HashSeedPin("123456");
 
     // Các email thật: KHÔNG seed sẵn Mã PIN và Chữ ký số để tự thao tác thật trên app
     private static readonly HashSet<string> RealEmails = new(StringComparer.OrdinalIgnoreCase)
     {
-        "phulam03@gmail.com",
         "nguyenquan06022004@gmail.com",
         "supperidol6224@gmail.com",
         "quanidol6224@gmail.com"
     };
 
-    private static string HashSeedPin(string pin)
+    internal static string HashSeedPin(string pin)
     {
         var salt = RandomNumberGenerator.GetBytes(16);
         var hash = Rfc2898DeriveBytes.Pbkdf2(pin, salt, 100_000, HashAlgorithmName.SHA256, 32);
         return $"100000.{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
+    }
+
+    internal static async Task SeedDemoCatalogAsync(TrustSimDbContext context)
+    {
+        await SeedRolesAsync(context);
+        await SeedMasterCatalogAsync(context);
+        await SeedCarrierCatalogAsync(context);
     }
 
     public static async Task SeedAsync(TrustSimDbContext context, IServiceProvider? serviceProvider = null)
@@ -57,7 +62,7 @@ public static class DbSeeder
         await SeedMasterCatalogAsync(context);
 
         // 2. Level 1: Đầu số (PhonePrefixes)
-        await SeedPhonePrefixesAsync(context);
+        await SeedCarrierCatalogAsync(context);
 
         // 3. Level 0 & 1: Danh sách 10 Tài khoản, Hồ sơ, Cặp khóa PKI & Ví điện tử
         await SeedAccountsProfilesAndWalletsAsync(context, serviceProvider);
@@ -128,114 +133,72 @@ public static class DbSeeder
         }
         await context.SaveChangesAsync();
 
-        // 3. SimCarriers (c1000000-...)
-        var carriers = new List<SimCarrier>
-        {
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000001"), CarrierName = "Viettel Telecom",              CarrierCode = "VTT", LogoImg = "https://assets.trustsim.vn/carriers/viettel.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000002"), CarrierName = "VinaPhone",                    CarrierCode = "VNP", LogoImg = "https://assets.trustsim.vn/carriers/vinaphone.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000003"), CarrierName = "MobiFone",                     CarrierCode = "MBF", LogoImg = "https://assets.trustsim.vn/carriers/mobifone.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000004"), CarrierName = "Vietnamobile",                 CarrierCode = "VNM", LogoImg = "https://assets.trustsim.vn/carriers/vietnamobile.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000005"), CarrierName = "Wintel (Reddi)",               CarrierCode = "RDD", LogoImg = "https://assets.trustsim.vn/carriers/wintel.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000006"), CarrierName = "Indochina Telecom (ITelecom)", CarrierCode = "ICT", LogoImg = "https://assets.trustsim.vn/carriers/itelecom.png" },
-            new() { Id = Guid.Parse("c1000000-0000-0000-0000-000000000007"), CarrierName = "Gmobile",                      CarrierCode = "GMB", LogoImg = "https://assets.trustsim.vn/carriers/gmobile.png" }
-        };
-
-        foreach (var carrier in carriers)
-        {
-            var existingCarrier = await context.SimCarriers.FirstOrDefaultAsync(x => x.Id == carrier.Id || x.CarrierCode == carrier.CarrierCode);
-            if (existingCarrier == null)
-            {
-                await context.SimCarriers.AddAsync(carrier);
-            }
-            else
-            {
-                existingCarrier.CarrierName = carrier.CarrierName;
-                existingCarrier.LogoImg = carrier.LogoImg;
-            }
-        }
-        await context.SaveChangesAsync();
     }
 
-    // ─────────────────────────────────────────────────────────────
-    //  2. Level 1: PhonePrefixes (cb000000-...)
-    // ─────────────────────────────────────────────────────────────
-    private static async Task SeedPhonePrefixesAsync(TrustSimDbContext context)
+    internal static async Task SeedCarrierCatalogAsync(TrustSimDbContext context)
     {
-        var vttId = Guid.Parse("c1000000-0000-0000-0000-000000000001");
-        var vnpId = Guid.Parse("c1000000-0000-0000-0000-000000000002");
-        var mbfId = Guid.Parse("c1000000-0000-0000-0000-000000000003");
-        var vnmId = Guid.Parse("c1000000-0000-0000-0000-000000000004");
-        var rddId = Guid.Parse("c1000000-0000-0000-0000-000000000005");
-        var ictId = Guid.Parse("c1000000-0000-0000-0000-000000000006");
-        var gmbId = Guid.Parse("c1000000-0000-0000-0000-000000000007");
+        var existingCarriers = await context.SimCarriers.ToListAsync();
+        var reservedIds = (await context.SimCarriers.IgnoreQueryFilters()
+            .Select(carrier => carrier.Id).ToListAsync()).ToHashSet();
+        var persistedIds = new Dictionary<Guid, Guid>();
 
-        var prefixes = new List<PhonePrefix>
+        foreach (var carrier in SimCarrierSeedCatalog.CreateCarriers())
         {
-            // ─── Viettel Telecom (VTT) ──────────────────────────
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000001"), PrefixValue = "098", PrefixReputationScore = 1.50f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000002"), PrefixValue = "097", PrefixReputationScore = 1.45f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000003"), PrefixValue = "086", PrefixReputationScore = 1.25f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000008"), PrefixValue = "096", PrefixReputationScore = 1.40f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000009"), PrefixValue = "032", PrefixReputationScore = 1.10f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000010"), PrefixValue = "033", PrefixReputationScore = 1.10f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000011"), PrefixValue = "034", PrefixReputationScore = 1.10f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000012"), PrefixValue = "035", PrefixReputationScore = 1.10f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000013"), PrefixValue = "036", PrefixReputationScore = 1.10f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000014"), PrefixValue = "037", PrefixReputationScore = 1.10f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000015"), PrefixValue = "038", PrefixReputationScore = 1.10f, SimCarrierId = vttId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000016"), PrefixValue = "039", PrefixReputationScore = 1.10f, SimCarrierId = vttId },
-
-            // ─── VinaPhone (VNP) ────────────────────────────────
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000004"), PrefixValue = "091", PrefixReputationScore = 1.45f, SimCarrierId = vnpId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000005"), PrefixValue = "088", PrefixReputationScore = 1.30f, SimCarrierId = vnpId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000017"), PrefixValue = "094", PrefixReputationScore = 1.40f, SimCarrierId = vnpId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000018"), PrefixValue = "081", PrefixReputationScore = 1.10f, SimCarrierId = vnpId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000019"), PrefixValue = "082", PrefixReputationScore = 1.10f, SimCarrierId = vnpId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000020"), PrefixValue = "083", PrefixReputationScore = 1.10f, SimCarrierId = vnpId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000021"), PrefixValue = "084", PrefixReputationScore = 1.10f, SimCarrierId = vnpId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000022"), PrefixValue = "085", PrefixReputationScore = 1.10f, SimCarrierId = vnpId },
-
-            // ─── MobiFone (MBF) ─────────────────────────────────
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000006"), PrefixValue = "090", PrefixReputationScore = 1.50f, SimCarrierId = mbfId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000007"), PrefixValue = "079", PrefixReputationScore = 1.20f, SimCarrierId = mbfId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000023"), PrefixValue = "093", PrefixReputationScore = 1.45f, SimCarrierId = mbfId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000024"), PrefixValue = "089", PrefixReputationScore = 1.25f, SimCarrierId = mbfId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000025"), PrefixValue = "070", PrefixReputationScore = 1.15f, SimCarrierId = mbfId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000026"), PrefixValue = "076", PrefixReputationScore = 1.15f, SimCarrierId = mbfId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000027"), PrefixValue = "077", PrefixReputationScore = 1.15f, SimCarrierId = mbfId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000028"), PrefixValue = "078", PrefixReputationScore = 1.15f, SimCarrierId = mbfId },
-
-            // ─── Vietnamobile (VNM) ─────────────────────────────
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000029"), PrefixValue = "092", PrefixReputationScore = 1.00f, SimCarrierId = vnmId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000030"), PrefixValue = "052", PrefixReputationScore = 0.95f, SimCarrierId = vnmId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000031"), PrefixValue = "054", PrefixReputationScore = 0.95f, SimCarrierId = vnmId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000032"), PrefixValue = "056", PrefixReputationScore = 0.95f, SimCarrierId = vnmId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000033"), PrefixValue = "058", PrefixReputationScore = 0.95f, SimCarrierId = vnmId },
-
-            // ─── Wintel - Reddi (RDD) ───────────────────────────
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000034"), PrefixValue = "055", PrefixReputationScore = 0.95f, SimCarrierId = rddId },
-
-            // ─── ITelecom (ICT) ─────────────────────────────────
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000035"), PrefixValue = "087", PrefixReputationScore = 0.95f, SimCarrierId = ictId },
-
-            // ─── Gmobile (GMB) ──────────────────────────────────
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000036"), PrefixValue = "099", PrefixReputationScore = 1.15f, SimCarrierId = gmbId },
-            new() { Id = Guid.Parse("cb000000-0000-0000-0000-000000000037"), PrefixValue = "059", PrefixReputationScore = 0.95f, SimCarrierId = gmbId }
-        };
-
-        foreach (var p in prefixes)
-        {
-            var existing = await context.PhonePrefixes.FirstOrDefaultAsync(x => x.PrefixValue == p.PrefixValue);
-            if (existing == null)
+            var seedId = carrier.Id;
+            // Older master-data seeds used different codes and reused the Wintel/iTel IDs.
+            var legacyCode = carrier.CarrierCode switch
             {
-                await context.PhonePrefixes.AddAsync(p);
+                "MBF" => "VMS",
+                "RDD" => "WNT",
+                "GMB" => "GML",
+                _ => carrier.CarrierCode,
+            };
+            var existing = existingCarriers.FirstOrDefault(item => item.CarrierCode == carrier.CarrierCode)
+                ?? existingCarriers.FirstOrDefault(item => item.CarrierCode == legacyCode);
+            if (existing is null)
+            {
+                if (reservedIds.Contains(carrier.Id))
+                    carrier.Id = Guid.NewGuid();
+
+                reservedIds.Add(carrier.Id);
+                await context.SimCarriers.AddAsync(carrier);
+                existing = carrier;
             }
             else
             {
-                existing.PrefixReputationScore = p.PrefixReputationScore;
-                existing.SimCarrierId = p.SimCarrierId;
+                existing.CarrierName = carrier.CarrierName;
+                existing.LogoImg = carrier.LogoImg;
+            }
+
+            persistedIds.Add(seedId, existing.Id);
+        }
+
+        foreach (var prefix in SimCarrierSeedCatalog.CreatePrefixes())
+        {
+            var existing = await context.PhonePrefixes.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(item => item.PrefixValue == prefix.PrefixValue);
+            prefix.SimCarrierId = persistedIds[prefix.SimCarrierId];
+            if (existing is null)
+            {
+                await context.PhonePrefixes.AddAsync(prefix);
+            }
+            else if (!existing.IsDeleted)
+            {
+                existing.PrefixReputationScore = prefix.PrefixReputationScore;
+                existing.SimCarrierId = prefix.SimCarrierId;
             }
         }
+
+        // Clean up the old seeded prefix only when no SIM, including soft-deleted SIMs, references it.
+        var unsupportedPrefixId = Guid.Parse("cb000000-0000-0000-0000-000000000031");
+        var unsupportedPrefix = await context.PhonePrefixes.FirstOrDefaultAsync(
+            item => item.Id == unsupportedPrefixId && item.PrefixValue == "054");
+        if (unsupportedPrefix is not null && !await context.SimNumbers.IgnoreQueryFilters()
+            .AnyAsync(sim => sim.PhonePrefixId == unsupportedPrefixId))
+        {
+            context.PhonePrefixes.Remove(unsupportedPrefix);
+        }
+
         await context.SaveChangesAsync();
     }
 
@@ -264,6 +227,28 @@ public static class DbSeeder
     // ─────────────────────────────────────────────────────────────
     //  3. Level 0 & 1: 10 Tài khoản, Hồ sơ, Cặp khóa PKI & Ví tiền
     // ─────────────────────────────────────────────────────────────
+    internal static DefaultAccountSeed[] GetDefaultAccounts()
+    {
+        return new DefaultAccountSeed[]
+        {
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000001"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000001"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000001"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000001"), UserName = "admin",               Email = "admin@trustsim.vn",          Role = UserRole.ADMIN,      FullName = "Tổng Quản Trị Hệ Thống",          Phone = "0900000001", Identity = "001088000001", Dob = new DateTime(1988, 1, 1, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 1000000000m, Locked = 0m, HasPki = true },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000002"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000002"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000002"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000002"), UserName = "consultant_01",       Email = "consultant01@trustsim.vn",  Role = UserRole.CONSULTANT, FullName = "Lê Hoàng Chuyên Viên",              Phone = "0900000002", Identity = "079092000002", Dob = new DateTime(1992, 5, 15, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 0m, Locked = 0m, HasPki = true },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000003"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000003"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000003"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000003"), UserName = "seller_vip_phuquy",   Email = "supperidol6224@gmail.com",   Role = UserRole.USER,       FullName = "Trần Phú Quý (SIM Phú Quý)",       Phone = "0909999001", Identity = "001085009999", Dob = new DateTime(1985, 10, 20, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 1000000000m, Locked = 0m, HasPki = true },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000004"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000004"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000004"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000004"), UserName = "seller_daiphat",      Email = "daiphat.telecom@gmail.com",  Role = UserRole.USER,       FullName = "Nguyễn Đại Phát (Đại Phát Telecom)",Phone = "0912333002", Identity = "079087008888", Dob = new DateTime(1987, 3, 12, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 1000000000m, Locked = 0m, HasPki = true },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000005"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000005"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000005"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000005"), UserName = "bidder_dai_gia",      Email = "quanidol6224@gmail.com",     Role = UserRole.USER,       FullName = "Phạm Hoàng Nam (Đầu Tư BĐS)",      Phone = "0988777003", Identity = "001080007777", Dob = new DateTime(1980, 7, 8, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 5000000000m, Locked = 0m, HasPki = true },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000006"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000006"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000006"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000006"), UserName = "bidder_kinh_doanh",  Email = "minhtri.bds@gmail.com",      Role = UserRole.USER,       FullName = "Vũ Minh Trí (Kinh Doanh)",         Phone = "0903444004", Identity = "079090006666", Dob = new DateTime(1990, 11, 25, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 2000000000m, Locked = 0m, HasPki = true },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000007"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000007"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000007"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000007"), UserName = "bidder_phong_thuy",  Email = "quangduc.fengshui@gmail.com",Role = UserRole.USER,       FullName = "Đặng Quang Đức (Phong Thủy Gia)",  Phone = "0935555005", Identity = "048083005555", Dob = new DateTime(1983, 9, 9, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 1000000000m, Locked = 0m, HasPki = true },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000011"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000011"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000011"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000011"), UserName = "bidder_alpha",       Email = "alpha.bidder@gmail.com",     Role = UserRole.USER,       FullName = "Hoàng Gia Bảo (Đấu Giá Viên Alpha)",Phone = "0981111222", Identity = "001095001111", Dob = new DateTime(1995, 2, 2, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 500000000m, Locked = 0m, HasPki = true },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000012"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000012"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000012"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000012"), UserName = "bidder_beta",        Email = "beta.bidder@gmail.com",      Role = UserRole.USER,       FullName = "Lê Anh Tuấn (Á Quân Thiếu Tiền)",  Phone = "0983333444", Identity = "001096002222", Dob = new DateTime(1996, 6, 6, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 12000000m, Locked = 0m, HasPki = true },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000013"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000013"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000013"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000013"), UserName = "bidder_moderate_funds", Email = "moderate@gmail.com",         Role = UserRole.USER,       FullName = "Trần Văn Cọc (Đấu Giá Viên Vừa Đủ Cọc)", Phone = "0984444555", Identity = "001097003333", Dob = new DateTime(1997, 7, 7, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 15000000m, Locked = 0m, HasPki = true },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000008"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000008"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000008"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000008"), UserName = "user_ekyc_pending",  Email = "thanhha.new@gmail.com",      Role = UserRole.USER,       FullName = "Bùi Thanh Hà",                     Phone = "0977111006", Identity = "001098004444", Dob = new DateTime(1998, 12, 1, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.PENDING_VERIFICATION, Available = 0m, Locked = 0m, HasPki = false },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000009"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000009"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000009"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000009"), UserName = "user_ekyc_rejected", Email = "vietcuong.fake@gmail.com",     Role = UserRole.USER,       FullName = "Ngô Việt Cường",                    Phone = "0944222007", Identity = "040095003333", Dob = new DateTime(1995, 4, 4, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.REJECTED, Available = 0m, Locked = 0m, HasPki = false },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000010"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000010"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000010"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000010"), UserName = "user_suspicious_bot", Email = "spambidder99@botmail.com",   Role = UserRole.USER,       FullName = "Bot Nghi Vấn Spam",                Phone = "0966000008", Identity = "001200002222", Dob = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 0m, Locked = 0m, HasPki = false },
+            new DefaultAccountSeed { Id = Guid.Parse("11000000-0000-0000-0000-000000000014"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000014"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000014"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000014"), UserName = "nguyenquan",            Email = "nguyenquan06022004@gmail.com",Role = UserRole.USER,       FullName = "Nguyễn Nhật Quân",                      Phone = "0869192776", Identity = "082204016355", Dob = new DateTime(2004, 2, 6, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 1000000000m, Locked = 0m, HasPki = true }
+        };
+
+    }
+
     private static async Task SeedAccountsProfilesAndWalletsAsync(TrustSimDbContext context, IServiceProvider? serviceProvider = null)
     {
         // Tự động nâng cấp các tài khoản đang lưu mã băm BCrypt cũ sang chuẩn ASP.NET Core Identity
@@ -283,31 +268,13 @@ public static class DbSeeder
         var roles = await context.Roles.ToListAsync();
         var roleDict = roles.ToDictionary(r => (r.NormalizedName ?? r.Name!).ToUpperInvariant(), r => r.Id);
 
-        var usersData = new[]
-        {
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000001"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000001"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000001"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000001"), UserName = "admin",               Email = "admin@trustsim.vn",          Role = UserRole.ADMIN,      FullName = "Tổng Quản Trị Hệ Thống",          Phone = "0900000001", Identity = "001088000001", Dob = new DateTime(1988, 1, 1, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 1000000000m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000099"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000099"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000099"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000099"), UserName = "draflame",            Email = "phulam03@gmail.com",         Role = UserRole.USER,       FullName = "Lâm Ngọc Thanh Phú",              Phone = "0899488041", Identity = "087204005634", Dob = new DateTime(2004, 9, 3, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 99999999999m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000002"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000002"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000002"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000002"), UserName = "consultant_01",       Email = "consultant01@trustsim.vn",  Role = UserRole.CONSULTANT, FullName = "Lê Hoàng Chuyên Viên",              Phone = "0900000002", Identity = "079092000002", Dob = new DateTime(1992, 5, 15, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 0m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000003"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000003"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000003"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000003"), UserName = "seller_vip_phuquy",   Email = "supperidol6224@gmail.com",   Role = UserRole.USER,       FullName = "Trần Phú Quý (SIM Phú Quý)",       Phone = "0909999001", Identity = "001085009999", Dob = new DateTime(1985, 10, 20, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 1000000000m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000004"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000004"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000004"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000004"), UserName = "seller_daiphat",      Email = "daiphat.telecom@gmail.com",  Role = UserRole.USER,       FullName = "Nguyễn Đại Phát (Đại Phát Telecom)",Phone = "0912333002", Identity = "079087008888", Dob = new DateTime(1987, 3, 12, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 1000000000m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000005"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000005"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000005"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000005"), UserName = "bidder_dai_gia",      Email = "quanidol6224@gmail.com",     Role = UserRole.USER,       FullName = "Phạm Hoàng Nam (Đầu Tư BĐS)",      Phone = "0988777003", Identity = "001080007777", Dob = new DateTime(1980, 7, 8, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 5000000000m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000006"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000006"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000006"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000006"), UserName = "bidder_kinh_doanh",  Email = "minhtri.bds@gmail.com",      Role = UserRole.USER,       FullName = "Vũ Minh Trí (Kinh Doanh)",         Phone = "0903444004", Identity = "079090006666", Dob = new DateTime(1990, 11, 25, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 2000000000m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000007"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000007"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000007"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000007"), UserName = "bidder_phong_thuy",  Email = "quangduc.fengshui@gmail.com",Role = UserRole.USER,       FullName = "Đặng Quang Đức (Phong Thủy Gia)",  Phone = "0935555005", Identity = "048083005555", Dob = new DateTime(1983, 9, 9, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 1000000000m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000011"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000011"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000011"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000011"), UserName = "bidder_alpha",       Email = "alpha.bidder@gmail.com",     Role = UserRole.USER,       FullName = "Hoàng Gia Bảo (Đấu Giá Viên Alpha)",Phone = "0981111222", Identity = "001095001111", Dob = new DateTime(1995, 2, 2, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 500000000m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000012"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000012"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000012"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000012"), UserName = "bidder_beta",        Email = "beta.bidder@gmail.com",      Role = UserRole.USER,       FullName = "Lê Anh Tuấn (Á Quân Thiếu Tiền)",  Phone = "0983333444", Identity = "001096002222", Dob = new DateTime(1996, 6, 6, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 12000000m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000013"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000013"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000013"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000013"), UserName = "bidder_moderate_funds", Email = "moderate@gmail.com",         Role = UserRole.USER,       FullName = "Trần Văn Cọc (Đấu Giá Viên Vừa Đủ Cọc)", Phone = "0984444555", Identity = "001097003333", Dob = new DateTime(1997, 7, 7, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 15000000m, Locked = 0m, HasPki = true },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000008"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000008"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000008"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000008"), UserName = "user_ekyc_pending",  Email = "thanhha.new@gmail.com",      Role = UserRole.USER,       FullName = "Bùi Thanh Hà",                     Phone = "0977111006", Identity = "001098004444", Dob = new DateTime(1998, 12, 1, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.PENDING_VERIFICATION, Available = 0m, Locked = 0m, HasPki = false },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000009"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000009"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000009"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000009"), UserName = "user_ekyc_rejected", Email = "vietcuong.fake@gmail.com",     Role = UserRole.USER,       FullName = "Ngô Việt Cường",                    Phone = "0944222007", Identity = "040095003333", Dob = new DateTime(1995, 4, 4, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.REJECTED, Available = 0m, Locked = 0m, HasPki = false },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000010"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000010"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000010"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000010"), UserName = "user_suspicious_bot", Email = "spambidder99@botmail.com",   Role = UserRole.USER,       FullName = "Bot Nghi Vấn Spam",                Phone = "0966000008", Identity = "001200002222", Dob = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 0m, Locked = 0m, HasPki = false },
-            new { Id = Guid.Parse("11000000-0000-0000-0000-000000000014"), ProfileId = Guid.Parse("12000000-0000-0000-0000-000000000014"), WalletId = Guid.Parse("14000000-0000-0000-0000-000000000014"), SecurityId = Guid.Parse("13000000-0000-0000-0000-000000000014"), UserName = "nguyenquan",            Email = "nguyenquan06022004@gmail.com",Role = UserRole.USER,       FullName = "Nguyễn Nhật Quân",                      Phone = "0869192776", Identity = "082204016355", Dob = new DateTime(2004, 2, 6, 0, 0, 0, DateTimeKind.Utc), Status = VerificationStatus.VERIFIED, Available = 1000000000m, Locked = 0m, HasPki = true }
-        };
+        var usersData = GetDefaultAccounts();
 
         foreach (var u in usersData)
         {
             var isRealEmail = RealEmails.Contains(u.Email);
             var shouldSeedPinAndSignature = u.HasPki && !isRealEmail;
 
-            var pwdHash = u.UserName == "draflame" ? DraflamePasswordHash : DefaultPasswordHash;
             var existingUser = await context.UserAccounts.FirstOrDefaultAsync(x => x.Id == u.Id || x.UserName == u.UserName || x.Email == u.Email);
             if (existingUser == null)
             {
@@ -321,7 +288,7 @@ public static class DbSeeder
                     PhoneNumber = u.Phone,
                     PhoneNumberConfirmed = true,
                     EmailConfirmed = true,
-                    PasswordHash = pwdHash,
+                    PasswordHash = DefaultPasswordHash,
                     TransactionPinHash = shouldSeedPinAndSignature ? DefaultSeedPinHash : null,
                     PinUpdatedAt = shouldSeedPinAndSignature ? DateTime.UtcNow : null,
                     SecurityStamp = Guid.NewGuid().ToString(),
@@ -337,7 +304,7 @@ public static class DbSeeder
                 existingUser.NormalizedEmail = u.Email.ToUpperInvariant();
                 existingUser.PhoneNumber = u.Phone;
                 existingUser.PhoneNumberConfirmed = true;
-                existingUser.PasswordHash = pwdHash;
+                existingUser.PasswordHash = DefaultPasswordHash;
                 if (shouldSeedPinAndSignature && string.IsNullOrWhiteSpace(existingUser.TransactionPinHash))
                 {
                     existingUser.TransactionPinHash = DefaultSeedPinHash;
@@ -360,7 +327,7 @@ public static class DbSeeder
                     DateOfBirth = u.Dob,
                     Email = u.Email,
                     PhoneNumber = u.Phone,
-                    Address = u.UserName == "draflame" ? "Đồng Tháp / TP.HCM" : (u.Identity == "082204016355" ? "Tiền Giang / TP.HCM" : "Hà Nội / TP.HCM"),
+                    Address = u.Identity == "082204016355" ? "Tiền Giang / TP.HCM" : "Hà Nội / TP.HCM",
                     IdentityNumber = u.Identity,
                     AvatarImg = "https://assets.trustsim.vn/avatars/default.png",
                     VerificationStatus = u.Status,
@@ -377,7 +344,6 @@ public static class DbSeeder
                 existingProfile.DateOfBirth = u.Dob;
                 existingProfile.VerificationStatus = u.Status;
                 existingProfile.UserAccountId = existingUser.Id;
-                if (u.UserName == "draflame") existingProfile.Address = "Đồng Tháp / TP.HCM";
             }
 
             // Bù đắp Wallet nếu chưa có
@@ -429,7 +395,7 @@ public static class DbSeeder
                         BaselineSignatureStrokesJson = "[[{\"x\":0,\"y\":0.5},{\"x\":0.5,\"y\":0},{\"x\":1,\"y\":0.5}]]",
                         PublicKey = $"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA_{u.UserName}...",
                         EncryptedPrivateKey = $"U2FsdGVkX1+v_{u.UserName}_EncryptedPrivateKey...",
-                        KeyHash = pwdHash,
+                        KeyHash = DefaultPasswordHash,
                         KeyGeneratedAt = DateTime.UtcNow,
                         UserSecurityProfileStatus = UserSecurityProfileStatus.ACTIVE,
                         IsActive = true
@@ -476,9 +442,15 @@ public static class DbSeeder
         // 3.1 Nạp chứng từ và mắt xích chuỗi khối Sổ cái Kép (Double-Entry Ledger Hash Chain) cho các số dư khởi tạo
         await SeedInitialLedgerJournalsAndEntriesAsync(context, usersData, serviceProvider);
 
+        await SeedDefaultIdentityVerificationsAsync(context);
+    }
+
+    internal static async Task SeedDefaultIdentityVerificationsAsync(TrustSimDbContext context, bool onlyMissing = false)
+    {
+        var usersData = GetDefaultAccounts();
         // Identity Verifications
         var adminId = Guid.Parse("11000000-0000-0000-0000-000000000001");
-        if (!await context.IdentityVerifications.AnyAsync())
+        if (onlyMissing || !await context.IdentityVerifications.AnyAsync())
         {
             var profile3 = Guid.Parse("12000000-0000-0000-0000-000000000003");
             var profile8 = Guid.Parse("12000000-0000-0000-0000-000000000008");
@@ -532,7 +504,15 @@ public static class DbSeeder
                     RejectionReason = "Ảnh chụp khuôn mặt không khớp với ảnh trên CCCD (Độ tương đồng 42% < 85%)"
                 }
             };
-            await context.IdentityVerifications.AddRangeAsync(ivs);
+            foreach (var verification in ivs)
+            {
+                if (onlyMissing && (await context.IdentityVerifications.IgnoreQueryFilters().AnyAsync(iv =>
+                        iv.UserProfileId == verification.UserProfileId || iv.Id == verification.Id)
+                    || !await context.UserProfiles.AnyAsync(p => p.Id == verification.UserProfileId
+                        && p.VerificationStatus == verification.VerificationStatus)))
+                    continue;
+                context.IdentityVerifications.Add(verification);
+            }
             await context.SaveChangesAsync();
         }
 
@@ -541,10 +521,15 @@ public static class DbSeeder
         {
             if ((VerificationStatus)u.Status == VerificationStatus.VERIFIED)
             {
-                var profile = await context.UserProfiles.FirstOrDefaultAsync(p => p.Id == u.ProfileId || p.IdentityNumber == u.Identity || p.PhoneNumber == u.Phone);
+                var profile = onlyMissing
+                    ? await context.UserProfiles.SingleOrDefaultAsync(p => p.UserAccountId == u.Id)
+                    : await context.UserProfiles.FirstOrDefaultAsync(p => p.Id == u.ProfileId || p.IdentityNumber == u.Identity || p.PhoneNumber == u.Phone);
+                if (onlyMissing && (profile == null || profile.VerificationStatus != VerificationStatus.VERIFIED
+                    || await context.IdentityVerifications.IgnoreQueryFilters().AnyAsync(iv => iv.UserProfileId == profile.Id)))
+                    continue;
                 var pId = profile?.Id ?? u.ProfileId;
                 var existingIv = await context.IdentityVerifications.FirstOrDefaultAsync(iv => iv.UserProfileId == pId);
-                var origin = u.Identity == "082204016355" ? "Tiền Giang" : (u.Identity == "087204005634" ? "Đồng Tháp" : "Việt Nam");
+                var origin = u.Identity == "082204016355" ? "Tiền Giang" : "Việt Nam";
                 if (existingIv == null)
                 {
                     await context.IdentityVerifications.AddAsync(new IdentityVerification
@@ -861,7 +846,7 @@ public static class DbSeeder
     // ─────────────────────────────────────────────────────────────
     //  4. Level 2 & 3: Kho SIM, Phân loại & Quyền sở hữu
     // ─────────────────────────────────────────────────────────────
-    private static async Task SeedSimsAndOwnershipsAsync(TrustSimDbContext context)
+    internal static async Task SeedSimsAndOwnershipsAsync(TrustSimDbContext context, bool onlyMissing = false)
     {
         var defaultPrefix = await context.PhonePrefixes.Select(p => p.Id).FirstOrDefaultAsync();
         var pr098 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "098"))?.Id ?? defaultPrefix;
@@ -873,7 +858,6 @@ public static class DbSeeder
         var pr088 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "088"))?.Id ?? defaultPrefix;
         var pr090 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "090"))?.Id ?? defaultPrefix;
         var pr079 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "079"))?.Id ?? defaultPrefix;
-        var pr089 = (await context.PhonePrefixes.FirstOrDefaultAsync(p => p.PrefixValue == "089"))?.Id ?? Guid.Parse("cb000000-0000-0000-0000-000000000024");
 
         var rhythmsByValue = await context.FormatRhythms
             .Where(r => r.IsActive)
@@ -890,7 +874,6 @@ public static class DbSeeder
 
         var sellerPhuQuy = Guid.Parse("11000000-0000-0000-0000-000000000003");
         var sellerDaiPhat = Guid.Parse("11000000-0000-0000-0000-000000000004");
-        var userDraflame = Guid.Parse("11000000-0000-0000-0000-000000000099");
         var userNguyenQuan = Guid.Parse("11000000-0000-0000-0000-000000000014");
 
         var simDefinitions = new[]
@@ -916,13 +899,13 @@ public static class DbSeeder
             new { Id = Guid.Parse("21000000-0000-0000-0000-000000000017"), Phone = "0338889999", Price = 75000000m,   Status = SimStatus.AVAILABLE,   Prefix = pr033, Seller = sellerDaiPhat },
             new { Id = Guid.Parse("21000000-0000-0000-0000-000000000018"), Phone = "0868888888", Price = 990000000m,  Status = SimStatus.AVAILABLE,   Prefix = pr086, Seller = sellerPhuQuy },
             new { Id = Guid.Parse("21000000-0000-0000-0000-000000000019"), Phone = "0987654321", Price = 350000000m,  Status = SimStatus.AVAILABLE,   Prefix = pr098, Seller = sellerDaiPhat },
-
-            // SIM 0899488041 chính chủ thuộc sở hữu của user draflame (MobiFone 089 - số phổ thông)
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000099"), Phone = "0899488041", Price = 250000m,     Status = SimStatus.AVAILABLE,   Prefix = pr089, Seller = userDraflame }
         };
 
         foreach (var def in simDefinitions)
         {
+            // Demo backfill preserves existing SIM prices, classifications and ownership history.
+            if (onlyMissing && await context.SimNumbers.IgnoreQueryFilters().AnyAsync(s => s.Id == def.Id || s.PhoneNumber == def.Phone))
+                continue;
             var extracted = extractor.ExtractFeatures(def.Phone);
             var optimalRhythmId = rhythmsByValue.TryGetValue(extracted.SelectedRhythmValue, out var matchedRhythmId)
                 ? matchedRhythmId

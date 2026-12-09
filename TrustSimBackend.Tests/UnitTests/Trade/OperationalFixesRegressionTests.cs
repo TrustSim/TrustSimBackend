@@ -440,7 +440,7 @@ public class OperationalFixesRegressionTests : IDisposable
         mockUow.Setup(u => u.IdentityVerifications.GetLatestByUserIdAsync(userId, It.IsAny<CancellationToken>())).ReturnsAsync(verification);
         mockUow.Setup(u => u.Users.ExistsByIdentityNumberAsync("012345678901", userId, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        var handler = new ConfirmEkycCommandHandler(mockUow.Object);
+        var handler = new ConfirmEkycCommandHandler(mockUow.Object, Options.Create(new AwsRekognitionSettings()));
         var command = new ConfirmEkycCommand(
             verification.Id,
             userId,

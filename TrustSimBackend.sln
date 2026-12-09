@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TrustSimBackend.Infrastruct
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TrustSimBackend.Tests", "TrustSimBackend.Tests\TrustSimBackend.Tests.csproj", "{7F70682F-38F4-448A-8C95-793A699DEE61}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TrustSimBackend.ApiTests", "TrustSimBackend.ApiTests\TrustSimBackend.ApiTests.csproj", "{7AE30229-8203-49EE-85A9-97A49E169DAC}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -83,6 +85,18 @@ Global
 		{7F70682F-38F4-448A-8C95-793A699DEE61}.Release|x64.Build.0 = Release|Any CPU
 		{7F70682F-38F4-448A-8C95-793A699DEE61}.Release|x86.ActiveCfg = Release|Any CPU
 		{7F70682F-38F4-448A-8C95-793A699DEE61}.Release|x86.Build.0 = Release|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Debug|x64.Build.0 = Debug|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Debug|x86.Build.0 = Debug|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Release|x64.ActiveCfg = Release|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Release|x64.Build.0 = Release|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Release|x86.ActiveCfg = Release|Any CPU
+		{7AE30229-8203-49EE-85A9-97A49E169DAC}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -37,7 +37,7 @@ public class UsersController : BaseApiController
     }
 
     /// <summary>
-    /// Lưu bản khai báo đã được người dùng xem lại, tách biệt với OCR gốc và chờ chuyên viên duyệt.
+    /// Ghi nhận xác nhận của người dùng và trả về kết quả tự động hoặc trạng thái chờ đối soát.
     /// </summary>
     [HttpPost("kyc/confirm-ekyc")]
     [Authorize]
@@ -48,7 +48,10 @@ public class UsersController : BaseApiController
     {
         var command = new ConfirmEkycCommand(request.VerificationId, CurrentUserId, request.ReviewedData, request.ExpectedVersion, request.Accepted);
         var result = await Mediator.Send(command);
-        return Ok(ApiResponse<UserProfileDto>.SuccessResult(result, "Hồ sơ đã được gửi để đối soát. Vui lòng theo dõi trạng thái xác minh."));
+        var message = result.VerificationStatus == VerificationStatus.VERIFIED
+            ? "Hồ sơ eKYC đã được xác thực."
+            : "Hồ sơ đã được gửi để đối soát. Vui lòng theo dõi trạng thái xác minh.";
+        return Ok(ApiResponse<UserProfileDto>.SuccessResult(result, message));
     }
 
     /// <summary>

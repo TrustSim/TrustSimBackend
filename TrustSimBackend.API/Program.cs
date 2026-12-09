@@ -16,6 +16,9 @@ using TrustSimBackend.Infrastructure;
 using TrustSimBackend.Infrastructure.Persistence;
 
 // ─── 0. Nạp biến môi trường từ file .env (nếu có) ──────────────────────────────
+var seedDemo = args.Contains("--seed-demo", StringComparer.Ordinal);
+var demoEnvironment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") == "Demo"
+    || Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") == "Demo";
 var currentDir = Directory.GetCurrentDirectory();
 var candidatePaths = new[]
 {
@@ -25,7 +28,7 @@ var candidatePaths = new[]
     Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "..", ".env")
 };
 
-foreach (var path in candidatePaths)
+foreach (var path in seedDemo || demoEnvironment || Environment.GetEnvironmentVariable("TRUSTSIM_API_TEST_MODE") == "isolated" ? Array.Empty<string>() : candidatePaths)
 {
     if (File.Exists(path))
     {
@@ -43,7 +46,7 @@ foreach (var path in candidatePaths)
     }
 }
 
-var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg != "--seed-demo").ToArray());
 builder.Configuration.AddEnvironmentVariables();
 
 // ─── 1. Đăng ký tầng Application & Infrastructure vào DI Container ─────────────
@@ -192,11 +195,63 @@ builder.Services.AddSwaggerGen(c =>
 var app = builder.Build();
 
 // ─── 5. Seed dữ liệu ban đầu khi ứng dụng khởi động ────────────────────────────
+if (seedDemo && !app.Environment.IsEnvironment("Demo"))
+    throw new InvalidOperationException("--seed-demo requires the Demo environment.");
+
+if (app.Environment.IsEnvironment("Demo"))
+{
+    bool IsDemoHost(string host) => host is "127.0.0.1" or "localhost"
+        || (Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true"
+            && host is "host.docker.internal" or "postgres" or "redis" or "minio");
+    var connection = new Npgsql.NpgsqlConnectionStringBuilder(builder.Configuration.GetConnectionString("DefaultConnection"));
+    var redisConnection = builder.Configuration.GetConnectionString("Redis") ?? builder.Configuration["Redis:ConnectionString"];
+    var redis = StackExchange.Redis.ConfigurationOptions.Parse(redisConnection ?? "");
+    if (!IsDemoHost(connection.Host ?? "")
+        || connection.Database?.StartsWith("trustsim_demo_", StringComparison.Ordinal) != true
+        || redis.DefaultDatabase is not >= 1
+        || redis.EndPoints.Count == 0
+        || redis.EndPoints.Any(endpoint => endpoint switch
+        {
+            System.Net.DnsEndPoint dns => !IsDemoHost(dns.Host),
+            System.Net.IPEndPoint ip => !System.Net.IPAddress.IsLoopback(ip.Address),
+            _ => true
+        }))
+        throw new InvalidOperationException("Demo requires a local trustsim_demo_* database and a dedicated Redis database, accessed through localhost or the Docker host gateway.");
+
+    if (seedDemo || builder.Configuration.GetValue<bool>("Demo:AutoSeed"))
+    {
+        if (!Uri.TryCreate(builder.Configuration["SoftHsm:BaseUrl"], UriKind.Absolute, out var hsmUri) || !IsDemoHost(hsmUri.Host)
+            || !Uri.TryCreate(builder.Configuration["Minio:Endpoint"], UriKind.Absolute, out var minioUri) || !IsDemoHost(minioUri.Host))
+            throw new InvalidOperationException("Demo seed requires local SoftHSM and MinIO endpoints.");
+
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<TrustSimDbContext>();
+        await context.Database.MigrateAsync();
+        await new DemoDbSeeder(context, scope.ServiceProvider).SeedAsync();
+        Console.WriteLine("TrustSim demo dataset ready.");
+        if (seedDemo)
+            return;
+    }
+}
+else if (app.Environment.IsEnvironment("ApiTesting"))
+{
+    // Explicitly isolated test host: never load the workspace .env or run the application seeder.
+    var testConnection = new Npgsql.NpgsqlConnectionStringBuilder(builder.Configuration.GetConnectionString("DefaultConnection"));
+    if (Environment.GetEnvironmentVariable("TRUSTSIM_API_TEST_MODE") != "isolated"
+        || testConnection.Database?.StartsWith("trustsim_apitests_", StringComparison.Ordinal) != true
+        || testConnection.Host is not ("127.0.0.1" or "localhost"))
+        throw new InvalidOperationException("ApiTesting requires an explicitly marked isolated loopback database.");
+}
+else
+{
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var context = scope.ServiceProvider.GetRequiredService<TrustSimDbContext>();
     await context.Database.MigrateAsync();
     await DbSeeder.SeedAsync(context, scope.ServiceProvider);
+}
+
 }
 
 // ─── 6. Middleware Pipeline ───────────────────────────────────────────────────────
@@ -230,3 +285,6 @@ app.MapHub<AuctionHub>("/hubs/auction");
 app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();
+
+// Enables the integration host to exercise the real production pipeline.
+public partial class Program { }

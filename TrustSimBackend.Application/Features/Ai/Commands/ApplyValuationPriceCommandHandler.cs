@@ -54,6 +54,18 @@ public class ApplyValuationPriceCommandHandler : IRequestHandler<ApplyValuationP
             throw new BadRequestException($"Không thể áp dụng mức giá định giá khi số SIM đang ở trạng thái '{simNumber.SimStatus}'.");
         }
 
+        if (_unitOfWork.Auctions != null
+            && await _unitOfWork.Auctions.ExistsActiveAuctionForSimAsync(simNumber.Id, cancellationToken))
+        {
+            throw new BadRequestException("Không thể áp dụng mức giá định giá khi số SIM đang có phiên đấu giá hoạt động.");
+        }
+
+        if (_unitOfWork.TradeTransactions != null
+            && await _unitOfWork.TradeTransactions.HasActiveTradeOrDisputeHoldForSimAsync(simNumber.Id, null, cancellationToken))
+        {
+            throw new BadRequestException("Không thể áp dụng mức giá định giá khi số SIM đang trong quá trình chuyển nhượng hoặc tranh chấp.");
+        }
+
         // 1. Cập nhật mức giá được AI đề xuất vào SimNumber
         simNumber.Price = valuation.SuggestedPrice;
         valuation.AppliedToSim = true;

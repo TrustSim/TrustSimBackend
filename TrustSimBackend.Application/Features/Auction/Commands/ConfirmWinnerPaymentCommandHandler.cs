@@ -15,6 +15,7 @@ namespace TrustSimBackend.Application.Features.Auction.Commands;
 public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerPaymentCommand, AuctionResultDto>
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAuctionSettlementScopeFactory _settlementScopes;
     private readonly ILedgerService _ledgerService;
     private readonly IAuctionRealtimeNotifier _realtimeNotifier;
     private readonly IAuctionDelayQueueService _delayQueue;
@@ -23,6 +24,7 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
 
     public ConfirmWinnerPaymentCommandHandler(
         IUnitOfWork unitOfWork,
+        IAuctionSettlementScopeFactory settlementScopes,
         ILedgerService ledgerService,
         IAuctionRealtimeNotifier realtimeNotifier,
         IAuctionDelayQueueService delayQueue,
@@ -30,6 +32,7 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
         IPdfContractService pdfContractService)
     {
         _unitOfWork = unitOfWork;
+        _settlementScopes = settlementScopes;
         _ledgerService = ledgerService;
         _realtimeNotifier = realtimeNotifier;
         _delayQueue = delayQueue;
@@ -39,6 +42,7 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
 
     public async Task<AuctionResultDto> Handle(ConfirmWinnerPaymentCommand request, CancellationToken cancellationToken)
     {
+        await using var settlement = await _settlementScopes.BeginAsync(request.AuctionId, cancellationToken);
         var auction = await _unitOfWork.Auctions.GetByIdAsync(request.AuctionId, cancellationToken);
         if (auction == null)
         {
@@ -62,10 +66,20 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
             throw new NotFoundException("Không tìm thấy ví tiền của người dùng.");
         }
 
+        var auctionResult = await _unitOfWork.Auctions.GetResultByAuctionIdAsync(auction.Id, cancellationToken);
+        if (auctionResult == null || auctionResult.WinnerId != participant.Id)
+            throw new BadRequestException("Chưa có kết quả thắng đấu giá hợp lệ để thanh toán.");
+        if (auctionResult.AuctionResultStatus == AuctionResultStatus.CONFIRMED)
+            return new AuctionResultDto { Id = auctionResult.Id, AuctionId = auction.Id, WinnerId = participant.Id,
+                FinalPrice = auctionResult.FinalPrice, AuctionResultStatus = auctionResult.AuctionResultStatus,
+                WinType = auctionResult.WinType, SettledAt = auctionResult.SettledAt };
+        if (auctionResult.AuctionResultStatus != AuctionResultStatus.PENDING_PAYMENT || !auctionResult.PaymentDeadline.HasValue || auctionResult.PaymentDeadline <= DateTime.UtcNow)
+            throw new BadRequestException("Kết quả đấu giá không còn trong thời hạn thanh toán.");
+        var availableBefore = wallet.AvailableBalance;
         var lockedDeposits = participant.Deposits.Where(d => d.DepositStatus == DepositStatus.LOCKED).ToList();
         var totalDepositPaid = lockedDeposits.Sum(d => d.DepositAmount);
-        var totalEscrowAmount = auction.CurrentPrice;
-        var remainingRequired = totalEscrowAmount - totalDepositPaid;
+        var totalEscrowAmount = auctionResult.FinalPrice;
+        var remainingRequired = Math.Max(0m, totalEscrowAmount - totalDepositPaid);
 
         if (wallet.AvailableBalance < remainingRequired)
         {
@@ -144,7 +158,7 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
             AuctionTransactionType = AuctionTransactionType.ESCROW_HOLD,
             TransactionStatus = TransactionStatus.COMPLETED,
             Amount = totalEscrowAmount,
-            BalanceBefore = wallet.AvailableBalance + remainingRequired,
+            BalanceBefore = availableBefore,
             BalanceAfter = wallet.AvailableBalance,
             LedgerJournalId = journal.Id,
             JournalCode = journal.JournalCode,
@@ -154,16 +168,6 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
 
         // Gán quan hệ 2 chiều
         trade.Escrow = escrow;
-
-        // Hủy deadline thanh toán trong Redis Delay Queue và nạp deadline ký hợp đồng
-        await _delayQueue.CancelJobAsync(auction.Id, AuctionDelayJobTypes.PAYMENT_DEADLINE, cancellationToken);
-        await _delayQueue.EnqueueJobAsync(new AuctionDelayJob
-        {
-            AuctionId = auction.Id,
-            JobType = AuctionDelayJobTypes.SIGNING_DEADLINE,
-            ExecuteAt = trade.SigningDeadline!.Value,
-            ExtraData = trade.Id.ToString()
-        }, cancellationToken);
 
         // Cập nhật trạng thái SIM sang TRANSFERRING
         var sim = await _unitOfWork.SimNumbers.GetByIdAsync(auction.SimNumberId, cancellationToken);
@@ -183,11 +187,10 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
         await _unitOfWork.TradeTransactions.AddAsync(trade, cancellationToken);
         await _unitOfWork.AuctionTransactions.AddAsync(auctionTx, cancellationToken);
 
-        var auctionResult = await _unitOfWork.Auctions.GetResultByAuctionIdAsync(auction.Id, cancellationToken);
         if (auctionResult != null)
         {
             auctionResult.WinnerId = participant.Id;
-            auctionResult.FinalPrice = auction.CurrentPrice;
+            auctionResult.FinalPrice = totalEscrowAmount;
             auctionResult.AuctionResultStatus = AuctionResultStatus.CONFIRMED;
             auctionResult.SettledAt = now;
             if (auctionResult.WinType == AuctionWinType.NONE)
@@ -204,7 +207,22 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
             _unitOfWork.Auctions.UpdateResult(auctionResult);
         }
 
+        auction.LockVersion++;
+        _unitOfWork.Auctions.Update(auction);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await settlement.CommitAsync(cancellationToken);
+
+        // Hủy deadline thanh toán trong Redis Delay Queue và nạp deadline ký hợp đồng
+        await _delayQueue.CancelJobAsync(auction.Id, AuctionDelayJobTypes.PAYMENT_DEADLINE, cancellationToken);
+        await _delayQueue.EnqueueJobAsync(new AuctionDelayJob
+        {
+            AuctionId = auction.Id,
+            JobType = AuctionDelayJobTypes.SIGNING_DEADLINE,
+            ExecuteAt = trade.SigningDeadline!.Value,
+            ExtraData = trade.Id.ToString()
+        }, cancellationToken);
+
+
 
         // Tự động sinh Văn bản 1 (Phiếu chốt giá trúng) và tải lên Supabase Storage CDN ngay lập tức
         string? winningNoticeUrl = null;
@@ -225,7 +243,7 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
             userId: participant.UserAccountId,
             type: NotificationType.CONTRACT_SIGNING_REQUIRED,
             title: $"📝 Yêu cầu ký hợp đồng SIM {sim?.PhoneNumber}!",
-            content: $"Bạn đã thanh toán thành công {remainingRequired:N0} VNĐ cho phiên {auction.AuctionCode}. Tiền đã vào quỹ Escrow bảo đảm an toàn. Vui lòng xem biên bản chốt giá trúng và ký hợp đồng điện tử trong vòng {graceHours} giờ.",
+            content: $"Bạn đã ký quỹ thành công {totalEscrowAmount:N0} VNĐ cho phiên {auction.AuctionCode}. Tiền đã vào quỹ Escrow bảo đảm an toàn. Vui lòng xem biên bản chốt giá trúng và ký hợp đồng điện tử trong vòng {graceHours} giờ.",
             actionUrl: winningNoticeUrl ?? $"/trades/{trade.Id}",
             referenceType: "TradeTransaction",
             referenceId: trade.Id,
@@ -249,9 +267,9 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
             AuctionId = auction.Id,
             WinnerId = participant.Id,
             WinnerUserName = buyerName,
-            FinalPrice = auction.CurrentPrice,
+            FinalPrice = totalEscrowAmount,
             InitialWinnerId = auctionResult?.InitialWinnerId ?? participant.Id,
-            InitialWinningPrice = auctionResult?.InitialWinningPrice ?? auction.CurrentPrice,
+            InitialWinningPrice = auctionResult?.InitialWinningPrice ?? totalEscrowAmount,
             WinType = auctionResult?.WinType ?? (auction.AuctionType == AuctionType.DUTCH ? AuctionWinType.DUTCH_BUY_NOW : AuctionWinType.ORIGINAL_WINNER),
             AuctionResultStatus = AuctionResultStatus.CONFIRMED,
             SettledAt = now
@@ -261,7 +279,7 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
             auction.Id,
             AuctionResultStatus.CONFIRMED.ToString(),
             participant.Id,
-            auction.CurrentPrice,
+            totalEscrowAmount,
             cancellationToken);
 
         return resultDto;

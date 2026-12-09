@@ -133,7 +133,10 @@ public class ReviewBugfixRegressionTests
         services.AddScoped<IPhonePrefixRepository, PhonePrefixRepository>();
         services.AddScoped<IFormatRhythmRepository, FormatRhythmRepository>();
         services.AddScoped<ISimNumberRepository, SimNumberRepository>();
+        services.AddScoped<ISimRepository, SimRepository>();
         services.AddScoped<ISimOwnershipRepository, SimOwnershipRepository>();
+        services.AddScoped<ISimVerificationRepository, SimVerificationRepository>();
+        services.AddScoped<IAuctionRepository, AuctionRepository>();
         services.AddScoped<ISimValuationRepository, SimValuationRepository>();
         services.AddScoped<INotificationRepository, NotificationRepository>();
         services.AddScoped<IDocumentRepository, DocumentRepository>();
