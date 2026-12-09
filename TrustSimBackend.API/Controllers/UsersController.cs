@@ -49,8 +49,8 @@ public class UsersController : BaseApiController
         var command = new ConfirmEkycCommand(request.VerificationId, CurrentUserId, request.ReviewedData, request.ExpectedVersion, request.Accepted);
         var result = await Mediator.Send(command);
         var message = result.VerificationStatus == VerificationStatus.VERIFIED
-            ? "Hồ sơ eKYC đã được xác thực."
-            : "Hồ sơ đã được gửi để đối soát. Vui lòng theo dõi trạng thái xác minh.";
+            ? "Hồ sơ eKYC đã được xác thực tự động thành công."
+            : "Thông tin xác nhận chưa khớp dữ liệu OCR trên giấy tờ hoặc chưa đạt ngưỡng nhận diện khuôn mặt (80%). Vui lòng chụp lại ảnh CCCD/selfie rõ nét và nộp lại.";
         return Ok(ApiResponse<UserProfileDto>.SuccessResult(result, message));
     }
 
@@ -237,16 +237,16 @@ public class UsersController : BaseApiController
     }
 
     /// <summary>
-    /// [Admin] Phê duyệt hoặc từ chối hồ sơ xác minh KYC thủ công
+    /// [Admin] Đã ngừng duyệt eKYC thủ công — hệ thống xác thực tự động qua Amazon Rekognition (ngưỡng ≥ 80%).
     /// </summary>
     [HttpPost("admin/kyc/{verificationId:guid}/review")]
     [Authorize(Roles = "ADMIN")]
-    [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
-    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> ReviewKyc([FromRoute] Guid verificationId, [FromBody] ReviewKycCommand command)
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status410Gone)]
+    public IActionResult ReviewKyc([FromRoute] Guid verificationId)
     {
-        var result = await Mediator.Send(command with { VerificationId = verificationId, AdminUserId = CurrentUserId });
-        return Ok(ApiResponse<bool>.SuccessResult(result, "Duyệt hồ sơ xác minh KYC thành công."));
+        return StatusCode(
+            StatusCodes.Status410Gone,
+            ApiResponse<object>.FailureResult("Quy trình đối soát eKYC thủ công bởi quản trị viên đã ngừng hoạt động. Hệ thống hiện tự động duyệt eKYC bằng Amazon Rekognition (ngưỡng ≥ 80%)."));
     }
 
     /// <summary>

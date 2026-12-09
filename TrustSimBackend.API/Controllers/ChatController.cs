@@ -1,10 +1,14 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.API.Controllers.Common;
+using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Chat.DTOs.Requests;
 using TrustSimBackend.Application.Features.Chat.DTOs.Responses;
+using TrustSimBackend.Application.Features.Chat.Helpers;
 using TrustSimBackend.Domain.Enums;
+using TrustSimBackend.Domain.Repositories;
 
 namespace TrustSimBackend.API.Controllers;
 
@@ -206,5 +210,73 @@ public class ChatController : BaseApiController
 
         var count = await Mediator.Send(command);
         return HandleResult(count, "Đã đánh dấu đọc tin nhắn.");
+    }
+
+    /// <summary>
+    /// Tải hoặc xem trước tệp đính kèm (Ảnh / PDF) của một tin nhắn trong cuộc hội thoại.
+    /// Kiểm tra quyền thành viên hội thoại và tự động đọc từ MinIO nội bộ để hoạt động ổn định trên mọi thiết bị (localhost/LAN/ngrok).
+    /// </summary>
+    [HttpGet("conversations/{conversationId:guid}/messages/{messageId:guid}/attachment")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status410Gone)]
+    public async Task<IActionResult> GetMessageAttachment(
+        [FromRoute] Guid conversationId,
+        [FromRoute] Guid messageId,
+        [FromQuery] bool download = false,
+        CancellationToken cancellationToken = default)
+    {
+        var unitOfWork = HttpContext.RequestServices.GetRequiredService<IUnitOfWork>();
+        var cloudStorage = HttpContext.RequestServices.GetRequiredService<ICloudStorageService>();
+        var minioSettings = HttpContext.RequestServices.GetService<IOptions<MinioSettings>>()?.Value ?? new MinioSettings();
+
+        var conversation = await unitOfWork.ChatConversations.GetByIdWithDetailsAsync(conversationId, cancellationToken);
+        if (conversation == null)
+        {
+            return NotFound(ApiResponse<object>.FailureResult("Không tìm thấy cuộc hội thoại."));
+        }
+
+        if (!conversation.CanUserAccess(CurrentUserId, ResolveCurrentUserRole()))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.FailureResult("Bạn không có quyền xem tệp đính kèm của cuộc hội thoại này."));
+        }
+
+        var message = await unitOfWork.ChatMessages.GetByIdAsync(messageId, cancellationToken);
+        if (message == null || message.ConversationId != conversationId || string.IsNullOrWhiteSpace(message.AttachmentUrl))
+        {
+            return NotFound(ApiResponse<object>.FailureResult("Không tìm thấy tệp đính kèm cho tin nhắn này."));
+        }
+
+        if (message.MessageType == ChatMessageType.IMAGE)
+        {
+            var retentionDays = minioSettings.ChatImageExpirationDays > 0
+                ? minioSettings.ChatImageExpirationDays
+                : ChatMappingHelper.DefaultChatImageRetentionDays;
+            var createdUtc = message.CreatedDate == default ? DateTime.UtcNow : message.CreatedDate;
+            if (DateTime.UtcNow >= createdUtc.AddDays(retentionDays))
+            {
+                return StatusCode(StatusCodes.Status410Gone, ApiResponse<object>.FailureResult("Ảnh đính kèm đã hết thời hạn lưu trữ."));
+            }
+        }
+
+        var file = await cloudStorage.GetFileAsync(message.AttachmentUrl, cancellationToken);
+        if (file == null || file.Value.Content.Length == 0)
+        {
+            if (message.MessageType == ChatMessageType.IMAGE)
+            {
+                return StatusCode(StatusCodes.Status410Gone, ApiResponse<object>.FailureResult("Ảnh đính kèm đã hết hạn hoặc không còn tồn tại trên hệ thống lưu trữ."));
+            }
+            return NotFound(ApiResponse<object>.FailureResult("Tệp đính kèm không còn tồn tại trên hệ thống lưu trữ."));
+        }
+
+        Response.Headers.CacheControl = "private, max-age=3600";
+        var fileName = string.IsNullOrWhiteSpace(message.AttachmentFileName)
+            ? $"attachment-{message.Id:N}"
+            : message.AttachmentFileName;
+
+        return download
+            ? File(file.Value.Content, file.Value.ContentType, fileName)
+            : File(file.Value.Content, file.Value.ContentType);
     }
 }

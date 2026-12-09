@@ -107,10 +107,27 @@ public class AwsRekognitionService : IAwsRekognitionService
 
             return result;
         }
+        catch (Exception ex) when (ex is InvalidImageFormatException or ImageTooLargeException or InvalidParameterException)
+        {
+            _logger.LogWarning(ex, "[AWS Rekognition] Ảnh giấy tờ không hợp lệ (DetectText)");
+            return new OcrExtractionResult
+            {
+                IsSuccess = false,
+                IsInvalidImage = true,
+                ErrorMessage = "Ảnh giấy tờ không đúng định dạng, bị hỏng hoặc dung lượng quá lớn. Vui lòng chụp lại ảnh rõ nét.",
+                RawJson = ex.Message
+            };
+        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[AWS Rekognition] Lỗi khi nhận diện văn bản (DetectText)");
-            return new OcrExtractionResult { IsSuccess = false, RawJson = ex.Message };
+            _logger.LogError(ex, "[AWS Rekognition] Lỗi dịch vụ khi nhận diện văn bản (DetectText)");
+            return new OcrExtractionResult
+            {
+                IsSuccess = false,
+                IsServiceError = true,
+                ErrorMessage = "Dịch vụ nhận diện giấy tờ AWS Rekognition tạm thời gián đoạn hoặc quá thời gian phản hồi. Vui lòng thử lại sau.",
+                RawJson = ex.Message
+            };
         }
     }
 
@@ -171,22 +188,38 @@ public class AwsRekognitionService : IAwsRekognitionService
                 EyesOpen = eyesOpen
             };
         }
+        catch (Exception ex) when (ex is InvalidImageFormatException or ImageTooLargeException or InvalidParameterException)
+        {
+            _logger.LogWarning(ex, "[AWS Rekognition] Ảnh selfie không hợp lệ (DetectFaces)");
+            return new FaceDetectionResult
+            {
+                IsValid = false,
+                IsInvalidImage = true,
+                ErrorMessage = "Ảnh selfie không đúng định dạng, bị hỏng hoặc dung lượng quá lớn. Vui lòng chụp lại."
+            };
+        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[AWS Rekognition] Lỗi khi kiểm tra khuôn mặt selfie (DetectFaces)");
-            return new FaceDetectionResult { IsValid = false, ErrorMessage = ex.Message };
+            _logger.LogError(ex, "[AWS Rekognition] Lỗi dịch vụ khi kiểm tra khuôn mặt selfie (DetectFaces)");
+            return new FaceDetectionResult
+            {
+                IsValid = false,
+                IsServiceError = true,
+                ErrorMessage = "Dịch vụ kiểm tra khuôn mặt AWS Rekognition tạm thời gián đoạn hoặc quá thời gian phản hồi. Vui lòng thử lại sau."
+            };
         }
     }
 
-    public async Task<FaceMatchResult> CompareFacesAsync(byte[] sourceImageBytes, byte[] targetImageBytes, float similarityThreshold = 70.0f, CancellationToken cancellationToken = default)
+    public async Task<FaceMatchResult> CompareFacesAsync(byte[] sourceImageBytes, byte[] targetImageBytes, float similarityThreshold = 80.0f, CancellationToken cancellationToken = default)
     {
         try
         {
+            // Truyền ngưỡng 0 để lấy điểm tương đồng thực tế (lưu lịch sử đối chiếu) rồi so sánh >= similarityThreshold (80%)
             var request = new CompareFacesRequest
             {
                 SourceImage = new Image { Bytes = new MemoryStream(sourceImageBytes) },
                 TargetImage = new Image { Bytes = new MemoryStream(targetImageBytes) },
-                SimilarityThreshold = similarityThreshold
+                SimilarityThreshold = 0f
             };
 
             var response = await _rekognitionClient.CompareFacesAsync(request, cancellationToken);
@@ -194,14 +227,16 @@ public class AwsRekognitionService : IAwsRekognitionService
             if (response.FaceMatches.Count > 0)
             {
                 var topMatch = response.FaceMatches.OrderByDescending(f => f.Similarity).First();
-                _logger.LogInformation("[AWS Rekognition] So khớp khuôn mặt thành công: Tương đồng={Sim}%, Độ tin cậy={Conf}%",
-                    topMatch.Similarity, topMatch.Face.Confidence);
+                var isMatched = topMatch.Similarity >= similarityThreshold;
+                _logger.LogInformation("[AWS Rekognition] So khớp khuôn mặt hoàn tất: Tương đồng={Sim}%, Ngưỡng={Threshold}%, Đạt={Matched}, Độ tin cậy={Conf}%",
+                    topMatch.Similarity, similarityThreshold, isMatched, topMatch.Face.Confidence);
 
                 return new FaceMatchResult
                 {
-                    IsMatched = true,
+                    IsMatched = isMatched,
                     SimilarityScore = topMatch.Similarity,
-                    ConfidenceScore = topMatch.Face.Confidence
+                    ConfidenceScore = topMatch.Face.Confidence,
+                    ErrorMessage = isMatched ? null : "Khuôn mặt giữa ảnh chân dung thẻ CCCD và ảnh Selfie không đạt ngưỡng tương đồng."
                 };
             }
 
@@ -213,10 +248,25 @@ public class AwsRekognitionService : IAwsRekognitionService
                 ErrorMessage = "Khuôn mặt giữa ảnh chân dung thẻ CCCD và ảnh Selfie không trùng khớp."
             };
         }
+        catch (Exception ex) when (ex is InvalidImageFormatException or ImageTooLargeException or InvalidParameterException)
+        {
+            _logger.LogWarning(ex, "[AWS Rekognition] Ảnh đầu vào không hợp lệ hoặc không phát hiện khuôn mặt trên CCCD (CompareFaces)");
+            return new FaceMatchResult
+            {
+                IsMatched = false,
+                IsInvalidImage = true,
+                ErrorMessage = "Không thể nhận diện khuôn mặt trên ảnh CCCD hoặc ảnh không hợp lệ. Vui lòng chụp lại ảnh CCCD rõ nét và đủ sáng."
+            };
+        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "[AWS Rekognition] Lỗi khi so khớp khuôn mặt (CompareFaces)");
-            return new FaceMatchResult { IsMatched = false, ErrorMessage = ex.Message };
+            _logger.LogError(ex, "[AWS Rekognition] Lỗi dịch vụ khi so khớp khuôn mặt (CompareFaces)");
+            return new FaceMatchResult
+            {
+                IsMatched = false,
+                IsServiceError = true,
+                ErrorMessage = "Dịch vụ so khớp khuôn mặt AWS Rekognition tạm thời gián đoạn hoặc quá thời gian phản hồi. Vui lòng thử lại sau."
+            };
         }
     }
 

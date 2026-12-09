@@ -65,6 +65,9 @@ namespace TrustSimBackend.Domain.Entities.Auctions
         /// <summary>Yêu cầu Người bán (Seller) phê duyệt trước khi trao quyền mua SIM cho Á quân kèm nhận tiền bồi thường.</summary>
         public bool RequireSellerApprovalForRunnerUp { get; set; } = true;
 
+        /// <summary>Yêu cầu tối thiểu 2 tài khoản khác nhau có cọc hợp lệ tại thời điểm chốt đăng ký để mở phiên (mặc định tắt).</summary>
+        public bool RequireMinTwoParticipants { get; set; } = false;
+
         // --- Cấu hình Anti-Sniping ---
         /// <summary>
         /// Ngưỡng thời gian (giây) trước khi phiên kết thúc: nếu có bid mới trong khoảng này,

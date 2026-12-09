@@ -1629,6 +1629,12 @@ namespace TrustSimBackend.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("payment_grace_period_minutes");
 
+                    b.Property<bool>("RequireMinTwoParticipants")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("require_min_two_participants");
+
                     b.Property<bool>("RequireSellerApprovalForRunnerUp")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

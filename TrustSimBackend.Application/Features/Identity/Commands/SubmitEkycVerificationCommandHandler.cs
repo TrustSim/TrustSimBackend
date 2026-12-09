@@ -60,8 +60,19 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
         }
 
         var previous = await _unitOfWork.IdentityVerifications.GetLatestByUserIdAsync(user.Id, cancellationToken);
-        if (previous?.UserConfirmedAt != null && previous.VerificationStatus == VerificationStatus.PENDING_VERIFICATION)
-            throw new BadRequestException("Hồ sơ đã gửi đang chờ duyệt. Vui lòng đợi kết quả đối soát.");
+        if (previous != null && previous.VerificationStatus == VerificationStatus.PENDING_VERIFICATION)
+        {
+            // Đóng hồ sơ chờ cũ (bao gồm hồ sơ chờ đối soát thủ công trước đây hoặc draft hết hạn) để người dùng có thể nộp lại theo luồng eKYC tự động 80%
+            var closedAt = DateTime.UtcNow;
+            previous.VerificationStatus = VerificationStatus.REJECTED;
+            previous.RejectionReason = previous.UserConfirmedAt.HasValue
+                ? "Hồ sơ chờ đối soát cũ đã được đóng khi hệ thống chuyển sang xác thực eKYC tự động. Đã thay thế bằng hồ sơ mới."
+                : "Phiên xác nhận trước đó đã được thay thế bởi hồ sơ eKYC mới.";
+            previous.VerifiedAt = closedAt;
+            previous.ReviewVersion = Guid.NewGuid();
+            previous.UpdatedDate = closedAt;
+            _unitOfWork.IdentityVerifications.Update(previous);
+        }
 
         // 2. Chuyển đổi File sang byte[] để phân tích AI
         using var frontMs = new MemoryStream();
@@ -82,6 +93,10 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
 
         // 3. Gọi AWS Rekognition DetectFaces để kiểm định ảnh Selfie
         var selfieValidation = await _rekognitionService.ValidateSelfieFaceAsync(selfieBytes, cancellationToken);
+        if (selfieValidation.IsServiceError)
+        {
+            throw new KycServiceUnavailableException(selfieValidation.ErrorMessage ?? "Dịch vụ kiểm tra khuôn mặt AWS Rekognition tạm thời gián đoạn. Vui lòng thử lại sau.");
+        }
         if (!selfieValidation.IsValid)
         {
             throw new KycImageQualityException(selfieValidation.ErrorMessage ?? "Ảnh selfie không đạt yêu cầu chất lượng.");
@@ -89,9 +104,17 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
 
         // 4. Gọi AWS Rekognition DetectText để OCR mặt trước thẻ căn cước
         var ocrResult = await _rekognitionService.ExtractDocumentTextAsync(frontBytes, cancellationToken);
+        if (ocrResult.IsServiceError)
+        {
+            throw new KycServiceUnavailableException(ocrResult.ErrorMessage ?? "Dịch vụ nhận diện giấy tờ AWS Rekognition tạm thời gián đoạn. Vui lòng thử lại sau.");
+        }
+        if (ocrResult.IsInvalidImage)
+        {
+            throw new KycImageQualityException(ocrResult.ErrorMessage ?? "Ảnh CCCD không hợp lệ hoặc bị hỏng. Vui lòng chụp lại rõ nét.");
+        }
         if (!ocrResult.IsSuccess)
         {
-            throw new InvalidIdentityDocumentException($"Không phân tích được giấy tờ. Vui lòng chụp lại rõ nét và thử lại.");
+            throw new InvalidIdentityDocumentException("Không phân tích được giấy tờ. Vui lòng chụp lại rõ nét và thử lại.");
         }
         if (string.IsNullOrWhiteSpace(ocrResult.IdentityNumber))
         {
@@ -130,9 +153,20 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
             throw new BadRequestException(IdentityRejectionMessages.DuplicateIdentitySubmitted);
         }
 
-        // 8. Gọi AWS Rekognition CompareFaces (So khớp CCCD vs Selfie)
+        // 8. Gọi AWS Rekognition CompareFaces (So khớp CCCD vs Selfie) với ngưỡng duy nhất >= 80%
+        var autoApproveThreshold = _settings.AutoApproveSimilarityThreshold > 0 ? _settings.AutoApproveSimilarityThreshold : 80.0f;
         var faceMatch = await _rekognitionService.CompareFacesAsync(
-            frontBytes, selfieBytes, _settings.ManualReviewSimilarityThreshold, cancellationToken);
+            frontBytes, selfieBytes, autoApproveThreshold, cancellationToken);
+
+        // Tách lỗi dịch vụ AWS / ảnh không hợp lệ khỏi kết luận độ tương đồng khuôn mặt thấp
+        if (faceMatch.IsServiceError)
+        {
+            throw new KycServiceUnavailableException(faceMatch.ErrorMessage ?? "Dịch vụ so khớp khuôn mặt AWS Rekognition tạm thời gián đoạn. Vui lòng thử lại sau.");
+        }
+        if (faceMatch.IsInvalidImage)
+        {
+            throw new KycImageQualityException(faceMatch.ErrorMessage ?? "Ảnh CCCD hoặc selfie không hợp lệ hoặc không thấy rõ khuôn mặt trên thẻ. Vui lòng chụp lại.");
+        }
 
         // 9. Tối ưu: Upload song song (Parallel Task.WhenAll) cả 3 ảnh lên Supabase Storage qua connection pool
         var frontExt = Path.GetExtension(request.FrontCardImage.FileName);
@@ -182,31 +216,31 @@ public class SubmitEkycVerificationCommandHandler : IRequestHandler<SubmitEkycVe
 
         string returnMessage;
 
-        if (faceMatch.IsMatched && faceMatch.SimilarityScore > _settings.AutoApproveSimilarityThreshold)
+        // Quy trình eKYC tự động dùng một ngưỡng duy nhất >= 80%:
+        // - >= 80%: cho người dùng xem lại & xác nhận OCR để tự duyệt ngay
+        // - < 80%: từ chối do khuôn mặt không khớp và lưu lịch sử điểm tương đồng
+        if (faceMatch.IsMatched && faceMatch.SimilarityScore >= autoApproveThreshold)
         {
             verification.VerificationStatus = VerificationStatus.PENDING_VERIFICATION;
             verification.VerificationMethod = IdentityVerification.AutomatedRekognitionMethod;
-            returnMessage = "Ảnh đạt ngưỡng đối chiếu tự động. Vui lòng kiểm tra thông tin trên giấy tờ rồi xác nhận.";
-        }
-        else if (faceMatch.SimilarityScore >= _settings.ManualReviewSimilarityThreshold)
-        {
-            // Điểm cận biên -> Chuyển sang chờ người dùng xác nhận & Admin duyệt
-            verification.VerificationStatus = VerificationStatus.PENDING_VERIFICATION;
-            verification.VerificationMethod = "MANUAL_ADMIN_REVIEW";
-            returnMessage = "Ảnh eKYC đã được tiếp nhận. Vui lòng kiểm tra lại thông tin và bấm Xác nhận để gửi chuyên viên đối soát.";
+            returnMessage = $"Ảnh đạt ngưỡng đối chiếu khuôn mặt tự động ({faceMatch.SimilarityScore:F1}% ≥ {autoApproveThreshold:F0}%). Vui lòng kiểm tra thông tin trên giấy tờ rồi bấm Xác nhận để hoàn tất eKYC.";
         }
         else
         {
-            // Dưới ngưỡng -> TỪ CHỐI (REJECTED)
+            var rejectedAt = DateTime.UtcNow;
             verification.VerificationStatus = VerificationStatus.REJECTED;
             verification.VerificationMethod = IdentityVerification.AutomatedRekognitionMethod;
-            verification.RejectionReason = $"Độ tương đồng khuôn mặt không đạt yêu cầu ({faceMatch.SimilarityScore:F1}% < {_settings.ManualReviewSimilarityThreshold:F0}%).";
-            verification.VerifiedAt = DateTime.UtcNow;
+            verification.RejectionReason = $"Độ tương đồng khuôn mặt không đạt yêu cầu ({faceMatch.SimilarityScore:F1}% < {autoApproveThreshold:F0}%). Vui lòng chụp lại ảnh CCCD và selfie rõ nét hơn.";
+            verification.VerifiedAt = rejectedAt;
+
+            user.UserProfile.VerificationStatus = VerificationStatus.REJECTED;
+            user.UserProfile.UpdatedDate = rejectedAt;
+            _unitOfWork.Users.Update(user);
 
             await _unitOfWork.IdentityVerifications.AddAsync(verification, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-            // Dọn dẹp tệp ảnh tạm thời trên web server
+            // Dọn dẹp tệp ảnh tạm thời
             await CleanupTempUploadsAsync(frontUrl, backUrl, selfieUrl);
 
             throw new KycFaceMismatchException(faceMatch.SimilarityScore);

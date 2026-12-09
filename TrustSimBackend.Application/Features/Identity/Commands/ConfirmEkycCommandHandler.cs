@@ -68,13 +68,19 @@ public class ConfirmEkycCommandHandler(
             throw new BadRequestException(IdentityRejectionMessages.DuplicateIdentitySubmitted);
         }
         var now = DateTime.UtcNow;
-        var autoApprove = verification.VerificationMethod == IdentityVerification.AutomatedRekognitionMethod
-            && verification.FaceSimilarityScore > settings.Value.AutoApproveSimilarityThreshold
-            && MatchesStoredOcr(verification.OcrRawData, reviewed);
+        var autoApproveThreshold = settings.Value.AutoApproveSimilarityThreshold > 0
+            ? settings.Value.AutoApproveSimilarityThreshold
+            : 80.0f;
+        var meetsFaceThreshold = verification.FaceSimilarityScore >= autoApproveThreshold;
+        var ocrMatches = MatchesStoredOcr(verification.OcrRawData, reviewed);
+        var autoApprove = meetsFaceThreshold && ocrMatches;
+
         verification.ReviewedDataJson = JsonSerializer.Serialize(reviewed);
         verification.UserConfirmedAt = now;
         verification.ReviewVersion = Guid.NewGuid();
         verification.UpdatedDate = now;
+        verification.VerificationMethod = IdentityVerification.AutomatedRekognitionMethod;
+
         if (autoApprove)
         {
             reviewed.ApplyTo(profile);
@@ -85,8 +91,14 @@ public class ConfirmEkycCommandHandler(
         }
         else
         {
-            verification.VerificationMethod = "MANUAL_ADMIN_REVIEW";
+            verification.VerificationStatus = VerificationStatus.REJECTED;
+            verification.VerifiedAt = now;
+            verification.VerifiedByUserId = null;
+            verification.RejectionReason = !meetsFaceThreshold
+                ? $"Độ tương đồng khuôn mặt không đạt yêu cầu ({verification.FaceSimilarityScore:F1}% < {autoApproveThreshold:F0}%). Vui lòng chụp lại ảnh rõ nét và nộp lại hồ sơ eKYC."
+                : "Thông tin bạn xác nhận không khớp với dữ liệu trích xuất OCR trên CCCD hoặc ảnh giấy tờ thiếu thông tin. Vui lòng chụp lại ảnh CCCD rõ nét và nộp lại hồ sơ eKYC.";
         }
+
         profile.VerificationStatus = verification.VerificationStatus;
         profile.KycVersion = Guid.NewGuid();
         profile.UpdatedDate = now;

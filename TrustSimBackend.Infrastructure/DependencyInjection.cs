@@ -49,6 +49,7 @@ public static class DependencyInjection
         services.Configure<MinioSettings>(configuration.GetSection(MinioSettings.SectionName));
         services.Configure<SmartCaSettings>(configuration.GetSection(SmartCaSettings.SectionName));
         services.Configure<SoftHsmSettings>(configuration.GetSection(SoftHsmSettings.SectionName));
+        services.Configure<AuthCookieSettings>(configuration.GetSection(AuthCookieSettings.SectionName));
         services.AddHttpClient();
         services.AddOptions<TrustSimBackend.Application.Features.Auction.Alerts.AuctionAlertSettings>()
             .Bind(configuration.GetSection("AuctionAlerts"))
