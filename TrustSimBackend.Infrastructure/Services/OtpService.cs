@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
@@ -19,19 +20,22 @@ public class OtpService : IOtpService
     private readonly IEmailService _emailService;
     private readonly SpeedSmsSettings _settings;
     private readonly ILogger<OtpService> _logger;
+    private readonly bool _demoSimOtpLog;
 
     public OtpService(
         IMemoryCache cache,
         ISpeedSmsService speedSmsService,
         IEmailService emailService,
         IOptions<SpeedSmsSettings> options,
-        ILogger<OtpService> logger)
+        ILogger<OtpService> logger,
+        IHostEnvironment environment)
     {
         _cache = cache;
         _speedSmsService = speedSmsService;
         _emailService = emailService;
         _settings = options.Value;
         _logger = logger;
+        _demoSimOtpLog = environment.IsEnvironment("Demo") && _settings.EnableDemoSimOtpLog;
     }
 
     // ─── Phone OTP ────────────────────────────────────────────────────────────
@@ -80,7 +84,13 @@ public class OtpService : IOtpService
         // Lưu vào MemoryCache với thời gian hết hạn tương ứng
         _cache.Set(cacheKey, newEntry, expiryTime);
 
-        _logger.LogInformation(">>> [TrustSim OTP] Sinh mã OTP SMS cho {Phone}: {OtpCode} (Mục đích: {Purpose})", normalizedPhone, otpCode, purpose);
+        var demoSimOtp = _demoSimOtpLog && purpose == OtpPurpose.SimOwnershipVerification;
+        if (demoSimOtp)
+        {
+            var phoneSuffix = normalizedPhone.Length >= 4 ? normalizedPhone[^4..] : "****";
+            _logger.LogWarning("[DEMO SIM OTP] Số đuôi {PhoneSuffix}: {OtpCode} (hết hạn sau {ExpiryMinutes} phút)",
+                phoneSuffix, otpCode, _settings.OtpExpiryMinutes);
+        }
 
         // 3. Gửi SMS OTP qua SpeedSMS
         var smsResponse = await _speedSmsService.SendOtpSmsAsync(normalizedPhone, otpCode, cancellationToken);
@@ -88,11 +98,23 @@ public class OtpService : IOtpService
         if (!smsResponse.IsSuccess)
         {
             _logger.LogError("Không thể gửi tin nhắn OTP qua SpeedSMS tới {Phone}: {Error}", normalizedPhone, smsResponse.Message);
+            if (demoSimOtp)
+            {
+                return new SendOtpResponseDto
+                {
+                    IsSuccess = true,
+                    IsDemoFallback = true,
+                    Message = "SMS gửi thất bại. Trong môi trường demo, lấy mã OTP từ log backend.",
+                    CooldownSeconds = _settings.CooldownSeconds,
+                    ExpiryMinutes = _settings.OtpExpiryMinutes
+                };
+            }
+            newEntry.IsConsumed = true;
             return new SendOtpResponseDto
             {
                 IsSuccess = false,
                 Message = $"Không thể gửi SMS OTP: {smsResponse.Message ?? "Lỗi kết nối cổng SMS"}",
-                CooldownSeconds = 0,
+                CooldownSeconds = Math.Max(0, (int)Math.Ceiling((cooldownTime - DateTimeOffset.UtcNow).TotalSeconds)),
                 ExpiryMinutes = _settings.OtpExpiryMinutes
             };
         }

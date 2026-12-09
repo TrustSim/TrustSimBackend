@@ -162,6 +162,48 @@ public class DisputeWorkflowTests
         await FluentActions.Invoking(() => f.Service.ContentAsync(d.Id, asset, default)).Should().ThrowAsync<NotFoundException>();
     }
     [Fact]
+    public async Task EvidenceRequest_ShouldKeepAssigneeAndHold_AndAllowReplyOnSameTicket()
+    {
+        await using var f = new Fixture();
+        await f.Init();
+        var ticket = await f.Create();
+        f.As(f.Staff, "CONSULTANT");
+        var claimed = await f.Service.MutateAsync(ticket.Id, "claim", new(ticket.Version), default);
+        var request = new DisputeMutationRequest(claimed.Version, Reason: "Bổ sung biên nhận của nhà mạng.",
+            EvidenceParty: "SELLER", EvidenceDueAt: f.Now.AddHours(2));
+
+        f.As(f.Admin, "ADMIN");
+        await FluentActions.Invoking(() => f.Service.MutateAsync(ticket.Id, "request-evidence", request, default))
+            .Should().ThrowAsync<ForbiddenAccessException>();
+        f.As(f.Staff, "CONSULTANT");
+        await f.Service.MutateAsync(ticket.Id, "request-evidence", request, default);
+        (await f.Service.FindActiveHoldTicketAsync(f.Trade.Id, default)).Should().Be(ticket.Id);
+
+        f.As(f.Seller);
+        var detail = await f.Service.DetailAsync(ticket.Id, false, default);
+        detail.Status.Should().Be("INVESTIGATING");
+        detail.EvidenceRequest!.Party.Should().Be("SELLER");
+        detail.EvidenceRequest.IsAnswered.Should().BeFalse();
+        detail.Capabilities.CanAddEvidence.Should().BeTrue();
+        byte[] png = new byte[33];
+        new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }.CopyTo(png, 0);
+        "IHDR"u8.CopyTo(png.AsSpan(12));
+        png[19] = 1;
+        png[23] = 1;
+        var asset = await f.Service.UploadAsync(f.Trade.Id,
+            new FormFile(new MemoryStream(png), 0, png.Length, "file", "proof.png"), default);
+        await f.Service.MutateAsync(ticket.Id, "proofs",
+            new(detail.Version, RequestId: Guid.NewGuid(), AssetIds: [asset]), default);
+
+        f.As(f.Staff, "CONSULTANT");
+        var answered = await f.Service.DetailAsync(ticket.Id, true, default);
+        answered.EvidenceRequest!.IsAnswered.Should().BeTrue();
+        answered.AssignedToUserId.Should().Be(f.Staff);
+        answered.Hold!.IsActive.Should().BeTrue();
+        answered.Capabilities.CanResolve.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task QueueAndAdminReassignment_ShouldFollowCapabilitiesAndClock()
     {
         await using var f = new Fixture(); await f.Init(); var d = await f.Create(); f.As(f.Staff, "CONSULTANT");

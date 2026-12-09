@@ -34,6 +34,8 @@ public class SpeedSmsSettings
     /// <summary>Số lần nhập sai tối đa trước khi hủy mã OTP.</summary>
     public int MaxFailedAttempts { get; set; } = 3;
 
+    public bool EnableDemoSimOtpLog { get; set; }
+
     /// <summary>Khóa bí mật dùng để băm mã OTP trong bộ nhớ đệm (HMAC/SHA256).</summary>
     public string OtpHashingSecret { get; set; } = "TrustSimSecretForOtpSalt2026";
 }

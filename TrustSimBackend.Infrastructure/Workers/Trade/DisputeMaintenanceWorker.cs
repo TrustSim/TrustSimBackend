@@ -81,12 +81,13 @@ public class DisputeOutboxProcessor(TrustSimDbContext db, INotificationService n
                     await queue.EnqueueJobPreservingLaterAsync(new() { AuctionId = t.TradeTransaction!.AuctionId,
                         JobType = type, ExecuteAt = date.GetDateTime(), ExtraData = t.TradeTransactionId.ToString() }, ct);
         }
-        else if (m.Action is not ("CREATED" or "RESOLVED" or "REJECTED" or "EVIDENCE_ADDED" or "SETTLED"))
+        else if (m.Action is not ("CREATED" or "RESOLVED" or "REJECTED" or "EVIDENCE_ADDED" or "EVIDENCE_REQUESTED" or "SETTLED"))
             throw new InvalidOperationException("Unsupported dispute outbox action.");
         var title = m.Action switch {
             "CREATED" => "Đã tiếp nhận phản ánh giao dịch", "RESOLVED" or "REJECTED" => "Khiếu nại đã có kết luận",
             "SETTLED" => settlement!.Action == "SELLER_PAYOUT" ? "Đã giải ngân tiền khiếu nại vào ví" : "Đã hoàn tiền khiếu nại vào ví",
-            "EVIDENCE_ADDED" => "Hồ sơ khiếu nại có bằng chứng mới", _ => "Hồ sơ phản ánh có cập nhật" };
+            "EVIDENCE_ADDED" => "Hồ sơ khiếu nại có bằng chứng mới",
+            "EVIDENCE_REQUESTED" => "Cần bổ sung bằng chứng khiếu nại", _ => "Hồ sơ phản ánh có cập nhật" };
         var content = $"Hồ sơ giao dịch {t.TradeTransaction!.TradeTransactionCode} có cập nhật. Vui lòng mở hồ sơ để xem chi tiết.";
         if (m.Action is "RESOLVED" or "REJECTED")
         {
@@ -101,13 +102,23 @@ public class DisputeOutboxProcessor(TrustSimDbContext db, INotificationService n
         var settlementMetadata = settlement == null ? null : new { settlement.Id, settlement.Status, settlement.Action,
             settlement.EscrowAmount, settlement.PlatformFeeAmount, settlement.RecipientAmount, settlement.RecipientUserId, settlement.Currency, settlement.SettledAtUtc };
         var recipients = new HashSet<Guid> { t.TradeTransaction!.BuyerId, t.TradeTransaction.SellerId };
+        if (m.Action == "EVIDENCE_ADDED" && t.AssignedToUserId is Guid assignee)
+            recipients.Add(assignee);
+        if (m.Action == "EVIDENCE_REQUESTED" && root.Deserialize<DisputeEvidenceRequestDto>() is { } evidenceRequest)
+        {
+            if (evidenceRequest.Party == "BUYER") recipients.Remove(t.TradeTransaction.SellerId);
+            if (evidenceRequest.Party == "SELLER") recipients.Remove(t.TradeTransaction.BuyerId);
+            content = evidenceRequest.Instructions;
+        }
         if (m.Action == "CREATED")
             foreach (var id in await db.UserAccounts.AsNoTracking().Where(x => x.IsActive && (x.Role == UserRole.ADMIN || x.Role == UserRole.CONSULTANT)).Select(x => x.Id).ToListAsync(ct)) recipients.Add(id);
         foreach (var recipient in recipients)
             await notifications.TrySendIdempotentNotificationAsync($"DISPUTE:{m.Id:N}:{recipient:N}", recipient,
                 m.Action == "CREATED" ? NotificationType.DISPUTE_OPENED : NotificationType.DISPUTE_RESOLVED,
                 title, Shorten(content, 1000)!,
-                actionUrl: $"/disputes/{t.Id}", referenceType: "DisputeTicket", referenceId: t.Id,
+                actionUrl: recipient == t.AssignedToUserId
+                    ? $"/admin?tab=disputes&ticketId={t.Id}" : $"/disputes/{t.Id}",
+                referenceType: "DisputeTicket", referenceId: t.Id,
                 metadata: new { ticketId = t.Id, tradeId = t.TradeTransactionId, stage = m.Action, outcome,
                     summary = Shorten(summary, 200), summaryTruncated = summary?.Length > 200, resolvedAt, settlement = settlementMetadata },
                 sendEmail: m.Action is "RESOLVED" or "REJECTED" or "SETTLED", cancellationToken: ct);

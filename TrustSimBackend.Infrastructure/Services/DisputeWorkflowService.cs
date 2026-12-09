@@ -73,6 +73,14 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
             existing.HasValue ? "Giao dịch đã có hồ sơ phản ánh. Vui lòng theo dõi hồ sơ hiện có." : EligibilityReason(t),
             existing, await db.TradeDisputeHolds.AnyAsync(x => x.TradeId == tradeId && x.ReleasedAtUtc == null, ct));
     }
+    public async Task<Guid?> FindActiveHoldTicketAsync(Guid tradeId, CancellationToken ct)
+    {
+        RequireStaff(await Trade(tradeId, ct));
+        return await db.TradeDisputeHolds.AsNoTracking()
+            .Where(x => x.TradeId == tradeId && x.ReleasedAtUtc == null)
+            .OrderByDescending(x => x.HeldAtUtc).Select(x => (Guid?)x.TicketId).FirstOrDefaultAsync(ct);
+    }
+
     private async Task<T> Locked<T>(Guid tradeId, Func<Task<T>> action, CancellationToken ct)
         => await db.Database.CreateExecutionStrategy().ExecuteAsync(() => LockedCore(tradeId, action, ct));
 
@@ -149,6 +157,23 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
         result.Proofs = await db.DisputeAssets.Where(x => x.TicketId == id).OrderBy(x => x.UploadedAtUtc).ThenBy(x => x.Id)
             .Select(x => new DisputeEvidenceDto(x.Id, x.UploadedByUserId, x.UploadedAtUtc, x.FileName,
                 x.ContentType, x.Content.Length, x.Description, "/api/Disputes/" + id + "/proofs/" + x.Id + "/content")).ToListAsync(ct);
+        if (Active(t))
+        {
+            var payload = await db.DisputeOutboxMessages.AsNoTracking()
+                .Where(x => x.TicketId == id && x.Action == "EVIDENCE_REQUESTED")
+                .OrderByDescending(x => x.CreatedAtUtc).ThenByDescending(x => x.Id)
+                .Select(x => x.PayloadJson).FirstOrDefaultAsync(ct);
+            if (payload != null && JsonSerializer.Deserialize<DisputeEvidenceRequestDto>(payload) is { } requested)
+            {
+                var trade = t.TradeTransaction!;
+                var responses = await db.DisputeEvents.AsNoTracking()
+                    .Where(x => x.TicketId == id && x.Action == "EVIDENCE_ADDED" && x.TicketVersion > requested.RequestedAtVersion)
+                    .Select(x => x.ActorUserId).Distinct().ToListAsync(ct);
+                var answered = (requested.Party == "SELLER" || responses.Contains(trade.BuyerId))
+                    && (requested.Party == "BUYER" || responses.Contains(trade.SellerId));
+                result.EvidenceRequest = requested with { IsAnswered = answered };
+            }
+        }
         return result;
     }
     private DisputeHoldDto HoldDto(TradeDisputeHold h, DisputeTicket t) => new(h.Id, h.TicketId, h.TradeId, h.Version,
@@ -186,7 +211,13 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
         var q = Tickets.AsNoTracking();
         if (staffOnly) { RequireStaff(); q = q.Where(x => x.TradeTransaction!.BuyerId != Actor && x.TradeTransaction.SellerId != Actor); }
         else q = q.Where(x => x.TradeTransaction!.BuyerId == Actor || x.TradeTransaction.SellerId == Actor);
-        if (view != null)
+        if (view == "SETTLEMENT")
+        {
+            if (!staffOnly || !Admin) throw new ForbiddenAccessException("Chỉ quản trị viên được xem hồ sơ chờ xử lý ký quỹ.");
+            q = q.Where(x => (x.Status == DisputeStatus.RESOLVED_FAVOR_BUYER || x.Status == DisputeStatus.RESOLVED_FAVOR_SELLER)
+                && db.TradeDisputeHolds.Any(h => h.TicketId == x.Id && h.ReleasedAtUtc == null));
+        }
+        else if (view != null)
         {
             q = q.Where(x => x.Status == DisputeStatus.OPEN || x.Status == DisputeStatus.INVESTIGATING);
             q = view switch { "UNASSIGNED" => q.Where(x => x.AssignedToUserId == null), "MINE" => q.Where(x => x.AssignedToUserId == Actor),
@@ -208,8 +239,28 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
         if (f.FromDate.HasValue) q = q.Where(x => x.CreatedDate >= f.FromDate);
         if (f.ToDate.HasValue) q = q.Where(x => x.CreatedDate <= f.ToDate);
         var count = await q.CountAsync(ct);
-        var rows = await q.OrderByDescending(x => x.IsPriority).ThenBy(x => x.ReviewDueAt == null).ThenBy(x => x.ReviewDueAt)
-            .ThenBy(x => x.CreatedDate).ThenBy(x => x.Id).Skip(checked((f.PageIndex - 1) * f.PageSize)).Take(f.PageSize).ToListAsync(ct);
+        var asc = f.SortOrder == SortOrder.Asc;
+        var ordered = f.SortBy switch
+        {
+            DisputeTicketSortBy.CreatedDate => asc
+                ? q.OrderBy(x => x.CreatedDate).ThenBy(x => x.Id)
+                : q.OrderByDescending(x => x.CreatedDate).ThenByDescending(x => x.Id),
+            DisputeTicketSortBy.Status => asc
+                ? q.OrderBy(x => x.Status).ThenByDescending(x => x.CreatedDate).ThenBy(x => x.Id)
+                : q.OrderByDescending(x => x.Status).ThenByDescending(x => x.CreatedDate).ThenByDescending(x => x.Id),
+            DisputeTicketSortBy.TradeTransactionId => asc
+                ? q.OrderBy(x => x.TradeTransaction!.TradeTransactionCode).ThenBy(x => x.Id)
+                : q.OrderByDescending(x => x.TradeTransaction!.TradeTransactionCode).ThenByDescending(x => x.Id),
+            DisputeTicketSortBy.ReviewDueAt => asc
+                ? q.OrderBy(x => x.ReviewDueAt == null).ThenBy(x => x.ReviewDueAt).ThenBy(x => x.CreatedDate).ThenBy(x => x.Id)
+                : q.OrderBy(x => x.ReviewDueAt == null).ThenByDescending(x => x.ReviewDueAt).ThenByDescending(x => x.CreatedDate).ThenByDescending(x => x.Id),
+            DisputeTicketSortBy.UpdatedAt => asc
+                ? q.OrderBy(x => x.UpdatedDate).ThenBy(x => x.Id)
+                : q.OrderByDescending(x => x.UpdatedDate).ThenByDescending(x => x.Id),
+            _ => q.OrderByDescending(x => x.IsPriority).ThenBy(x => x.ReviewDueAt == null).ThenBy(x => x.ReviewDueAt)
+                .ThenBy(x => x.CreatedDate).ThenBy(x => x.Id)
+        };
+        var rows = await ordered.Skip(checked((f.PageIndex - 1) * f.PageSize)).Take(f.PageSize).ToListAsync(ct);
         var items = new List<DisputeViewDto>();
         foreach (var row in rows) items.Add(await Map(row, ct));
         return new(items, count, f.PageIndex, f.PageSize);
@@ -265,6 +316,7 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
                 throw new DisputeStateConflictException("Hồ sơ đã thay đổi. Vui lòng tải lại trước khi thao tác.", await Map(t, ct));
             var from = t.Status.ToString(); var oldAssignee = t.AssignedToUserId; var oldDue = t.ReviewDueAt;
             string eventName; string? reason = null;
+            DisputeEvidenceRequestDto? evidenceRequest = null;
             if (action is "reassign" or "unassign" or "priority")
             {
                 if (!Admin) throw new ForbiddenAccessException("Chỉ quản trị viên được điều phối hồ sơ.");
@@ -306,6 +358,16 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
                     if (r.AssetIds == null || r.AssetIds.Count == 0) throw new BadRequestException("Cần ít nhất một ảnh.");
                     if (r.RequestId is null || r.RequestId == Guid.Empty) throw new BadRequestException("Cần requestId.");
                     await Attach(t, r.AssetIds, r.Reason, ct); eventName = "EVIDENCE_ADDED"; break;
+                case "request-evidence":
+                    if (t.Status != DisputeStatus.INVESTIGATING || t.AssignedToUserId != Actor)
+                        throw new ForbiddenAccessException("Chỉ người đang phụ trách được yêu cầu bổ sung bằng chứng.");
+                    if (r.EvidenceParty is not ("BUYER" or "SELLER" or "BOTH"))
+                        throw new BadRequestException("Chọn bên cần bổ sung bằng chứng.");
+                    if (r.EvidenceDueAt is not { Kind: DateTimeKind.Utc } dueAt || dueAt <= Now)
+                        throw new BadRequestException("Hạn bổ sung phải ở tương lai.");
+                    reason = Text(r.Reason, 10, 1000, "Yêu cầu bổ sung");
+                    evidenceRequest = new(r.EvidenceParty, reason, dueAt, t.Version + 1);
+                    eventName = "EVIDENCE_REQUESTED"; break;
                 case "resolve":
                     if (t.Status != DisputeStatus.INVESTIGATING || t.AssignedToUserId != Actor)
                         throw new DisputeStateConflictException("Chỉ người đang nhận xử lý được kết luận.", await Map(t, ct));
@@ -320,9 +382,9 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
                 default: throw new BadRequestException("Thao tác không hợp lệ.");
             }
             t.Version++; t.UpdatedDate = Now; t.UpdatedBy = Actor.ToString();
-            await Event(t, eventName, action is not ("proofs" or "resolve"), reason, r.RequestId, ct,
+            await Event(t, eventName, action is not ("proofs" or "resolve" or "request-evidence"), reason, r.RequestId, ct,
                 from, oldAssignee, oldDue);
-            if (action is "resolve" or "proofs") Outbox(t, eventName);
+            if (action is "resolve" or "proofs" or "request-evidence") Outbox(t, eventName, evidenceRequest);
             return await Map(t, ct);
         }, ct);
     }
@@ -337,9 +399,11 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
             ToAssigneeId = t.AssignedToUserId, OldReviewDueAt = fromDue, NewReviewDueAt = t.ReviewDueAt,
             TicketVersion = t.Version, OccurredAtUtc = Now, RequestId = requestId });
     }
-    private void Outbox(DisputeTicket t, string action) => db.DisputeOutboxMessages.Add(new() {
+    private void Outbox(DisputeTicket t, string action, DisputeEvidenceRequestDto? evidenceRequest = null) => db.DisputeOutboxMessages.Add(new() {
         Id = Guid.NewGuid(), TicketId = t.Id, Action = action, CreatedAtUtc = Now, AvailableAtUtc = Now,
-        PayloadJson = JsonSerializer.Serialize(new { outcome = t.Status.ToString(), summary = t.AdminResolutionNotes, resolvedAt = t.ResolvedAt }) });
+        PayloadJson = evidenceRequest == null
+            ? JsonSerializer.Serialize(new { outcome = t.Status.ToString(), summary = t.AdminResolutionNotes, resolvedAt = t.ResolvedAt })
+            : JsonSerializer.Serialize(evidenceRequest) });
     private async Task Attach(DisputeTicket t, List<Guid> ids, string? description, CancellationToken ct)
     {
         if (ids.Distinct().Count() != ids.Count || ids.Count > 10) throw new BadRequestException("Danh sách ảnh không hợp lệ.");

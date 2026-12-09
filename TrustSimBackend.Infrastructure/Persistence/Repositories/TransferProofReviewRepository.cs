@@ -1254,12 +1254,32 @@ public class TransferProofReviewRepository : ITransferProofReviewRepository
         }
 
         var skip = (query.PageIndex - 1) * query.PageSize;
-        var items = await baseQuery
-            .OrderByDescending(x => x.Proof.IsPriority)
-            .ThenBy(x => x.Proof.ReviewDueAt == null)
-            .ThenBy(x => x.Proof.ReviewDueAt)
-            .ThenBy(x => x.Proof.CreatedDate)
-            .ThenBy(x => x.Proof.Id)
+        var sortKey = query.SortBy?.Trim().ToLowerInvariant();
+        var isAsc = string.Equals(query.SortOrder?.Trim(), "asc", StringComparison.OrdinalIgnoreCase);
+
+        var orderedQuery = sortKey switch
+        {
+            "createdat" or "createddate" => isAsc
+                ? baseQuery.OrderBy(x => x.Proof.CreatedDate).ThenBy(x => x.Proof.Id)
+                : baseQuery.OrderByDescending(x => x.Proof.CreatedDate).ThenByDescending(x => x.Proof.Id),
+            "reviewdueat" or "sla" => isAsc
+                ? baseQuery.OrderBy(x => x.Proof.ReviewDueAt == null).ThenBy(x => x.Proof.ReviewDueAt).ThenBy(x => x.Proof.CreatedDate).ThenBy(x => x.Proof.Id)
+                : baseQuery.OrderBy(x => x.Proof.ReviewDueAt == null).ThenByDescending(x => x.Proof.ReviewDueAt).ThenByDescending(x => x.Proof.CreatedDate).ThenByDescending(x => x.Proof.Id),
+            "simphonenumber" or "phone" => isAsc
+                ? baseQuery.OrderBy(x => x.Trade.SimNumber != null ? x.Trade.SimNumber.PhoneNumber : string.Empty).ThenBy(x => x.Proof.Id)
+                : baseQuery.OrderByDescending(x => x.Trade.SimNumber != null ? x.Trade.SimNumber.PhoneNumber : string.Empty).ThenByDescending(x => x.Proof.Id),
+            "tradecode" or "tradetransactioncode" => isAsc
+                ? baseQuery.OrderBy(x => x.Trade.TradeTransactionCode).ThenBy(x => x.Proof.Id)
+                : baseQuery.OrderByDescending(x => x.Trade.TradeTransactionCode).ThenByDescending(x => x.Proof.Id),
+            _ => baseQuery
+                .OrderByDescending(x => x.Proof.IsPriority)
+                .ThenBy(x => x.Proof.ReviewDueAt == null)
+                .ThenBy(x => x.Proof.ReviewDueAt)
+                .ThenBy(x => x.Proof.CreatedDate)
+                .ThenBy(x => x.Proof.Id)
+        };
+
+        var items = await orderedQuery
             .Skip(skip)
             .Take(query.PageSize)
             .Select(x => new TransferProofQueueRow(

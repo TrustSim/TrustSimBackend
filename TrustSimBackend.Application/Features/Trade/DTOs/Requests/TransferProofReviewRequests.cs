@@ -72,7 +72,9 @@ public record GetTransferProofReviewQueueQuery(
     int PageIndex = 1,
     int PageSize = 20,
     Guid? AuctionId = null,
-    string? Keyword = null) : IRequest<TransferProofQueueResponseDto>;
+    string? Keyword = null,
+    string? SortBy = null,
+    string? SortOrder = null) : IRequest<TransferProofQueueResponseDto>;
 
 public record GetTransferProofReviewDetailQuery(
     Guid ProofId,

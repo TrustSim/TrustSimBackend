@@ -57,7 +57,12 @@ public class DisputesController(IDisputeWorkflow workflow, IDisputeSettlementSer
     [HttpGet("admin/reviews/{id:guid}/events")]
     [Authorize(Roles = "ADMIN,Admin,CONSULTANT,Consultant")]
     public async Task<IActionResult> StaffEvents(Guid id, int pageIndex = 1, int pageSize = 20, CancellationToken ct = default) => Result(await workflow.EventsAsync(id, true, pageIndex, pageSize, ct));
-    [HttpPost("admin/reviews/{id:guid}/{operation:regex(^(claim|reassign|unassign|priority|notes)$)}")]
+    [HttpGet("admin/trades/{tradeId:guid}/active-hold")]
+    [Authorize(Roles = "ADMIN,Admin,CONSULTANT,Consultant")]
+    public async Task<IActionResult> ActiveHold(Guid tradeId, CancellationToken ct)
+        => Result(new { ticketId = await workflow.FindActiveHoldTicketAsync(tradeId, ct) });
+
+    [HttpPost("admin/reviews/{id:guid}/{operation:regex(^(claim|reassign|unassign|priority|notes|request-evidence)$)}")]
     [Authorize(Roles = "ADMIN,Admin,CONSULTANT,Consultant")]
     public async Task<IActionResult> Change(Guid id, string operation, [FromBody] DisputeMutationRequest request, CancellationToken ct) => Result(await workflow.MutateAsync(id, operation, request, ct));
     public record OpenRequest(Guid OpenRequestId);
