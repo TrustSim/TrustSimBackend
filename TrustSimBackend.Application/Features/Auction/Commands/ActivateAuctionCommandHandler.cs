@@ -37,9 +37,13 @@ public class ActivateAuctionCommandHandler : IRequestHandler<ActivateAuctionComm
             throw new NotFoundException($"Không tìm thấy phiên đấu giá với ID '{request.AuctionId}'.");
         }
 
-        if (auction.Participants.Count == 0)
+        var requiredMin = AuctionActivationHelper.GetRequiredMinimumParticipants(auction);
+        var validCount = AuctionActivationHelper.CountValidDepositedParticipants(auction);
+        if (validCount < requiredMin)
         {
-            throw new BadRequestException("Không thể kích hoạt phiên đấu giá khi chưa có người tham gia đặt cọc.");
+            throw new BadRequestException(requiredMin >= 2
+                ? $"Phiên đấu giá yêu cầu tối thiểu {requiredMin} tài khoản khác nhau đặt cọc hợp lệ để mở phiên (hiện có {validCount})."
+                : "Không thể kích hoạt phiên đấu giá khi chưa có người tham gia đặt cọc hợp lệ.");
         }
 
         var state = AuctionStateContext.GetState(auction.AuctionStatus);

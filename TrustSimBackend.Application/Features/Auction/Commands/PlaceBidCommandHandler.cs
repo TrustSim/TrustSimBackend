@@ -138,7 +138,7 @@ public class PlaceBidCommandHandler : IRequestHandler<PlaceBidCommand, BidDto>
             && auction.AuctionStatus == AuctionStatus.SCHEDULE
             && nowUtc >= auction.StartAt
             && nowUtc < auction.EndAt
-            && auction.Participants.Count > 0;
+            && AuctionActivationHelper.HasSufficientParticipantsToStart(auction);
 
         if (auction == null || (auction.AuctionStatus != AuctionStatus.ACTIVE && !jitFromSchedule))
             throw new BadRequestException("Phiên đấu giá chưa mở hoặc đã kết thúc.");
@@ -298,7 +298,7 @@ public class PlaceBidCommandHandler : IRequestHandler<PlaceBidCommand, BidDto>
             || (auction.AuctionStatus == AuctionStatus.SCHEDULE
                 && now >= auction.StartAt
                 && now < auction.EndAt
-                && auction.Participants.Count > 0);
+                && AuctionActivationHelper.HasSufficientParticipantsToStart(auction));
 
         if (!canParticipateInWindow || now >= auction.EndAt)
         {

@@ -35,5 +35,6 @@ public record CreateAuctionCommand(
     decimal SellerDepositRate = 0m,
     int SigningGracePeriodHours = 24,
     int? SigningGracePeriodMinutes = null,
-    Guid AuthorId = default
+    Guid AuthorId = default,
+    bool RequireMinTwoParticipants = false
 ) : IRequest<AuctionDto>;

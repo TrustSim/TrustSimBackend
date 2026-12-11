@@ -194,6 +194,7 @@ public class CreateAuctionCommandHandler : IRequestHandler<CreateAuctionCommand,
             SimNumberId = auction.SimNumberId,
             SimPhoneNumber = sim.PhoneNumber,
             CarrierName = sim.PhonePrefix?.SimCarrier?.CarrierName ?? string.Empty,
+            RequireMinTwoParticipants = auction.AuctionRule?.RequireMinTwoParticipants ?? false,
             ServerUtcNow = nowUtc
         };
 

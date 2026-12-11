@@ -17,5 +17,6 @@ public interface IChatMessageRepository
         Guid readerUserId,
         DateTime readAt,
         CancellationToken cancellationToken = default);
+    Task<ChatMessage?> GetByIdAsync(Guid messageId, CancellationToken cancellationToken = default);
     Task AddAsync(ChatMessage message, CancellationToken cancellationToken = default);
 }

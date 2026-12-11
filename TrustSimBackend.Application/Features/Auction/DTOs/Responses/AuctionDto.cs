@@ -34,6 +34,7 @@ public class AuctionDto
     public float ExtensionDurationSeconds { get; set; }
     public decimal DutchDecreaseAmount { get; set; }
     public float DutchDecreaseIntervalSeconds { get; set; }
+    public bool RequireMinTwoParticipants { get; set; }
 
     // Thông tin SIM bổ sung
     public string? FormatRhythmName { get; set; }

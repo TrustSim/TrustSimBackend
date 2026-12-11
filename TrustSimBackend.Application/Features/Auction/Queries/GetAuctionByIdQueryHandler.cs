@@ -94,6 +94,7 @@ public class GetAuctionByIdQueryHandler : IRequestHandler<GetAuctionByIdQuery, A
             ExtensionDurationSeconds = auction.AuctionRule?.ExtensionDurationSeconds ?? 60f,
             DutchDecreaseAmount = auction.AuctionRule?.DutchDecreaseAmount ?? 0,
             DutchDecreaseIntervalSeconds = auction.AuctionRule?.DutchDecreaseIntervalSeconds ?? 0,
+            RequireMinTwoParticipants = auction.AuctionRule?.RequireMinTwoParticipants ?? false,
 
             // Thông tin SIM bổ sung
             FormatRhythmName = auction.SimNumber?.FormatRhythm?.FormatRhythmName,

@@ -49,6 +49,7 @@ public class EnglishAuctionStrategy : IAuctionStrategy
             MaxPriceGapRatioForRunnerUp = request.MaxPriceGapRatioForRunnerUp > 0 ? request.MaxPriceGapRatioForRunnerUp : 1.50m,
             MinimumUniqueBiddersForRunnerUp = request.MinimumUniqueBiddersForRunnerUp > 0 ? request.MinimumUniqueBiddersForRunnerUp : 2,
             RequireSellerApprovalForRunnerUp = request.RequireSellerApprovalForRunnerUp,
+            RequireMinTwoParticipants = request.RequireMinTwoParticipants,
             // Seller Listing Deposit & Signing Grace Period
             SellerDepositAmount = request.SellerDepositAmount,
             SellerDepositRate = request.SellerDepositRate > 0 ? request.SellerDepositRate : 0.05m,

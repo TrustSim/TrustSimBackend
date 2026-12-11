@@ -133,6 +133,8 @@ services:
       - DigitalSignature__TsaUrl=http://127.0.0.1:1/demo-tsa
       - DigitalSignature__CertPath=/app/demo-keys/trustsim-platform.pfx
       - Logging__LogLevel__Default=Warning
+      - SpeedSms__EnableDemoSimOtpLog=true
+      - AuctionAlerts__Enabled=true
       - SimValuation__SearXngBaseUrl=http://searxng:8080
       - SimValuation__EnableGeminiSearchGrounding=false
     volumes:

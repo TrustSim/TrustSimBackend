@@ -55,6 +55,7 @@ public class GlobalExceptionMiddleware
         [typeof(KycFaceMismatchException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
         [typeof(InvalidIdentityDocumentException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
         [typeof(KycImageQualityException)] = ex => (StatusCodes.Status400BadRequest, ex.Message, null),
+        [typeof(KycServiceUnavailableException)] = ex => (StatusCodes.Status503ServiceUnavailable, ex.Message, null),
 
         // ─── Các Exception Nghiệp vụ Xác thực Quyền Sở hữu SIM & PDF ───────────
         [typeof(UserProfileNotVerifiedException)] = ex => (StatusCodes.Status403Forbidden, ex.Message, null),

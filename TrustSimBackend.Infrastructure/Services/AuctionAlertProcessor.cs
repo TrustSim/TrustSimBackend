@@ -52,8 +52,27 @@ public class AuctionAlertProcessor(TrustSimDbContext db, ISystemClock clock, IOp
                     if (a is { IsActive: true, SimNumber.IsActive: true }
                         && (a.AuctionStatus == AuctionStatus.DRAFT || a.AuctionStatus == AuctionStatus.SCHEDULE && now < a.RegistrationStartAt)
                         && now < a.StartAt && now < a.RegistrationEndAt)
+                    {
                         e.DueAtUtc = now < a.RegistrationStartAt ? a.RegistrationStartAt : now.AddMinutes(1);
-                    else { e.Status = "SKIPPED"; e.LastError = "Phiên không còn đủ thời gian hoặc không mở đăng ký."; }
+                        logger.LogInformation(
+                            "[AuctionAlerts] Defer event {EventId} for auction {AuctionId}: status={Status}, regStart={RegStart:O}, dueAt={DueAt:O}",
+                            e.Id, e.AuctionId, a.AuctionStatus, a.RegistrationStartAt, e.DueAtUtc);
+                    }
+                    else
+                    {
+                        var reason = a == null
+                            ? "Không tìm thấy phiên đấu giá."
+                            : a.SimNumber == null || !a.SimNumber.IsActive
+                                ? "SIM không còn hoạt động."
+                                : a.AuctionStatus != AuctionStatus.SCHEDULE || !a.IsActive
+                                    ? $"Phiên ở trạng thái {a.AuctionStatus} (IsActive={a.IsActive}), không mở đăng ký."
+                                    : $"Cửa sổ đăng ký không còn đủ thời gian (now={now:O}, regEnd={a.RegistrationEndAt:O}, startAt={a.StartAt:O}, minRemain={options.Value.MinRemainingMinutes}m).";
+                        e.Status = "SKIPPED";
+                        e.LastError = reason;
+                        logger.LogInformation(
+                            "[AuctionAlerts] Skipped event {EventId} for auction {AuctionId}: {Reason}",
+                            e.Id, e.AuctionId, reason);
+                    }
                 }
                 else
                 {
@@ -108,6 +127,9 @@ public class AuctionAlertProcessor(TrustSimDbContext db, ISystemClock clock, IOp
                     if (batch.Count < options.Value.BatchSize) e.Status = "COMPLETED";
                     // Rotate busy events for fairness; the next cursor batch runs on the next tick.
                     else e.DueAtUtc = now.AddSeconds(1);
+                    logger.LogInformation(
+                        "[AuctionAlerts] Processed event {EventId} for auction {AuctionId} (carrier={CarrierId}, categories={CategoryCount}, price={StartingPrice}): candidates={Candidates}, created={Created}, quotaSkipped={QuotaSkipped}, status={Status}",
+                        e.Id, a.Id, carrier, categories.Length, a.StartingPrice, batch.Count, latencies.Count, quotaCount, e.Status);
                 }
                 await db.SaveChangesAsync(ct);
                 if (tx != null) await tx.CommitAsync(ct);

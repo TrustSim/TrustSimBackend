@@ -4,6 +4,7 @@ using TrustSimBackend.Application.Common.Helpers;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Features.Auction.DTOs.Requests;
 using TrustSimBackend.Application.Features.Auction.DTOs.Responses;
+using TrustSimBackend.Application.Features.Auction.Helpers;
 using TrustSimBackend.Application.Features.Auction.Hubs;
 using TrustSimBackend.Application.Features.Auction.Services;
 using TrustSimBackend.Domain.Entities.Auctions;
@@ -83,7 +84,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         var canJitActivate = auction.AuctionStatus == AuctionStatus.SCHEDULE
             && now >= auction.StartAt
             && now < auction.EndAt
-            && auction.Participants.Count > 0;
+            && AuctionActivationHelper.HasSufficientParticipantsToStart(auction);
 
         if (auction.AuctionStatus != AuctionStatus.ACTIVE && !canJitActivate)
         {

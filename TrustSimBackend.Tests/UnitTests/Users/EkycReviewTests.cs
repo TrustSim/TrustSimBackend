@@ -1,6 +1,8 @@
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Moq;
@@ -45,14 +47,16 @@ public class EkycReviewTests
     private Task Review(VerificationStatus status = VerificationStatus.VERIFIED) => new ReviewKycCommandHandler(_uow.Object).Handle(new(status, "Giấy tờ cần chụp lại", _verification.Id, Guid.NewGuid(), _verification.ReviewVersion, true), default);
 
     [Fact]
-    public async Task Confirm_HighFaceScoreWithIncompleteOcr_SealsAssertionsWithoutPublishingIdentity()
+    public async Task Confirm_HighFaceScoreWithIncompleteOcr_RejectsWithGuidanceWithoutPublishingIdentity()
     {
         var raw = _verification.OcrRawData;
         await Confirm();
         _user.UserProfile!.FullName.Should().Be("Tên cũ");
         _user.UserProfile.IdentityNumber.Should().BeEmpty();
         _user.UserProfile.Address.Should().Be("Địa chỉ cũ");
-        _user.UserProfile.VerificationStatus.Should().Be(VerificationStatus.PENDING_VERIFICATION);
+        _user.UserProfile.VerificationStatus.Should().Be(VerificationStatus.REJECTED);
+        _verification.VerificationStatus.Should().Be(VerificationStatus.REJECTED);
+        _verification.RejectionReason.Should().Contain("OCR");
         EkycReviewedData.Read(_verification.ReviewedDataJson).Should().Be(_data);
         _verification.OcrRawData.Should().Be(raw);
         _verification.UserConfirmedAt.Should().NotBeNull();
@@ -60,10 +64,11 @@ public class EkycReviewTests
     }
 
     [Theory]
-    [InlineData(85f, false, VerificationStatus.PENDING_VERIFICATION)]
+    [InlineData(79.99f, false, VerificationStatus.REJECTED)]
+    [InlineData(80.0f, false, VerificationStatus.VERIFIED)]
     [InlineData(85.1f, false, VerificationStatus.VERIFIED)]
-    [InlineData(99f, true, VerificationStatus.PENDING_VERIFICATION)]
-    public async Task Confirm_AutoApprovesOnlyStrictlyAboveThresholdWithMatchingOcr(
+    [InlineData(99f, true, VerificationStatus.REJECTED)]
+    public async Task Confirm_AutoApprovesAtOrAbove80PercentWithMatchingOcr(
         float score, bool editIdentity, VerificationStatus expectedStatus)
     {
         _verification.FaceSimilarityScore = score;
@@ -84,16 +89,136 @@ public class EkycReviewTests
         _verification.VerificationStatus.Should().Be(expectedStatus);
         _user.UserProfile!.VerificationStatus.Should().Be(expectedStatus);
         _verification.VerifiedByUserId.Should().BeNull();
+        _verification.VerifiedAt.Should().NotBeNull();
         if (expectedStatus == VerificationStatus.VERIFIED)
         {
-            _verification.VerifiedAt.Should().NotBeNull();
+            _verification.RejectionReason.Should().BeNull();
             _user.UserProfile.IdentityNumber.Should().Be(_data.IdentityNumber);
+            _user.UserProfile.FullName.Should().Be(_data.FullName);
         }
         else
         {
-            _verification.VerifiedAt.Should().BeNull();
+            _verification.RejectionReason.Should().NotBeNullOrWhiteSpace();
             _user.UserProfile.IdentityNumber.Should().BeEmpty();
         }
+    }
+
+    private static IFormFile CreateFakeImage(string fileName)
+    {
+        var bytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10 };
+        var stream = new MemoryStream(bytes);
+        return new FormFile(stream, 0, bytes.Length, "file", fileName)
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "image/jpeg"
+        };
+    }
+
+    [Fact]
+    public async Task Submit_FaceSimilarityBelow80_ThrowsFaceMismatchAndSavesRejectedHistory()
+    {
+        var rekognition = new Mock<IAwsRekognitionService>();
+        var storage = new Mock<ICloudStorageService>();
+        rekognition.Setup(x => x.ValidateSelfieFaceAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FaceDetectionResult { IsValid = true, FaceCount = 1 });
+        rekognition.Setup(x => x.ExtractDocumentTextAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OcrExtractionResult { IsSuccess = true, FullName = _data.FullName, IdentityNumber = _data.IdentityNumber, RawJson = "{}" });
+        rekognition.Setup(x => x.CompareFacesAsync(It.IsAny<byte[]>(), It.IsAny<byte[]>(), 80.0f, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FaceMatchResult { IsMatched = false, SimilarityScore = 79.9f });
+        storage.Setup(x => x.UploadImageBytesAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("kyc/temp.jpg");
+        _verifications.Setup(x => x.GetLatestByUserIdAsync(_user.Id, It.IsAny<CancellationToken>())).ReturnsAsync((IdentityVerification?)null);
+
+        IdentityVerification? saved = null;
+        _verifications.Setup(x => x.AddAsync(It.IsAny<IdentityVerification>(), It.IsAny<CancellationToken>()))
+            .Callback<IdentityVerification, CancellationToken>((v, _) => saved = v)
+            .Returns(Task.CompletedTask);
+
+        var handler = new SubmitEkycVerificationCommandHandler(
+            rekognition.Object, storage.Object, _pki.Object, _uow.Object,
+            Options.Create(new AwsRekognitionSettings()), NullLogger<SubmitEkycVerificationCommandHandler>.Instance);
+
+        await Assert.ThrowsAsync<KycFaceMismatchException>(() => handler.Handle(
+            new SubmitEkycVerificationCommand(CreateFakeImage("front.jpg"), null, CreateFakeImage("selfie.jpg"), _user.Id), default));
+
+        saved.Should().NotBeNull();
+        saved!.VerificationStatus.Should().Be(VerificationStatus.REJECTED);
+        saved.FaceSimilarityScore.Should().Be(79.9f);
+        _user.UserProfile!.VerificationStatus.Should().Be(VerificationStatus.REJECTED);
+        storage.Verify(x => x.DeleteFileAsync("kyc/temp.jpg", It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task Submit_AwsServiceError_ThrowsKycServiceUnavailable_NotFaceMismatch()
+    {
+        var rekognition = new Mock<IAwsRekognitionService>();
+        var storage = new Mock<ICloudStorageService>();
+        rekognition.Setup(x => x.ValidateSelfieFaceAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FaceDetectionResult { IsValid = true, FaceCount = 1 });
+        rekognition.Setup(x => x.ExtractDocumentTextAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OcrExtractionResult { IsSuccess = true, FullName = _data.FullName, IdentityNumber = _data.IdentityNumber, RawJson = "{}" });
+        rekognition.Setup(x => x.CompareFacesAsync(It.IsAny<byte[]>(), It.IsAny<byte[]>(), 80.0f, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FaceMatchResult { IsMatched = false, IsServiceError = true, ErrorMessage = "AWS timeout" });
+        _verifications.Setup(x => x.GetLatestByUserIdAsync(_user.Id, It.IsAny<CancellationToken>())).ReturnsAsync((IdentityVerification?)null);
+
+        var handler = new SubmitEkycVerificationCommandHandler(
+            rekognition.Object, storage.Object, _pki.Object, _uow.Object,
+            Options.Create(new AwsRekognitionSettings()), NullLogger<SubmitEkycVerificationCommandHandler>.Instance);
+
+        await Assert.ThrowsAsync<KycServiceUnavailableException>(() => handler.Handle(
+            new SubmitEkycVerificationCommand(CreateFakeImage("front.jpg"), null, CreateFakeImage("selfie.jpg"), _user.Id), default));
+        _verifications.Verify(x => x.AddAsync(It.IsAny<IdentityVerification>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Submit_InvalidImageError_ThrowsKycImageQualityException()
+    {
+        var rekognition = new Mock<IAwsRekognitionService>();
+        var storage = new Mock<ICloudStorageService>();
+        rekognition.Setup(x => x.ValidateSelfieFaceAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FaceDetectionResult { IsValid = true, FaceCount = 1 });
+        rekognition.Setup(x => x.ExtractDocumentTextAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OcrExtractionResult { IsSuccess = false, IsInvalidImage = true, ErrorMessage = "Invalid format" });
+        _verifications.Setup(x => x.GetLatestByUserIdAsync(_user.Id, It.IsAny<CancellationToken>())).ReturnsAsync((IdentityVerification?)null);
+
+        var handler = new SubmitEkycVerificationCommandHandler(
+            rekognition.Object, storage.Object, _pki.Object, _uow.Object,
+            Options.Create(new AwsRekognitionSettings()), NullLogger<SubmitEkycVerificationCommandHandler>.Instance);
+
+        await Assert.ThrowsAsync<KycImageQualityException>(() => handler.Handle(
+            new SubmitEkycVerificationCommand(CreateFakeImage("front.jpg"), null, CreateFakeImage("selfie.jpg"), _user.Id), default));
+    }
+
+    [Fact]
+    public async Task Submit_LegacyPendingVerification_ClosesOldRecordAndAllowsAutomatedSubmissionAt80Percent()
+    {
+        _verification.VerificationStatus = VerificationStatus.PENDING_VERIFICATION;
+        _verification.UserConfirmedAt = DateTime.UtcNow.AddDays(-1);
+        _user.UserProfile!.VerificationStatus = VerificationStatus.PENDING_VERIFICATION;
+
+        var rekognition = new Mock<IAwsRekognitionService>();
+        var storage = new Mock<ICloudStorageService>();
+        rekognition.Setup(x => x.ValidateSelfieFaceAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FaceDetectionResult { IsValid = true, FaceCount = 1 });
+        rekognition.Setup(x => x.ExtractDocumentTextAsync(It.IsAny<byte[]>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OcrExtractionResult { IsSuccess = true, FullName = _data.FullName, IdentityNumber = _data.IdentityNumber, DateOfBirth = new DateTime(1995, 3, 25), Address = _data.Address, RawJson = "{}" });
+        rekognition.Setup(x => x.CompareFacesAsync(It.IsAny<byte[]>(), It.IsAny<byte[]>(), 80.0f, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new FaceMatchResult { IsMatched = true, SimilarityScore = 80.0f });
+        storage.Setup(x => x.UploadImageBytesAsync(It.IsAny<byte[]>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync("kyc/new.jpg");
+        storage.Setup(x => x.GetImageReadUrl(It.IsAny<string>())).Returns<string>(u => u);
+
+        var handler = new SubmitEkycVerificationCommandHandler(
+            rekognition.Object, storage.Object, _pki.Object, _uow.Object,
+            Options.Create(new AwsRekognitionSettings()), NullLogger<SubmitEkycVerificationCommandHandler>.Instance);
+
+        var result = await handler.Handle(
+            new SubmitEkycVerificationCommand(CreateFakeImage("front.jpg"), null, CreateFakeImage("selfie.jpg"), _user.Id), default);
+
+        _verification.VerificationStatus.Should().Be(VerificationStatus.REJECTED);
+        _verification.RejectionReason.Should().Contain("tự động");
+        result.FaceSimilarityScore.Should().Be(80.0f);
+        result.VerificationStatus.Should().Be(VerificationStatus.PENDING_VERIFICATION);
     }
     [Fact]
     public async Task Confirm_CannotUseAnotherUsersDraft()
@@ -142,7 +267,10 @@ public class EkycReviewTests
     [Fact]
     public async Task Reviewer_ApprovesCorrectedSnapshot_NotRawOcr_AndDoesNotIssueSmartCaCredentials()
     {
-        await Confirm(); await Review();
+        _verification.ReviewedDataJson = JsonSerializer.Serialize(_data);
+        _verification.UserConfirmedAt = DateTime.UtcNow;
+        _verification.VerificationStatus = VerificationStatus.PENDING_VERIFICATION;
+        await Review();
         _user.UserProfile!.FullName.Should().Be(_data.FullName);
         _user.UserProfile.IdentityNumber.Should().Be(_data.IdentityNumber);
         _user.UserProfile.VerificationStatus.Should().Be(VerificationStatus.VERIFIED);
@@ -152,14 +280,19 @@ public class EkycReviewTests
     [Fact]
     public async Task Reviewer_RejectionDoesNotPublishUnverifiedIdentity()
     {
-        await Confirm(); await Review(VerificationStatus.REJECTED);
+        _verification.ReviewedDataJson = JsonSerializer.Serialize(_data);
+        _verification.UserConfirmedAt = DateTime.UtcNow;
+        _verification.VerificationStatus = VerificationStatus.PENDING_VERIFICATION;
+        await Review(VerificationStatus.REJECTED);
         _user.UserProfile!.FullName.Should().Be("Tên cũ");
         _user.UserProfile.IdentityNumber.Should().BeEmpty();
     }
     [Fact]
     public async Task Reviewer_ChecksDuplicateIdentityAgainAtApproval()
     {
-        await Confirm();
+        _verification.ReviewedDataJson = JsonSerializer.Serialize(_data);
+        _verification.UserConfirmedAt = DateTime.UtcNow;
+        _verification.VerificationStatus = VerificationStatus.PENDING_VERIFICATION;
         _users.Setup(x => x.ExistsByIdentityNumberAsync(_data.IdentityNumber, _user.Id, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         await Assert.ThrowsAsync<BadRequestException>(() => Review());
         _user.UserProfile!.IdentityNumber.Should().BeEmpty();

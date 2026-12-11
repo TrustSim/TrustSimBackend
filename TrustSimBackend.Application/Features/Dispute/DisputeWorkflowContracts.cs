@@ -14,7 +14,9 @@ public record DisputeCreateRequest(Guid TradeTransactionId, string Reason, strin
     Guid? CreateRequestId = null, List<Guid>? AssetIds = null);
 public record DisputeMutationRequest(long? ExpectedVersion, Guid? AssigneeUserId = null, string? Reason = null,
     DateTime? ReviewDueAt = null, bool IsPriority = false, string? ResolutionStatus = null,
-    string? ResolutionNotes = null, Guid? RequestId = null, List<Guid>? AssetIds = null);
+    string? ResolutionNotes = null, Guid? RequestId = null, List<Guid>? AssetIds = null,
+    string? EvidenceParty = null, DateTime? EvidenceDueAt = null);
+public record DisputeEvidenceRequestDto(string Party, string Instructions, DateTime DueAt, long RequestedAtVersion, bool IsAnswered = false);
 public record DisputeEligibilityDto(bool CanCreateDispute, string? Reason, Guid? ExistingDisputeId, bool IsOnHold);
 public record DisputeCapabilities(bool CanClaim, bool CanResolve, bool CanReassign, bool CanUnassign,
     bool CanSetPriority, bool CanAddNote, bool CanAddEvidence);
@@ -50,12 +52,14 @@ public class DisputeViewDto
     public DateTime ServerTimeUtc { get; set; }
     public DisputeCapabilities Capabilities { get; set; } = new(false, false, false, false, false, false, false);
     public DisputeHoldDto? Hold { get; set; }
+    public DisputeEvidenceRequestDto? EvidenceRequest { get; set; }
     public List<DisputeEvidenceDto> Proofs { get; set; } = [];
 }
 
 public interface IDisputeWorkflow
 {
     Task<DisputeEligibilityDto> EligibilityAsync(Guid tradeId, CancellationToken ct);
+    Task<Guid?> FindActiveHoldTicketAsync(Guid tradeId, CancellationToken ct);
     Task<DisputeViewDto> CreateAsync(DisputeCreateRequest request, CancellationToken ct);
     Task<DisputeViewDto> DetailAsync(Guid id, bool staffOnly, CancellationToken ct);
     Task<PagedResult<DisputeViewDto>> ListAsync(DisputeQueryFilter filter, string? view, bool staffOnly, CancellationToken ct);

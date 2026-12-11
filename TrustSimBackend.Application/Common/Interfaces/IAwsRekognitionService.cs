@@ -18,7 +18,7 @@ public interface IAwsRekognitionService
     /// <summary>
     /// So khớp khuôn mặt giữa ảnh chân dung thẻ CCCD (Source) và ảnh Selfie (Target).
     /// </summary>
-    Task<FaceMatchResult> CompareFacesAsync(byte[] sourceImageBytes, byte[] targetImageBytes, float similarityThreshold = 70.0f, CancellationToken cancellationToken = default);
+    Task<FaceMatchResult> CompareFacesAsync(byte[] sourceImageBytes, byte[] targetImageBytes, float similarityThreshold = 80.0f, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -27,6 +27,9 @@ public interface IAwsRekognitionService
 public class OcrExtractionResult
 {
     public bool IsSuccess { get; set; }
+    public bool IsInvalidImage { get; set; }
+    public bool IsServiceError { get; set; }
+    public string? ErrorMessage { get; set; }
     public string? IdentityNumber { get; set; }
     public string? FullName { get; set; }
     public DateTime? DateOfBirth { get; set; }
@@ -47,6 +50,8 @@ public class OcrExtractionResult
 public class FaceDetectionResult
 {
     public bool IsValid { get; set; }
+    public bool IsInvalidImage { get; set; }
+    public bool IsServiceError { get; set; }
     public int FaceCount { get; set; }
     public float Brightness { get; set; }
     public float Sharpness { get; set; }
@@ -61,6 +66,8 @@ public class FaceDetectionResult
 public class FaceMatchResult
 {
     public bool IsMatched { get; set; }
+    public bool IsInvalidImage { get; set; }
+    public bool IsServiceError { get; set; }
     public float SimilarityScore { get; set; }
     public float ConfidenceScore { get; set; }
     public string? ErrorMessage { get; set; }

@@ -63,7 +63,9 @@ public class TransferProofReviewQueryHandlers :
                 PageIndex: request.PageIndex,
                 PageSize: request.PageSize,
                 AuctionId: request.AuctionId,
-                Keyword: cleanKeyword),
+                Keyword: cleanKeyword,
+                SortBy: request.SortBy?.Trim(),
+                SortOrder: request.SortOrder?.Trim()),
             cancellationToken);
 
         var items = rows.Select(r =>

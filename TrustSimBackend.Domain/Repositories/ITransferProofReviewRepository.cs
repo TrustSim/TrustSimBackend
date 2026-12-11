@@ -32,7 +32,9 @@ public record TransferProofQueueQuery(
     int PageIndex = 1,
     int PageSize = 20,
     Guid? AuctionId = null,
-    string? Keyword = null);
+    string? Keyword = null,
+    string? SortBy = null,
+    string? SortOrder = null);
 
 /// <summary>
 /// Dữ liệu projection nhẹ từ CSDL cho một item trong hàng đợi duyệt (không tải danh sách ảnh).

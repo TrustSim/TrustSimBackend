@@ -71,6 +71,13 @@ public class ChatMessageRepository : IChatMessageRepository
         return unreadMessages.Count;
     }
 
+    public async Task<ChatMessage?> GetByIdAsync(Guid messageId, CancellationToken cancellationToken = default)
+    {
+        return await _context.ChatMessages
+            .AsNoTracking()
+            .FirstOrDefaultAsync(m => m.Id == messageId && !m.IsDeleted, cancellationToken);
+    }
+
     public async Task AddAsync(ChatMessage message, CancellationToken cancellationToken = default)
     {
         await _context.ChatMessages.AddAsync(message, cancellationToken);

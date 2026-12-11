@@ -241,7 +241,9 @@ public class SimTransfersController : BaseApiController
         [FromQuery] int pageIndex = 1,
         [FromQuery] int pageSize = 20,
         [FromQuery] Guid? auctionId = null,
-        [FromQuery] string? keyword = null)
+        [FromQuery] string? keyword = null,
+        [FromQuery] string? sortBy = null,
+        [FromQuery] string? sortOrder = null)
     {
         SetNoStorePollingHeaders();
         var result = await Mediator.Send(new GetTransferProofReviewQueueQuery(
@@ -252,7 +254,9 @@ public class SimTransfersController : BaseApiController
             PageIndex: pageIndex,
             PageSize: pageSize,
             AuctionId: auctionId,
-            Keyword: keyword));
+            Keyword: keyword,
+            SortBy: sortBy,
+            SortOrder: sortOrder));
 
         return Ok(ApiResponse<TransferProofQueueResponseDto>.SuccessResult(result, "Lấy hàng đợi duyệt hồ sơ thành công."));
     }

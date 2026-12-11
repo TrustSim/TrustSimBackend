@@ -7,6 +7,7 @@ namespace TrustSimBackend.Application.Common.Models;
 /// </summary>
 public class SendOtpResponseDto
 {
+    public bool IsDemoFallback { get; init; }
     /// <summary>Cho biết gửi OTP thành công hay thất bại.</summary>
     public bool IsSuccess { get; set; }
 
