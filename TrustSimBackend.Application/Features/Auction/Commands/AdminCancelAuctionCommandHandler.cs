@@ -19,6 +19,7 @@ public class AdminCancelAuctionCommandHandler : IRequestHandler<AdminCancelAucti
     private readonly IAuctionDelayQueueService _delayQueue;
     private readonly INotificationService _notificationService;
     private readonly IRedisAuctionCacheService? _redisCache;
+    private readonly ISellerListingDepositService? _sellerDepositService;
 
     public AdminCancelAuctionCommandHandler(
         IUnitOfWork unitOfWork,
@@ -26,7 +27,8 @@ public class AdminCancelAuctionCommandHandler : IRequestHandler<AdminCancelAucti
         IAuctionRealtimeNotifier realtimeNotifier,
         IAuctionDelayQueueService delayQueue,
         INotificationService notificationService,
-        IRedisAuctionCacheService? redisCache = null)
+        IRedisAuctionCacheService? redisCache = null,
+        ISellerListingDepositService? sellerDepositService = null)
     {
         _unitOfWork = unitOfWork;
         _ledgerService = ledgerService;
@@ -34,6 +36,7 @@ public class AdminCancelAuctionCommandHandler : IRequestHandler<AdminCancelAucti
         _delayQueue = delayQueue;
         _notificationService = notificationService;
         _redisCache = redisCache;
+        _sellerDepositService = sellerDepositService;
     }
 
     public async Task<bool> Handle(AdminCancelAuctionCommand request, CancellationToken cancellationToken)
@@ -45,6 +48,16 @@ public class AdminCancelAuctionCommandHandler : IRequestHandler<AdminCancelAucti
         if (auction.AuctionStatus == AuctionStatus.CANCELLED)
         {
             throw new BadRequestException("Phiên đấu giá này đã bị hủy trước đó.");
+        }
+
+        if (_unitOfWork.TradeTransactions != null)
+        {
+            var existingTrade = await _unitOfWork.TradeTransactions.GetByAuctionIdAsync(auction.Id, cancellationToken);
+            if (existingTrade != null && existingTrade.Id != Guid.Empty)
+            {
+                throw new BadRequestException(
+                    $"Không thể hủy phiên đấu giá này vì đã phát sinh giao dịch chuyển nhượng ({existingTrade.TradeTransactionCode}, trạng thái {existingTrade.TradeTransactionStatus}). Vui lòng xử lý qua quy trình giao dịch/tranh chấp.");
+            }
         }
 
         var now = DateTime.UtcNow;
@@ -68,6 +81,8 @@ public class AdminCancelAuctionCommandHandler : IRequestHandler<AdminCancelAucti
             sim.SimStatus = SimStatus.AVAILABLE;
             _unitOfWork.SimNumbers.Update(sim);
         }
+
+        var walletsToSyncRedis = new List<(Guid UserId, decimal AvailableBalance, decimal LockedBalance)>();
 
         // 3. Hoàn cọc & mở khóa ví cho toàn bộ người tham gia
         foreach (var participant in auction.Participants)
@@ -121,18 +136,36 @@ public class AdminCancelAuctionCommandHandler : IRequestHandler<AdminCancelAucti
 
             if (wallet != null)
             {
-                wallet.WalletStatus = WalletStatus.ACTIVE;
-                _unitOfWork.Wallets.Update(wallet);
+                if (!await _unitOfWork.Wallets.HasActiveAuctionOrTradeObligationAsync(participant.UserAccountId, auction.Id, cancellationToken))
+                {
+                    wallet.RestoreFromAuctionFreeze();
+                    _unitOfWork.Wallets.Update(wallet);
+                }
+
+                walletsToSyncRedis.Add((participant.UserAccountId, wallet.AvailableBalance, wallet.LockedBalance));
             }
         }
 
-        // 4. Hoàn cọc cam kết bán cho Người bán khi Admin hủy phiên
+        // 4. Hoàn cọc cam kết bán cho Người bán một cách idempotent khi Admin hủy phiên
         if (auction.AuctionRule?.SellerDepositAmount > 0)
         {
             var sellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(auction.AuthorId, cancellationToken);
-            if (sellerWallet != null && sellerWallet.LockedBalance >= auction.AuctionRule.SellerDepositAmount)
+            var sellerDeposit = auction.AuctionRule.SellerDepositAmount;
+            if (_sellerDepositService != null)
             {
-                var sellerDeposit = auction.AuctionRule.SellerDepositAmount;
+                var released = await _sellerDepositService.TryReleaseSellerListingDepositAsync(
+                    sellerWallet,
+                    auction.Id,
+                    sellerDeposit,
+                    now,
+                    cancellationToken);
+                if (released && sellerWallet != null)
+                {
+                    walletsToSyncRedis.Add((auction.AuthorId, sellerWallet.AvailableBalance, sellerWallet.LockedBalance));
+                }
+            }
+            else if (sellerWallet != null && sellerWallet.LockedBalance >= sellerDeposit)
+            {
                 var relJournal = await _ledgerService.PostSellerListingDepositReleaseAsync(
                     sellerWallet.Id,
                     sellerDeposit,
@@ -155,6 +188,7 @@ public class AdminCancelAuctionCommandHandler : IRequestHandler<AdminCancelAucti
                     CompletedAt = now
                 };
                 await _unitOfWork.AuctionTransactions.AddAsync(sellerRelTx, cancellationToken);
+                walletsToSyncRedis.Add((auction.AuthorId, sellerWallet.AvailableBalance, sellerWallet.LockedBalance));
             }
         }
 
@@ -193,6 +227,10 @@ public class AdminCancelAuctionCommandHandler : IRequestHandler<AdminCancelAucti
         if (_redisCache != null)
         {
             await _redisCache.InvalidateAuctionCacheAsync(auction.Id, cancellationToken);
+            foreach (var (uid, available, locked) in walletsToSyncRedis)
+            {
+                await _redisCache.SyncWalletBalanceAsync(uid, available, locked, cancellationToken);
+            }
         }
 
         await _realtimeNotifier.NotifyAuctionStatusChangedAsync(

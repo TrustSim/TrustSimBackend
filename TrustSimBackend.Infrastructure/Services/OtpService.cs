@@ -301,7 +301,8 @@ public class OtpService : IOtpService
         var normalizedEmail = email.Trim().ToLowerInvariant();
         var cacheKey = GetEmailOtpCacheKey(normalizedEmail, purpose);
 
-        const int cooldownSec = 60;
+        var effectiveExpiryMinutes = expiryMinutes > 0 ? expiryMinutes : _settings.OtpExpiryMinutes;
+        var cooldownSec = _settings.CooldownSeconds;
         if (_cache.TryGetValue<OtpCacheEntry>(cacheKey, out var existing) && existing != null)
         {
             var now = DateTimeOffset.UtcNow;
@@ -313,14 +314,14 @@ public class OtpService : IOtpService
                     IsSuccess = false,
                     Message = $"Vui lòng đợi {remaining} giây trước khi yêu cầu gửi lại mã OTP.",
                     CooldownSeconds = remaining,
-                    ExpiryMinutes = expiryMinutes
+                    ExpiryMinutes = effectiveExpiryMinutes
                 };
             }
         }
 
         var otpCode = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
         var hashedOtp = HashEmailOtp(otpCode, normalizedEmail);
-        var expiryTime = DateTimeOffset.UtcNow.AddMinutes(expiryMinutes);
+        var expiryTime = DateTimeOffset.UtcNow.AddMinutes(effectiveExpiryMinutes);
         var cooldownTime = DateTimeOffset.UtcNow.AddSeconds(cooldownSec);
 
         _cache.Set(cacheKey, new OtpCacheEntry
@@ -334,7 +335,7 @@ public class OtpService : IOtpService
 
         _logger.LogInformation(">>> [TrustSim Email OTP] Sinh mã OTP cho {Email}: {OtpCode} (Mục đích: {Purpose})", normalizedEmail, otpCode, purpose);
 
-        var sent = await _emailService.SendOtpEmailAsync(normalizedEmail, otpCode, purpose, expiryMinutes, cancellationToken);
+        var sent = await _emailService.SendOtpEmailAsync(normalizedEmail, otpCode, purpose, effectiveExpiryMinutes, cancellationToken);
         if (!sent)
         {
             _cache.Remove(cacheKey);

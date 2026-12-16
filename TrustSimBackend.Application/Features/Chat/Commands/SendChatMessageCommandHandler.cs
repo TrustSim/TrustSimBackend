@@ -24,6 +24,7 @@ public class SendChatMessageCommandHandler : IRequestHandler<SendChatMessageComm
     private readonly IPdfFontValidatorService _pdfFontValidatorService;
     private readonly IChatRealtimeService _chatRealtimeService;
     private readonly MinioSettings _minioSettings;
+    private readonly UploadLimitSettings _uploadLimits;
 
     private static readonly string[] AllowedAttachmentExtensions = { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".pdf" };
 
@@ -32,13 +33,15 @@ public class SendChatMessageCommandHandler : IRequestHandler<SendChatMessageComm
         ICloudStorageService cloudStorageService,
         IPdfFontValidatorService pdfFontValidatorService,
         IChatRealtimeService chatRealtimeService,
-        IOptions<MinioSettings>? minioOptions = null)
+        IOptions<MinioSettings> minioOptions,
+        IOptions<UploadLimitSettings> uploadLimitsOptions)
     {
         _unitOfWork = unitOfWork;
         _cloudStorageService = cloudStorageService;
         _pdfFontValidatorService = pdfFontValidatorService;
         _chatRealtimeService = chatRealtimeService;
-        _minioSettings = minioOptions?.Value ?? new MinioSettings();
+        _minioSettings = minioOptions.Value;
+        _uploadLimits = uploadLimitsOptions.Value;
     }
 
     public async Task<ChatMessageDto> Handle(SendChatMessageCommand request, CancellationToken cancellationToken)
@@ -99,9 +102,10 @@ public class SendChatMessageCommandHandler : IRequestHandler<SendChatMessageComm
 
         if (request.AttachmentFile != null && request.AttachmentFile.Length > 0)
         {
-            if (request.AttachmentFile.Length > 25 * 1024 * 1024)
+            if (request.AttachmentFile.Length > _uploadLimits.ChatAttachmentMaxFileBytes)
             {
-                throw new BadRequestException("Kích thước tệp đính kèm không được vượt quá 25MB.");
+                var maxMb = Math.Round(_uploadLimits.ChatAttachmentMaxFileBytes / (1024d * 1024d), 2);
+                throw new BadRequestException($"Kích thước tệp đính kèm không được vượt quá {maxMb}MB.");
             }
 
             attachmentFileName = request.AttachmentFile.FileName;

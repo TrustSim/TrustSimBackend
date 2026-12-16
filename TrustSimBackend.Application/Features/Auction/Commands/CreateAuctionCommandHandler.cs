@@ -11,6 +11,7 @@ using TrustSimBackend.Application.Features.Auction.Services;
 using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
+using AuctionEntity = TrustSimBackend.Domain.Entities.Auctions.Auction;
 
 namespace TrustSimBackend.Application.Features.Auction.Commands;
 
@@ -23,6 +24,7 @@ public class CreateAuctionCommandHandler : IRequestHandler<CreateAuctionCommand,
     private readonly ILedgerService _ledgerService;
     private readonly SellerDepositSettings _depositSettings;
     private readonly IUserSigningEligibilityService? _signingEligibility;
+    private readonly IRedisAuctionCacheService? _redisCache;
 
     public CreateAuctionCommandHandler(
         IUnitOfWork unitOfWork,
@@ -31,7 +33,8 @@ public class CreateAuctionCommandHandler : IRequestHandler<CreateAuctionCommand,
         IAuctionDelayQueueService delayQueue,
         ILedgerService ledgerService,
         IOptions<SellerDepositSettings> depositOptions,
-        IUserSigningEligibilityService? signingEligibility = null)
+        IUserSigningEligibilityService? signingEligibility = null,
+        IRedisAuctionCacheService? redisCache = null)
     {
         _unitOfWork = unitOfWork;
         _auctionFactory = auctionFactory;
@@ -40,6 +43,7 @@ public class CreateAuctionCommandHandler : IRequestHandler<CreateAuctionCommand,
         _ledgerService = ledgerService;
         _depositSettings = depositOptions.Value;
         _signingEligibility = signingEligibility;
+        _redisCache = redisCache;
     }
 
     public async Task<AuctionDto> Handle(CreateAuctionCommand request, CancellationToken cancellationToken)
@@ -106,56 +110,86 @@ public class CreateAuctionCommandHandler : IRequestHandler<CreateAuctionCommand,
         var rawDeposit = Math.Round(request.StartingPrice * depositRate);
         var sellerDeposit = Math.Clamp(rawDeposit, _depositSettings.MinDepositAmount, _depositSettings.MaxDepositAmount);
 
-        var sellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(request.AuthorId, cancellationToken);
-        if (sellerWallet == null)
+        AuctionEntity auction;
+        Wallet? sellerWallet;
+
+        await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        try
         {
-            throw new NotFoundException("Không tìm thấy ví tiền của người bán.");
+            await _unitOfWork.AcquireUserAuctionEntryLockAsync(request.AuthorId, cancellationToken);
+
+            sellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(request.AuthorId, cancellationToken);
+            if (sellerWallet == null)
+            {
+                throw new NotFoundException("Không tìm thấy ví tiền của người bán.");
+            }
+
+            if (sellerWallet.WalletStatus == WalletStatus.LOCKED)
+            {
+                throw new BadRequestException(sellerWallet.BuildFriendlyLockedMessage());
+            }
+
+            if (sellerWallet.WalletStatus != WalletStatus.ACTIVE)
+            {
+                throw new BadRequestException("Ví tiền của bạn đang bị đóng băng (đang tham gia đấu giá mua/chờ thanh toán hoặc bị quản trị viên đóng băng). Vui lòng hoàn tất thanh toán phiên mua sang bước ký hợp đồng để ví hoạt động trở lại trước khi tạo phiên bán mới.");
+            }
+
+            if (sellerWallet.AvailableBalance < sellerDeposit)
+            {
+                throw new BadRequestException(
+                    $"Số dư khả dụng trong ví ({sellerWallet.AvailableBalance:N0} VNĐ) không đủ để tạm khóa cọc cam kết bán ({sellerDeposit:N0} VNĐ). Vui lòng nạp thêm tiền vào ví.");
+            }
+
+            var auctionCode = $"AUC-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+            while (await _unitOfWork.Auctions.ExistsByCodeAsync(auctionCode, cancellationToken))
+            {
+                auctionCode = $"AUC-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+            }
+
+            auction = _auctionFactory.Create(request, auctionCode, request.AuthorId);
+            if (auction.AuctionRule != null)
+            {
+                auction.AuctionRule.SellerDepositAmount = sellerDeposit;
+            }
+
+            sim.SimStatus = SimStatus.IN_AUCTION;
+
+            // Khóa cọc Seller vào Sổ cái kép (Seller giữ WalletStatus = ACTIVE, tiền cọc bán tách riêng vào LockedBalance)
+            var balanceBefore = sellerWallet.AvailableBalance;
+            var journal = await _ledgerService.PostSellerListingDepositLockAsync(sellerWallet.Id, sellerDeposit, auction.Id, cancellationToken);
+
+            var depositTx = new AuctionTransaction
+            {
+                Id = Guid.NewGuid(),
+                WalletId = sellerWallet.Id,
+                AuctionId = auction.Id,
+                AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_LOCK,
+                TransactionStatus = TransactionStatus.COMPLETED,
+                Amount = sellerDeposit,
+                BalanceBefore = balanceBefore,
+                BalanceAfter = sellerWallet.AvailableBalance,
+                LedgerJournalId = journal.Id,
+                JournalCode = journal.JournalCode,
+                CreatedAt = DateTime.UtcNow,
+                CompletedAt = DateTime.UtcNow
+            };
+            await _unitOfWork.AuctionTransactions.AddAsync(depositTx, cancellationToken);
+
+            await _unitOfWork.Auctions.AddAsync(auction, cancellationToken);
+            _unitOfWork.SimNumbers.Update(sim);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.CommitTransactionAsync(cancellationToken);
+        }
+        catch
+        {
+            await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+            throw;
         }
 
-        if (sellerWallet.AvailableBalance < sellerDeposit)
+        if (_redisCache != null && sellerWallet != null)
         {
-            throw new BadRequestException(
-                $"Số dư khả dụng trong ví ({sellerWallet.AvailableBalance:N0} VNĐ) không đủ để tạm khóa cọc cam kết bán ({sellerDeposit:N0} VNĐ). Vui lòng nạp thêm tiền vào ví.");
+            await _redisCache.SyncWalletBalanceAsync(request.AuthorId, sellerWallet.AvailableBalance, sellerWallet.LockedBalance, cancellationToken);
         }
-
-        var auctionCode = $"AUC-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
-        while (await _unitOfWork.Auctions.ExistsByCodeAsync(auctionCode, cancellationToken))
-        {
-            auctionCode = $"AUC-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
-        }
-
-        var auction = _auctionFactory.Create(request, auctionCode, request.AuthorId);
-        if (auction.AuctionRule != null)
-        {
-            auction.AuctionRule.SellerDepositAmount = sellerDeposit;
-        }
-
-        sim.SimStatus = SimStatus.IN_AUCTION;
-
-        // Khóa cọc Seller vào Sổ cái kép
-        var balanceBefore = sellerWallet.AvailableBalance;
-        var journal = await _ledgerService.PostSellerListingDepositLockAsync(sellerWallet.Id, sellerDeposit, auction.Id, cancellationToken);
-
-        var depositTx = new AuctionTransaction
-        {
-            Id = Guid.NewGuid(),
-            WalletId = sellerWallet.Id,
-            AuctionId = auction.Id,
-            AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_LOCK,
-            TransactionStatus = TransactionStatus.COMPLETED,
-            Amount = sellerDeposit,
-            BalanceBefore = balanceBefore,
-            BalanceAfter = sellerWallet.AvailableBalance,
-            LedgerJournalId = journal.Id,
-            JournalCode = journal.JournalCode,
-            CreatedAt = DateTime.UtcNow,
-            CompletedAt = DateTime.UtcNow
-        };
-        await _unitOfWork.AuctionTransactions.AddAsync(depositTx, cancellationToken);
-
-        await _unitOfWork.Auctions.AddAsync(auction, cancellationToken);
-        _unitOfWork.SimNumbers.Update(sim);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
 
         // Đẩy tác vụ Pre-Warm (StartAt - 5s) và kích hoạt phiên vào Redis ZSET Delay Queue
         var nowUtc = DateTime.UtcNow;

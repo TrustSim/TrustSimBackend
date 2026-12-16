@@ -38,6 +38,17 @@ public class UpdateTradeStatusCommandHandler : IRequestHandler<UpdateTradeStatus
             return true;
         }
 
+        if (request.NewStatus == TradeTransactionStatus.Cancelled_ByAdmin)
+        {
+            await _unitOfWork.EnsureTradeNotOnDisputeHoldAsync(trade.Id, cancellationToken);
+
+            if (trade.Escrow != null && (trade.Escrow.EscrowStatus == EscrowStatus.HELD || trade.Escrow.EscrowStatus == EscrowStatus.FROZEN))
+            {
+                throw new BadRequestException(
+                    "Không thể đổi trạng thái giao dịch sang Cancelled_ByAdmin khi quỹ Escrow vẫn đang giữ tiền (HELD/FROZEN). Vui lòng xử lý hoàn tiền hoặc giải ngân qua quy trình tranh chấp/ký quỹ.");
+            }
+        }
+
         trade.TradeTransactionStatus = request.NewStatus;
         _unitOfWork.TradeTransactions.Update(trade);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

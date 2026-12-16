@@ -173,7 +173,7 @@ Hãy phân tích cặn kẽ tại sao cách ngắt nhịp {features.FormattedNum
             try
             {
                 using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                cts.CancelAfter(TimeSpan.FromSeconds(18));
+                cts.CancelAfter(TimeSpan.FromSeconds(_settings.QuickCallTimeoutSeconds > 0 ? _settings.QuickCallTimeoutSeconds : 18));
 
                 _logger.LogInformation("[NVIDIA LLM CALL START] Bắt đầu gọi model {Model} thẩm định giá số SIM {Phone}...", _settings.LlmModel, features.CleanPhoneNumber);
 
@@ -678,7 +678,7 @@ NGUYÊN TẮC HOẠT ĐỘNG AGENTIC:
             try
             {
                 using var callCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                callCts.CancelAfter(TimeSpan.FromSeconds(12));
+                callCts.CancelAfter(TimeSpan.FromSeconds(_settings.QuickCallTimeoutSeconds > 0 ? _settings.QuickCallTimeoutSeconds : 12));
                 completionResult = await CallNvidiaChatAsync(requestPayload, requestUrl, callCts.Token);
             }
             catch (Exception ex)
@@ -765,7 +765,7 @@ NGUYÊN TẮC HOẠT ĐỘNG AGENTIC:
             };
 
             using var streamCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            streamCts.CancelAfter(TimeSpan.FromSeconds(25));
+            streamCts.CancelAfter(TimeSpan.FromSeconds(_settings.StreamCallTimeoutSeconds > 0 ? _settings.StreamCallTimeoutSeconds : 25));
 
             await foreach (var delta in ReadStreamDeltasAsync(streamPayload, requestUrl, streamCts.Token))
             {

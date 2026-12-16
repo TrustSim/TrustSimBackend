@@ -23,19 +23,25 @@ public class SellerApproveRunnerUpCommandHandler : IRequestHandler<SellerApprove
     private readonly INotificationService _notificationService;
     private readonly IAuctionRealtimeNotifier _realtimeNotifier;
     private readonly IAuctionDelayQueueService _delayQueue;
+    private readonly ISellerListingDepositService? _sellerDepositService;
+    private readonly IRedisAuctionCacheService? _redisCache;
 
     public SellerApproveRunnerUpCommandHandler(
         IUnitOfWork unitOfWork,
         ILedgerService ledgerService,
         INotificationService notificationService,
         IAuctionRealtimeNotifier realtimeNotifier,
-        IAuctionDelayQueueService delayQueue)
+        IAuctionDelayQueueService delayQueue,
+        ISellerListingDepositService? sellerDepositService = null,
+        IRedisAuctionCacheService? redisCache = null)
     {
         _unitOfWork = unitOfWork;
         _ledgerService = ledgerService;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier;
         _delayQueue = delayQueue;
+        _sellerDepositService = sellerDepositService;
+        _redisCache = redisCache;
     }
 
     public async Task<AuctionResultDto> Handle(SellerApproveRunnerUpCommand request, CancellationToken cancellationToken)
@@ -66,6 +72,105 @@ public class SellerApproveRunnerUpCommandHandler : IRequestHandler<SellerApprove
         // TRƯỜNG HỢP 1: SELLER ĐỒNG Ý BÁN CHO Á QUÂN
         if (request.IsApproved)
         {
+            // Kiểm tra lại điều kiện Á quân tại thời điểm Seller bấm duyệt (tránh mời khi Á quân đã tham gia phiên mua khác hoặc ví không ACTIVE)
+            var runnerUpWalletForOffer = await _unitOfWork.Wallets.GetByUserIdAsync(runnerUpParticipant.UserAccountId, cancellationToken);
+            var runnerUpBusy = await _unitOfWork.Auctions.HasActiveBuyerCommitmentAsync(
+                runnerUpParticipant.UserAccountId,
+                excludeAuctionId: auction.Id,
+                cancellationToken);
+
+            if (runnerUpWalletForOffer == null || runnerUpWalletForOffer.WalletStatus != WalletStatus.ACTIVE || runnerUpBusy)
+            {
+                auctionResult.WinnerId = null;
+                auctionResult.WinType = AuctionWinType.NONE;
+                auctionResult.IsSellerApproved = true;
+                auctionResult.AuctionResultStatus = AuctionResultStatus.FAILED;
+                auctionResult.CancelledAt = now;
+                auctionResult.CancelledReason = "Á quân hiện đang tham gia phiên đấu giá khác hoặc ví không ở trạng thái ACTIVE nên không đủ điều kiện mời mua.";
+                _unitOfWork.Auctions.UpdateResult(auctionResult);
+
+                var simBusy = await _unitOfWork.SimNumbers.GetByIdAsync(auction.SimNumberId, cancellationToken);
+                if (simBusy != null)
+                {
+                    simBusy.SimStatus = SimStatus.AVAILABLE;
+                    _unitOfWork.SimNumbers.Update(simBusy);
+                }
+
+                var sellerDepositBusy = auction.AuctionRule?.SellerDepositAmount ?? 0m;
+                Wallet? sellerWalletBusy = null;
+                if (sellerDepositBusy > 0)
+                {
+                    sellerWalletBusy = await _unitOfWork.Wallets.GetByUserIdAsync(auction.AuthorId, cancellationToken);
+                    if (_sellerDepositService != null)
+                    {
+                        await _sellerDepositService.TryReleaseSellerListingDepositAsync(
+                            sellerWalletBusy,
+                            auction.Id,
+                            sellerDepositBusy,
+                            now,
+                            cancellationToken);
+                    }
+                    else if (sellerWalletBusy != null && sellerWalletBusy.LockedBalance >= sellerDepositBusy)
+                    {
+                        var relJournal = await _ledgerService.PostSellerListingDepositReleaseAsync(
+                            sellerWalletBusy.Id,
+                            sellerDepositBusy,
+                            auction.Id,
+                            cancellationToken);
+
+                        await _unitOfWork.AuctionTransactions.AddAsync(new AuctionTransaction
+                        {
+                            Id = Guid.NewGuid(),
+                            WalletId = sellerWalletBusy.Id,
+                            AuctionId = auction.Id,
+                            AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_RELEASED,
+                            TransactionStatus = TransactionStatus.COMPLETED,
+                            Amount = sellerDepositBusy,
+                            BalanceBefore = sellerWalletBusy.AvailableBalance - sellerDepositBusy,
+                            BalanceAfter = sellerWalletBusy.AvailableBalance,
+                            LedgerJournalId = relJournal.Id,
+                            JournalCode = relJournal.JournalCode,
+                            CreatedAt = now,
+                            CompletedAt = now
+                        }, cancellationToken);
+                    }
+                }
+
+                await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                if (_redisCache != null && sellerWalletBusy != null)
+                {
+                    await _redisCache.SyncWalletBalanceAsync(auction.AuthorId, sellerWalletBusy.AvailableBalance, sellerWalletBusy.LockedBalance, cancellationToken);
+                }
+
+                await _notificationService.SendNotificationAsync(
+                    userId: auction.AuthorId,
+                    type: NotificationType.AUCTION_FAILED,
+                    title: $"ℹ️ Không thể mời Á quân cho phiên {auction.AuctionCode}",
+                    content: $"Á quân hiện đang tham gia phiên đấu giá khác hoặc ví không khả dụng. Phiên đấu giá kết thúc, cọc cam kết bán của bạn đã được hoàn trả và SIM trở về trạng thái Sẵn sàng.",
+                    referenceType: "Auction",
+                    referenceId: auction.Id,
+                    sendEmail: true,
+                    cancellationToken: cancellationToken);
+
+                await _realtimeNotifier.NotifyAuctionFailedAsync(auction.Id, auctionResult.CancelledReason, cancellationToken);
+
+                return new AuctionResultDto
+                {
+                    Id = auctionResult.Id,
+                    AuctionId = auction.Id,
+                    WinnerId = null,
+                    FinalPrice = auctionResult.FinalPrice,
+                    InitialWinnerId = auctionResult.InitialWinnerId,
+                    InitialWinningPrice = auctionResult.InitialWinningPrice,
+                    RunnerUpParticipantId = auctionResult.RunnerUpParticipantId,
+                    RunnerUpFinalPrice = auctionResult.RunnerUpFinalPrice,
+                    WinType = AuctionWinType.NONE,
+                    AuctionResultStatus = AuctionResultStatus.FAILED,
+                    CancelledReason = auctionResult.CancelledReason
+                };
+            }
+
             var graceMinutes = auction.AuctionRule?.PaymentGracePeriodMinutes > 0
                 ? auction.AuctionRule.PaymentGracePeriodMinutes
                 : (auction.AuctionRule?.PaymentGracePeriodHours > 0 ? auction.AuctionRule.PaymentGracePeriodHours * 60 : 1440);
@@ -181,13 +286,23 @@ public class SellerApproveRunnerUpCommandHandler : IRequestHandler<SellerApprove
             await _unitOfWork.AuctionTransactions.AddAsync(refundTx, cancellationToken);
         }
 
-        // Hoàn cọc cam kết bán cho Người bán khi Người bán từ chối bán cho Á quân
+        // Hoàn cọc cam kết bán cho Người bán một cách idempotent khi Người bán từ chối bán cho Á quân
+        Wallet? sellerWallet = null;
         if (auction.AuctionRule?.SellerDepositAmount > 0)
         {
-            var sellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(auction.AuthorId, cancellationToken);
-            if (sellerWallet != null && sellerWallet.LockedBalance >= auction.AuctionRule.SellerDepositAmount)
+            sellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(auction.AuthorId, cancellationToken);
+            var sellerDeposit = auction.AuctionRule.SellerDepositAmount;
+            if (_sellerDepositService != null)
             {
-                var sellerDeposit = auction.AuctionRule.SellerDepositAmount;
+                await _sellerDepositService.TryReleaseSellerListingDepositAsync(
+                    sellerWallet,
+                    auction.Id,
+                    sellerDeposit,
+                    now,
+                    cancellationToken);
+            }
+            else if (sellerWallet != null && sellerWallet.LockedBalance >= sellerDeposit)
+            {
                 var relJournal = await _ledgerService.PostSellerListingDepositReleaseAsync(
                     sellerWallet.Id,
                     sellerDeposit,
@@ -214,6 +329,18 @@ public class SellerApproveRunnerUpCommandHandler : IRequestHandler<SellerApprove
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (_redisCache != null)
+        {
+            if (sellerWallet != null)
+            {
+                await _redisCache.SyncWalletBalanceAsync(auction.AuthorId, sellerWallet.AvailableBalance, sellerWallet.LockedBalance, cancellationToken);
+            }
+            if (runnerUpWallet != null)
+            {
+                await _redisCache.SyncWalletBalanceAsync(runnerUpParticipant.UserAccountId, runnerUpWallet.AvailableBalance, runnerUpWallet.LockedBalance, cancellationToken);
+            }
+        }
 
         // Gửi thông báo cho Runner-Up
         await _notificationService.SendNotificationAsync(

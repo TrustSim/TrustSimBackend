@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
@@ -16,17 +18,20 @@ public class DoubleEntryLedgerService : ILedgerService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IFinancialSigningService _signingService;
     private readonly ILogger<DoubleEntryLedgerService> _logger;
+    private readonly AuctionDefaultSettings _auctionDefaults;
 
     private static readonly SemaphoreSlim _chainLock = new(1, 1);
 
     public DoubleEntryLedgerService(
         IUnitOfWork unitOfWork,
         IFinancialSigningService signingService,
-        ILogger<DoubleEntryLedgerService> logger)
+        ILogger<DoubleEntryLedgerService> logger,
+        IOptions<AuctionDefaultSettings> auctionDefaultOptions)
     {
         _unitOfWork = unitOfWork;
         _signingService = signingService;
         _logger = logger;
+        _auctionDefaults = auctionDefaultOptions.Value;
     }
 
     public async Task<LedgerJournal> PostJournalAsync(
@@ -52,12 +57,14 @@ public class DoubleEntryLedgerService : ILedgerService
                 $"[VI PHẠM NGUYÊN TẮC KẾ TOÁN] Chứng từ không cân bằng: Tổng Nợ ({totalDebit:N2}) != Tổng Có ({totalCredit:N2}).");
         }
 
-        // Đảm bảo tuần tự hóa mắt xích Hash Chain một cách an toàn và chống race-condition
+        // Đảm bảo tuần tự hóa mắt xích Hash Chain một cách an toàn và chống race-condition (In-process + PostgreSQL Advisory Lock)
         await _chainLock.WaitAsync(cancellationToken);
         try
         {
+            await _unitOfWork.AcquireLedgerChainLockAsync(cancellationToken);
+
             // Kiểm tra bất biến tài chính trước khi ghi sổ hoặc thay đổi bất kỳ ví nào
-            await ValidateWalletBalancesBeforePostingAsync(entries, cancellationToken);
+            await ValidateWalletBalancesBeforePostingAsync(transactionType, entries, cancellationToken);
 
             var journalId = Guid.NewGuid();
             var journalCode = $"JRN-{DateTime.UtcNow:yyyyMMdd}-{journalId:N}";
@@ -134,7 +141,12 @@ public class DoubleEntryLedgerService : ILedgerService
             }
 
             // Ký số toàn bộ chứng từ
-            var journalPayload = $"{journal.JournalCode}:{journal.TransactionType}:{journal.TotalAmount.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}:{journal.PostedAt.ToUniversalTime():yyyy-MM-ddTHH:mm:ss.ffffffZ}:{journal.Entries.Count}";
+            var journalPayload = LedgerHashHelper.BuildJournalPayload(
+                journal.JournalCode,
+                journal.TransactionType,
+                journal.TotalAmount,
+                journal.PostedAt,
+                journal.Entries.Count);
             var journalHash = LedgerHashHelper.ComputeSha256Hex(journalPayload);
             journal.SignedHash = await _signingService.SignHashAsync(journalHash, cancellationToken);
 
@@ -153,10 +165,23 @@ public class DoubleEntryLedgerService : ILedgerService
         }
     }
 
+    private static readonly HashSet<LedgerTransactionType> BlockedWhenWalletLockedTypes = new()
+    {
+        LedgerTransactionType.TOP_UP,
+        LedgerTransactionType.WITHDRAW_LOCK,
+        LedgerTransactionType.WITHDRAW_COMPLETED,
+        LedgerTransactionType.AUCTION_DEPOSIT_LOCK,
+        LedgerTransactionType.AUCTION_PROGRESSIVE_DEPOSIT_LOCK,
+        LedgerTransactionType.SELLER_LISTING_DEPOSIT_LOCK,
+        LedgerTransactionType.ESCROW_HOLD
+    };
+
     /// <summary>
-    /// Bảo vệ bất biến tài chính: không cho phép số dư khả dụng hoặc số dư phong tỏa của ví bị âm sau khi hạch toán chứng từ.
+    /// Bảo vệ bất biến tài chính: không cho phép số dư khả dụng hoặc số dư phong tỏa của ví bị âm sau khi hạch toán chứng từ,
+    /// đồng thời chặn ghi nhận giao dịch phát sinh mới lên ví đang bị khóa toàn phần (LOCKED).
     /// </summary>
     private async Task ValidateWalletBalancesBeforePostingAsync(
+        LedgerTransactionType transactionType,
         IReadOnlyList<LedgerEntryParam> entries,
         CancellationToken cancellationToken)
     {
@@ -170,6 +195,12 @@ public class DoubleEntryLedgerService : ILedgerService
         {
             var wallet = await _unitOfWork.Wallets.GetByIdAsync(walletId, cancellationToken);
             if (wallet == null) continue;
+
+            if (wallet.WalletStatus == WalletStatus.LOCKED && BlockedWhenWalletLockedTypes.Contains(transactionType))
+            {
+                throw new InvalidOperationException(
+                    $"[VI PHẠM BẢO VỆ VÍ] Ví '{walletId}' đang ở trạng thái LOCKED, không thể thực hiện nghiệp vụ '{transactionType}'.");
+            }
 
             var walletEntries = entries.Where(e => e.WalletId == walletId).ToList();
             var availableDelta = walletEntries
@@ -432,7 +463,7 @@ public class DoubleEntryLedgerService : ILedgerService
         Guid auctionId,
         CancellationToken cancellationToken = default)
     {
-        var compensationAmount = Math.Round(totalDepositAmount * 0.50m, 2);
+        var compensationAmount = Math.Round(totalDepositAmount * _auctionDefaults.SellerCompensationRate, 2);
         var platformPenaltyAmount = totalDepositAmount - compensationAmount;
 
         var entries = new List<LedgerEntryParam>
@@ -658,7 +689,7 @@ public class DoubleEntryLedgerService : ILedgerService
         Guid tradeId,
         CancellationToken cancellationToken = default)
     {
-        var halfAmount = Math.Round(depositAmount / 2m, 2);
+        var halfAmount = Math.Round(depositAmount * _auctionDefaults.SellerCompensationRate, 2);
         var platformFee = depositAmount - halfAmount;
 
         var entries = new List<LedgerEntryParam>

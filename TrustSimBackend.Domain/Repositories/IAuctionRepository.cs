@@ -53,8 +53,10 @@ public interface IAuctionRepository
     Task<AuctionParticipant?> GetParticipantAsync(Guid auctionId, Guid userId, CancellationToken cancellationToken = default);
     Task<AuctionParticipant?> GetParticipantByIdAsync(Guid participantId, CancellationToken cancellationToken = default);
     Task<bool> HasOverlappingRegisteredAuctionAsync(Guid userId, DateTime startAt, DateTime endAt, Guid? excludeAuctionId = null, CancellationToken cancellationToken = default);
+    Task<bool> HasActiveBuyerCommitmentAsync(Guid userId, Guid? excludeAuctionId = null, CancellationToken cancellationToken = default);
     Task AddParticipantAsync(AuctionParticipant participant, CancellationToken cancellationToken = default);
     void UpdateParticipant(AuctionParticipant participant);
+    Task AddDepositAsync(AuctionDeposit deposit, CancellationToken cancellationToken = default);
     Task<AuctionResult?> GetResultByAuctionIdAsync(Guid auctionId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<AuctionResult>> GetPendingSettlementsForUserAsync(Guid userId, CancellationToken cancellationToken = default);
     Task AddResultAsync(AuctionResult result, CancellationToken cancellationToken = default);

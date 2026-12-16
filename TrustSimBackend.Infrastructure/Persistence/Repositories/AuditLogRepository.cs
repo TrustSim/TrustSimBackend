@@ -64,15 +64,7 @@ public class AuditLogRepository : IAuditLogRepository
             query = query.Where(a => a.ActionType == filter.ActionType.Value);
         }
 
-        if (filter.FromDate.HasValue)
-        {
-            query = query.Where(a => a.CreatedDate >= filter.FromDate.Value);
-        }
-
-        if (filter.ToDate.HasValue)
-        {
-            query = query.Where(a => a.CreatedDate <= filter.ToDate.Value);
-        }
+        query = query.ApplyDateRange(a => a.CreatedDate, filter.FromDate, filter.ToDate);
 
         query = query.ApplySafeSorting(SystemSortMappings.AuditLogMappings, filter.SortBy, filter.SortOrder, defaultSortExpression: a => a.CreatedDate, defaultSortOrder: SortOrder.Desc);
         return await query.ToPagedTupleAsync(filter.PageIndex, filter.PageSize, cancellationToken);

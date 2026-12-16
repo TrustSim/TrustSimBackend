@@ -1,12 +1,16 @@
 using FluentValidation;
+using Microsoft.Extensions.Options;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Financial.DTOs.Requests;
 
 namespace TrustSimBackend.Application.Features.Financial.Validators;
 
 public class ProcessSepayWebhookCommandValidator : AbstractValidator<ProcessSepayWebhookCommand>
 {
-    public ProcessSepayWebhookCommandValidator()
+    public ProcessSepayWebhookCommandValidator(IOptions<WalletLimitSettings> walletLimitsOptions)
     {
+        var limits = walletLimitsOptions.Value;
+
         RuleFor(v => v.WebhookPayload)
             .NotNull().WithMessage("Dữ liệu webhook không được để trống.");
 
@@ -14,7 +18,8 @@ public class ProcessSepayWebhookCommandValidator : AbstractValidator<ProcessSepa
         {
             RuleFor(v => v.WebhookPayload.TransferAmount)
                 .GreaterThan(0).WithMessage("Số tiền chuyển khoản phải lớn hơn 0.")
-                .LessThanOrEqualTo(10_000_000_000).WithMessage("Số tiền chuyển khoản không hợp lệ (vượt quá 10 tỷ VNĐ).");
+                .LessThanOrEqualTo(limits.MaxLedgerCommandAmount)
+                .WithMessage($"Số tiền chuyển khoản không hợp lệ (vượt quá {limits.MaxLedgerCommandAmount:N0} VNĐ).");
 
             RuleFor(v => v.WebhookPayload)
                 .Must(p => !string.IsNullOrWhiteSpace(p.Content) || !string.IsNullOrWhiteSpace(p.Code))

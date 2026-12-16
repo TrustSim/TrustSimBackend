@@ -190,7 +190,9 @@ public class DirectConversationCommandTests
             _uowMock.Object,
             cloudStorageMock.Object,
             pdfValidator,
-            _realtimeMock.Object);
+            _realtimeMock.Object,
+            Options.Create(new MinioSettings()),
+            Options.Create(new UploadLimitSettings()));
 
         var badPdfBytes = PdfTestSampleBuilder.CreateUnembeddedStandardFontPdfBytes("Hop dong SIM loi font");
         var pdfStream = new MemoryStream(badPdfBytes);
@@ -258,7 +260,8 @@ public class DirectConversationCommandTests
             cloudStorageMock.Object,
             pdfValidatorMock.Object,
             _realtimeMock.Object,
-            minioOptions);
+            minioOptions,
+            Options.Create(new UploadLimitSettings()));
 
         // Chuẩn Magic Bytes PNG: 89 50 4E 47 0D 0A 1A 0A
         var validPngBytes = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52 };
@@ -323,7 +326,9 @@ public class DirectConversationCommandTests
             _uowMock.Object,
             cloudStorageMock.Object,
             pdfValidatorMock.Object,
-            _realtimeMock.Object);
+            _realtimeMock.Object,
+            Options.Create(new MinioSettings()),
+            Options.Create(new UploadLimitSettings()));
 
         // Nội dung giả mạo (MZ executable / HTML script) nhưng đặt tên đuôi .png
         var spoofedBytes = "MZ_FAKE_EXECUTABLE_SCRIPT_PAYLOAD"u8.ToArray();

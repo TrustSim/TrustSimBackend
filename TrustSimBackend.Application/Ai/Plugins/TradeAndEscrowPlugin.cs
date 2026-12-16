@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Text.Json;
+using Microsoft.Extensions.Options;
 using Microsoft.SemanticKernel;
+using TrustSimBackend.Application.Common.Models;
 
 namespace TrustSimBackend.Application.Ai.Plugins;
 
@@ -9,7 +11,17 @@ namespace TrustSimBackend.Application.Ai.Plugins;
 /// </summary>
 public class TradeAndEscrowPlugin
 {
-    [KernelFunction, Description("Giải thích quy trình giao dịch đảm bảo (Escrow), giữ tiền an toàn 100%, thủ tục sang tên đổi chủ tại điểm giao dịch nhà mạng và giải quyết tranh chấp.")]
+    private readonly PlatformFeeSettings _feeSettings;
+    private readonly SellerDepositSettings _depositSettings;
+
+    public TradeAndEscrowPlugin(
+        IOptions<PlatformFeeSettings> feeOptions,
+        IOptions<SellerDepositSettings> depositOptions)
+    {
+        _feeSettings = feeOptions.Value;
+        _depositSettings = depositOptions.Value;
+    }
+    [KernelFunction, Description("Giải thích luồng quy trình giao dịch đảm bảo (Escrow) mặc định, sang tên đổi chủ tại điểm giao dịch nhà mạng và giải quyết tranh chấp. Hãy kết hợp gọi QueryFengShuiKnowledge nếu cần đối chiếu thời hạn giao dịch, mức cọc hoặc % hoa hồng từ tài liệu quy định mới nhất.")]
     public string GetEscrowAndSafetyPolicy()
     {
         return JsonSerializer.Serialize(new
@@ -22,7 +34,8 @@ public class TradeAndEscrowPlugin
                 "3. Hệ thống xác thực eKYC/PKI hợp đồng điện tử và Telco API kiểm tra sim đã đổi chủ thành công.",
                 "4. Sàn TrustSim tự động mở khóa tiền chuyển cho Người bán. An toàn tuyệt đối 100% không lo lừa đảo."
             },
-            disputeProtection = "Nếu bên bán không sang tên hoặc sim có tranh chấp, tiền cọc sẽ được hoàn trả 100% cho người mua."
+            disputeProtection = "Nếu bên bán không sang tên hoặc sim có tranh chấp, tiền cọc sẽ được hoàn trả 100% cho người mua.",
+            ragNotice = "Các thông số cụ thể mới nhất (thời hạn giao dịch, tỷ lệ hoa hồng sàn, quy định đặt cọc chi tiết) có thể nằm trong kho tài liệu chính sách RAG — hãy gọi QueryFengShuiKnowledge để kiểm tra trước khi kết luận."
         });
     }
 
@@ -34,11 +47,11 @@ public class TradeAndEscrowPlugin
         {
             > 500_000_000 => 0.02m, // 2% cho sim trên 500tr
             > 100_000_000 => 0.03m, // 3%
-            _ => 0.05m              // 5% cho phân khúc phổ thông
+            _ => _feeSettings.DefaultFeePercent
         };
 
         decimal feeAmount = price * feeRate;
-        decimal depositRequired = price * 0.10m; // Cọc 10%
+        decimal depositRequired = price * _depositSettings.DepositRate;
 
         return JsonSerializer.Serialize(new
         {

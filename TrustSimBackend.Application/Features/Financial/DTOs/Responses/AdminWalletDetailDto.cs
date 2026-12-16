@@ -12,5 +12,8 @@ public class AdminWalletDetailDto
     public decimal AvailableBalance { get; set; }
     public decimal LockedBalance { get; set; }
     public WalletStatus WalletStatus { get; set; }
+    public bool IsAdminFrozen { get; set; }
+    public string? FrozenReason { get; set; }
+    public DateTime? FrozenAt { get; set; }
     public DateTime CreatedDate { get; set; }
 }

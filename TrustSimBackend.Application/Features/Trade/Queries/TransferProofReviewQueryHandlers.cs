@@ -1,6 +1,8 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 using TrustSimBackend.Application.Features.Trade.DTOs.Responses;
 using TrustSimBackend.Application.Features.Trade.Helpers;
@@ -16,17 +18,20 @@ public class TransferProofReviewQueryHandlers :
     IRequestHandler<GetTransferProofReviewDetailQuery, TransferProofReviewDetailDto>,
     IRequestHandler<GetTransferProofReviewEventsQuery, TransferProofEventsResponseDto>
 {
-    private const int DefaultPageSize = 20;
-    private const int MaxPageSize = 100;
     private const int MaxKeywordLength = 200;
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISystemClock _clock;
+    private readonly QueryLimitSettings _queryLimits;
 
-    public TransferProofReviewQueryHandlers(IUnitOfWork unitOfWork, ISystemClock clock)
+    public TransferProofReviewQueryHandlers(
+        IUnitOfWork unitOfWork,
+        ISystemClock clock,
+        IOptions<QueryLimitSettings> queryLimitsOptions)
     {
         _unitOfWork = unitOfWork;
         _clock = clock;
+        _queryLimits = queryLimitsOptions.Value;
     }
 
     public async Task<TransferProofQueueResponseDto> Handle(
@@ -213,16 +218,16 @@ public class TransferProofReviewQueryHandlers :
         throw new BadRequestException($"Bộ lọc view '{view}' không hợp lệ. Các giá trị hợp lệ: UNASSIGNED, MINE, OVERDUE, PRIORITY.");
     }
 
-    private static void ValidatePaging(int pageIndex, int pageSize)
+    private void ValidatePaging(int pageIndex, int pageSize)
     {
         if (pageIndex < 1)
         {
             throw new BadRequestException("pageIndex phải lớn hơn hoặc bằng 1.");
         }
 
-        if (pageSize < 1 || pageSize > MaxPageSize)
+        if (pageSize < 1 || pageSize > _queryLimits.MaxPageSize)
         {
-            throw new BadRequestException($"pageSize phải nằm trong khoảng từ 1 đến {MaxPageSize} (mặc định {DefaultPageSize}).");
+            throw new BadRequestException($"pageSize phải nằm trong khoảng từ 1 đến {_queryLimits.MaxPageSize} (mặc định {_queryLimits.DefaultPageSize}).");
         }
     }
 }

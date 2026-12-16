@@ -23,15 +23,15 @@ public class AiRouterService : IAiRouterService
         },
         [AiIntentType.Auction] = new[]
         {
-            "GetActiveAuctions", "GetAuctionDetail", "SearchAvailableSims", "CalculateTradeFees", "GetEscrowAndSafetyPolicy"
+            "GetActiveAuctions", "GetAuctionDetail", "SearchAvailableSims", "CalculateTradeFees", "GetEscrowAndSafetyPolicy", "QueryFengShuiKnowledge"
         },
         [AiIntentType.SimValuation] = new[]
         {
-            "EvaluateSimPrice", "AnalyzeSimCadence", "GetMarketPriceComparables", "GetPrefixInfo", "GetSimDetails", "SearchInternetWeb"
+            "EvaluateSimPrice", "AnalyzeSimCadence", "GetMarketPriceComparables", "GetPrefixInfo", "GetSimDetails", "QueryFengShuiKnowledge", "SearchInternetWeb"
         },
         [AiIntentType.MarketBenchmark] = new[]
         {
-            "GetMarketPriceComparables", "GetSimCategories", "GetPrefixInfo", "SearchInternetWeb"
+            "GetMarketPriceComparables", "GetSimCategories", "GetPrefixInfo", "QueryFengShuiKnowledge", "SearchInternetWeb"
         },
         [AiIntentType.FengShuiAndBirthYear] = new[]
         {
@@ -39,7 +39,7 @@ public class AiRouterService : IAiRouterService
         },
         [AiIntentType.EscrowAndPolicy] = new[]
         {
-            "GetEscrowAndSafetyPolicy", "CalculateTradeFees", "GetCarrierInfo", "GetPrefixInfo", "SearchInternetWeb"
+            "QueryFengShuiKnowledge", "GetEscrowAndSafetyPolicy", "CalculateTradeFees", "GetCarrierInfo", "GetPrefixInfo", "SearchInternetWeb"
         },
         [AiIntentType.SimSearch] = new[]
         {
@@ -108,7 +108,7 @@ public class AiRouterService : IAiRouterService
         decimal? budgetMin,
         decimal? budgetMax)
     {
-        if (ContainsAny(lower, "số dư", "ví của tôi", "còn bao nhiêu tiền", "nạp tiền", "sepay", "vietqr", "chuyển khoản nạp"))
+        if (IsWalletOrDepositQuery(lower))
         {
             return (AiIntentType.WalletAndDeposit, AiModelTier.Fast, false, "Personal wallet/deposit query requires authenticated real-time lookup.");
         }
@@ -133,12 +133,18 @@ public class AiRouterService : IAiRouterService
             return (AiIntentType.MarketBenchmark, AiModelTier.Fast, false, "Market benchmark / external web lookup query.");
         }
 
-        if (ContainsAny(lower, "escrow", "ký quỹ", "an toàn", "lừa đảo", "thủ tục", "sang tên", "đổi chủ", "điểm giao dịch", "giấy tờ", "phí sàn", "tiền cọc"))
+        if (ContainsAny(
+                lower,
+                "escrow", "ký quỹ", "an toàn", "lừa đảo", "thủ tục", "sang tên", "đổi chủ", "điểm giao dịch", "giấy tờ",
+                "phí sàn", "tiền cọc", "đặt cọc", "cần cọc", "quy định", "chính sách", "điều khoản", "hoa hồng", "thời hạn", "nội quy"))
         {
-            return (AiIntentType.EscrowAndPolicy, AiModelTier.Fast, true, "Platform escrow/carrier policy query eligible for response cache.");
+            return (AiIntentType.EscrowAndPolicy, AiModelTier.Fast, true, "Platform escrow/policy query eligible for RAG lookup and response cache.");
         }
 
-        if (hasBirthYear || ContainsAny(lower, "phong thủy", "mệnh", "ngũ hành", "can chi", "hợp tuổi", "hợp số", "ý nghĩa số", "49", "53", "đầu số"))
+        if (hasBirthYear || ContainsAny(
+                lower,
+                "phong thủy", "mệnh", "ngũ hành", "can chi", "hợp tuổi", "hợp số", "ý nghĩa số", "49", "53", "đầu số",
+                "kinh dịch", "quẻ", "du niên", "bát cực", "bát tự", "vận 9", "cửu tinh", "âm dương", "thang điểm", "chấm điểm"))
         {
             var isPureKnowledge = !ContainsAny(lower, "tìm sim", "mua sim", "gợi ý sim", "trong kho") && !budgetMin.HasValue && !budgetMax.HasValue;
             return (AiIntentType.FengShuiAndBirthYear, AiModelTier.Reasoning, isPureKnowledge, "Feng shui / RAG knowledge query.");
@@ -150,6 +156,22 @@ public class AiRouterService : IAiRouterService
         }
 
         return (AiIntentType.GeneralConsultation, AiModelTier.Fast, false, "General consultation routed to fast model with core tools.");
+    }
+
+    /// <summary>
+    /// Nhận diện truy vấn tài chính/ví tiền, tránh bắt nhầm cụm "số dư" trong ngữ cảnh toán học/Kinh Dịch (vd: chia modulo có số dư bằng 0).
+    /// </summary>
+    internal static bool IsWalletOrDepositQuery(string lower)
+    {
+        if (ContainsAny(lower,
+                "số dư ví", "số dư tài khoản", "số dư khả dụng", "kiểm tra số dư", "xem số dư",
+                "ví của tôi", "ví tiền", "còn bao nhiêu tiền", "nạp tiền", "sepay", "vietqr", "chuyển khoản nạp"))
+        {
+            return true;
+        }
+
+        return ContainsAny(lower, "số dư")
+            && !ContainsAny(lower, "modulo", "chia hết", "phép chia", "bát quái", "kinh dịch", "quẻ", "phong thủy");
     }
 
     private IReadOnlyList<string> BuildCandidateModels(AiModelTier tier)

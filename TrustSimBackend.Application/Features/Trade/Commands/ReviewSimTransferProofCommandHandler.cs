@@ -34,7 +34,10 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
     private readonly IAuctionDelayQueueService _delayQueue;
     private readonly ILogger<ReviewSimTransferProofCommandHandler> _logger;
     private readonly TransferProofReviewSettings? _settings;
+    private readonly PlatformFeeSettings _feeSettings;
     private readonly ISystemClock? _clock;
+    private readonly ISellerListingDepositService? _sellerDepositService;
+    private readonly IRedisAuctionCacheService? _redisCache;
 
     public ReviewSimTransferProofCommandHandler(
         IUnitOfWork unitOfWork,
@@ -45,8 +48,11 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
         ICloudStorageService cloudStorageService,
         IAuctionDelayQueueService delayQueue,
         ILogger<ReviewSimTransferProofCommandHandler> logger,
+        IOptions<PlatformFeeSettings> feeOptions,
         IOptions<TransferProofReviewSettings>? settings = null,
-        ISystemClock? clock = null)
+        ISystemClock? clock = null,
+        ISellerListingDepositService? sellerDepositService = null,
+        IRedisAuctionCacheService? redisCache = null)
     {
         _unitOfWork = unitOfWork;
         _ledgerService = ledgerService;
@@ -56,8 +62,11 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
         _cloudStorageService = cloudStorageService;
         _delayQueue = delayQueue;
         _logger = logger;
+        _feeSettings = feeOptions.Value;
         _settings = settings?.Value;
         _clock = clock;
+        _sellerDepositService = sellerDepositService;
+        _redisCache = redisCache;
     }
 
     public async Task<SimTransferDetailsDto> Handle(ReviewSimTransferProofCommand request, CancellationToken cancellationToken)
@@ -220,7 +229,7 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
             ? "Đã duyệt hoàn tất cả 2 bên. Văn bản số 3 đã được niêm phong, SIM đã sang tên chính chủ và tiền đã giải ngân."
             : $"Đã xử lý duyệt hồ sơ cho {(isTargetSeller ? "Bên Bán" : "Bên Mua")}: {(request.IsApproved ? "CHẤP THUẬN" : "TỪ CHỐI")}.";
 
-        return SimTransferMappingHelper.BuildSimTransferDetailsDto(trade, request.AdminUserId, isAdmin: true, statusMessage);
+        return SimTransferMappingHelper.BuildSimTransferDetailsDto(trade, request.AdminUserId, isAdmin: true, _feeSettings.DefaultFeePercent, statusMessage);
     }
 
     private async Task<SimTransferDetailsDto> HandleStrictConcurrentReviewAsync(
@@ -398,6 +407,15 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
+
+            if (willCompleteTrade && _redisCache != null)
+            {
+                var syncedSellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(trade.SellerId, cancellationToken);
+                if (syncedSellerWallet != null)
+                {
+                    await _redisCache.SyncWalletBalanceAsync(trade.SellerId, syncedSellerWallet.AvailableBalance, syncedSellerWallet.LockedBalance, cancellationToken);
+                }
+            }
         }
         catch (ForbiddenAccessException)
         {
@@ -431,7 +449,7 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
             ? "Đã duyệt hoàn tất cả 2 bên, SIM đã sang tên chính chủ và tiền đã giải ngân. Biên bản thanh lý (Văn bản số 3) và thông báo đang được hệ thống xử lý hậu kỳ."
             : $"Đã xử lý duyệt hồ sơ cho {(isTargetSeller ? "Bên Bán" : "Bên Mua")}: {(request.IsApproved ? "CHẤP THUẬN" : "TỪ CHỐI")}.";
 
-        return SimTransferMappingHelper.BuildSimTransferDetailsDto(freshTrade, request.AdminUserId, isAdmin: true, statusMessage);
+        return SimTransferMappingHelper.BuildSimTransferDetailsDto(freshTrade, request.AdminUserId, isAdmin: true, _feeSettings.DefaultFeePercent, statusMessage);
     }
 
     private async Task<(decimal EscrowAmount, decimal PlatformFeeAmount, decimal NetSellerPayout)> MutateTradeCompletionInDbAsync(
@@ -472,7 +490,7 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
 
         // 2. Giải ngân Escrow & Ledger trong cùng transaction
         var escrowAmount = trade.Escrow?.EscrowAmount ?? 0m;
-        var platformFeeAmount = Math.Round(escrowAmount * SimTransferMappingHelper.DefaultPlatformFeePercent, 2);
+        var platformFeeAmount = SimTransferMappingHelper.CalculatePlatformFee(escrowAmount, _feeSettings.DefaultFeePercent);
         var netSellerPayout = escrowAmount - platformFeeAmount;
 
         var sellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(trade.SellerId, cancellationToken);
@@ -509,39 +527,55 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
                 CompletedAt = now
             }, cancellationToken);
 
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+
             var sellerDeposit = trade.Auction?.AuctionRule?.SellerDepositAmount ?? 0m;
-            if (sellerDeposit > 0 && sellerWallet.LockedBalance >= sellerDeposit)
+            if (sellerDeposit > 0)
             {
-                var releaseJournal = await _ledgerService.PostSellerListingDepositReleaseAsync(sellerWallet.Id, sellerDeposit, trade.AuctionId, cancellationToken);
-                await _unitOfWork.AuctionTransactions.AddAsync(new AuctionTransaction
+                if (_sellerDepositService != null)
                 {
-                    Id = Guid.NewGuid(),
-                    WalletId = sellerWallet.Id,
-                    AuctionId = trade.AuctionId,
-                    AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_RELEASED,
-                    TransactionStatus = TransactionStatus.COMPLETED,
-                    Amount = sellerDeposit,
-                    BalanceBefore = sellerWallet.AvailableBalance - sellerDeposit,
-                    BalanceAfter = sellerWallet.AvailableBalance,
-                    LedgerJournalId = releaseJournal.Id,
-                    JournalCode = releaseJournal.JournalCode,
-                    CreatedAt = now,
-                    CompletedAt = now
-                }, cancellationToken);
+                    await _sellerDepositService.TryReleaseSellerListingDepositAsync(
+                        sellerWallet,
+                        trade.AuctionId,
+                        sellerDeposit,
+                        now,
+                        cancellationToken);
+                }
+                else if (sellerWallet.LockedBalance >= sellerDeposit)
+                {
+                    var releaseJournal = await _ledgerService.PostSellerListingDepositReleaseAsync(sellerWallet.Id, sellerDeposit, trade.AuctionId, cancellationToken);
+                    await _unitOfWork.AuctionTransactions.AddAsync(new AuctionTransaction
+                    {
+                        Id = Guid.NewGuid(),
+                        WalletId = sellerWallet.Id,
+                        AuctionId = trade.AuctionId,
+                        AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_RELEASED,
+                        TransactionStatus = TransactionStatus.COMPLETED,
+                        Amount = sellerDeposit,
+                        BalanceBefore = sellerWallet.AvailableBalance - sellerDeposit,
+                        BalanceAfter = sellerWallet.AvailableBalance,
+                        LedgerJournalId = releaseJournal.Id,
+                        JournalCode = releaseJournal.JournalCode,
+                        CreatedAt = now,
+                        CompletedAt = now
+                    }, cancellationToken);
+                }
             }
         }
 
-        sellerWallet.WalletStatus = WalletStatus.ACTIVE;
-        sellerWallet.FrozenAt = null;
-        sellerWallet.FrozenReason = null;
+        if (!await _unitOfWork.Wallets.HasActiveAuctionOrTradeObligationAsync(trade.SellerId, trade.AuctionId, cancellationToken))
+        {
+            sellerWallet.RestoreFromAuctionFreeze();
+        }
         _unitOfWork.Wallets.Update(sellerWallet);
 
         var buyerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(trade.BuyerId, cancellationToken);
         if (buyerWallet != null)
         {
-            buyerWallet.WalletStatus = WalletStatus.ACTIVE;
-            buyerWallet.FrozenAt = null;
-            buyerWallet.FrozenReason = null;
+            if (!await _unitOfWork.Wallets.HasActiveAuctionOrTradeObligationAsync(trade.BuyerId, trade.AuctionId, cancellationToken))
+            {
+                buyerWallet.RestoreFromAuctionFreeze();
+            }
             _unitOfWork.Wallets.Update(buyerWallet);
         }
 
@@ -745,7 +779,7 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
 
         // 3. GIẢI NGÂN QUỸ ESCROW & MỞ ĐÓNG BĂNG VÍ CẢ 2 BÊN
         var escrowAmount = trade.Escrow?.EscrowAmount ?? 0m;
-        var platformFeeAmount = Math.Round(escrowAmount * SimTransferMappingHelper.DefaultPlatformFeePercent, 2);
+        var platformFeeAmount = SimTransferMappingHelper.CalculatePlatformFee(escrowAmount, _feeSettings.DefaultFeePercent);
         var netSellerPayout = escrowAmount - platformFeeAmount;
 
         var sellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(trade.SellerId, cancellationToken);
@@ -790,44 +824,58 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
             await _unitOfWork.AuctionTransactions.AddAsync(payoutTx, cancellationToken);
 
             var sellerDeposit = trade.Auction?.AuctionRule?.SellerDepositAmount ?? 0m;
-            if (sellerDeposit > 0 && sellerWallet.LockedBalance >= sellerDeposit)
+            if (sellerDeposit > 0)
             {
-                var releaseJournal = await _ledgerService.PostSellerListingDepositReleaseAsync(
-                    sellerWallet.Id,
-                    sellerDeposit,
-                    trade.AuctionId,
-                    cancellationToken);
-
-                var releaseTx = new AuctionTransaction
+                if (_sellerDepositService != null)
                 {
-                    Id = Guid.NewGuid(),
-                    WalletId = sellerWallet.Id,
-                    AuctionId = trade.AuctionId,
-                    AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_RELEASED,
-                    TransactionStatus = TransactionStatus.COMPLETED,
-                    Amount = sellerDeposit,
-                    BalanceBefore = sellerWallet.AvailableBalance - sellerDeposit,
-                    BalanceAfter = sellerWallet.AvailableBalance,
-                    LedgerJournalId = releaseJournal.Id,
-                    JournalCode = releaseJournal.JournalCode,
-                    CreatedAt = now,
-                    CompletedAt = now
-                };
-                await _unitOfWork.AuctionTransactions.AddAsync(releaseTx, cancellationToken);
+                    await _sellerDepositService.TryReleaseSellerListingDepositAsync(
+                        sellerWallet,
+                        trade.AuctionId,
+                        sellerDeposit,
+                        now,
+                        cancellationToken);
+                }
+                else if (sellerWallet.LockedBalance >= sellerDeposit)
+                {
+                    var releaseJournal = await _ledgerService.PostSellerListingDepositReleaseAsync(
+                        sellerWallet.Id,
+                        sellerDeposit,
+                        trade.AuctionId,
+                        cancellationToken);
+
+                    var releaseTx = new AuctionTransaction
+                    {
+                        Id = Guid.NewGuid(),
+                        WalletId = sellerWallet.Id,
+                        AuctionId = trade.AuctionId,
+                        AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_RELEASED,
+                        TransactionStatus = TransactionStatus.COMPLETED,
+                        Amount = sellerDeposit,
+                        BalanceBefore = sellerWallet.AvailableBalance - sellerDeposit,
+                        BalanceAfter = sellerWallet.AvailableBalance,
+                        LedgerJournalId = releaseJournal.Id,
+                        JournalCode = releaseJournal.JournalCode,
+                        CreatedAt = now,
+                        CompletedAt = now
+                    };
+                    await _unitOfWork.AuctionTransactions.AddAsync(releaseTx, cancellationToken);
+                }
             }
         }
 
-        sellerWallet.WalletStatus = WalletStatus.ACTIVE;
-        sellerWallet.FrozenAt = null;
-        sellerWallet.FrozenReason = null;
+        if (!await _unitOfWork.Wallets.HasActiveAuctionOrTradeObligationAsync(trade.SellerId, trade.AuctionId, cancellationToken))
+        {
+            sellerWallet.RestoreFromAuctionFreeze();
+        }
         _unitOfWork.Wallets.Update(sellerWallet);
 
         var buyerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(trade.BuyerId, cancellationToken);
         if (buyerWallet != null)
         {
-            buyerWallet.WalletStatus = WalletStatus.ACTIVE;
-            buyerWallet.FrozenAt = null;
-            buyerWallet.FrozenReason = null;
+            if (!await _unitOfWork.Wallets.HasActiveAuctionOrTradeObligationAsync(trade.BuyerId, trade.AuctionId, cancellationToken))
+            {
+                buyerWallet.RestoreFromAuctionFreeze();
+            }
 
             if (trade.AuctionId != Guid.Empty)
             {
@@ -878,6 +926,15 @@ public class ReviewSimTransferProofCommandHandler : IRequestHandler<ReviewSimTra
 
         // 4. CHUYỂN TRẠNG THÁI HOÀN TẤT & BẮN SỰ KIỆN DOMAIN
         trade.CompleteTransfer();
+
+        if (_redisCache != null)
+        {
+            await _redisCache.SyncWalletBalanceAsync(trade.SellerId, sellerWallet.AvailableBalance, sellerWallet.LockedBalance, cancellationToken);
+            if (buyerWallet != null)
+            {
+                await _redisCache.SyncWalletBalanceAsync(trade.BuyerId, buyerWallet.AvailableBalance, buyerWallet.LockedBalance, cancellationToken);
+            }
+        }
 
         await _delayQueue.CancelJobAsync(trade.AuctionId, AuctionDelayJobTypes.LIQUIDATION_DEADLINE, cancellationToken);
 

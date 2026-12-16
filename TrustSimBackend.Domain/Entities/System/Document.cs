@@ -7,7 +7,7 @@ namespace TrustSimBackend.Domain.Entities.System;
 /// <summary>
 /// Đại diện cho một tài liệu hệ thống hoặc tài liệu tri thức nghiên cứu thị trường phục vụ RAG
 /// </summary>
-public class Document : FullAuditableEntity
+public class Document : AuditableEntity
 {
     /// <summary>Tên hiển thị của tài liệu.</summary>
     public string DocumentName { get; set; } = string.Empty;
@@ -36,4 +36,4 @@ public class Document : FullAuditableEntity
     // --- Navigation Properties ---
     /// <summary>Danh sách các đoạn văn bản (Chunks) và Vector Embeddings của tài liệu.</summary>
     public virtual ICollection<DocumentChunk> Chunks { get; set; } = new List<DocumentChunk>();
-}
+}

@@ -1,3 +1,4 @@
+using TrustSimBackend.Domain.Entities.System;
 using TrustSimBackend.Domain.Enums;
 
 namespace TrustSimBackend.Application.Features.Ai.DTOs.Responses;
@@ -13,4 +14,17 @@ public class IngestDocumentResponseDto
     public int TotalTokens { get; set; }
     public DateTime? CrawledAt { get; set; }
     public string? ErrorMessage { get; set; }
+
+    public static IngestDocumentResponseDto FromEntity(Document doc) => new()
+    {
+        DocumentId = doc.Id,
+        DocumentName = doc.DocumentName,
+        LinkUrl = doc.LinkUrl,
+        DocumentType = doc.DocumentType,
+        Status = doc.Status,
+        TotalChunks = doc.TotalChunks,
+        TotalTokens = doc.TotalTokens,
+        CrawledAt = doc.CrawledAt,
+        ErrorMessage = doc.ErrorMessage
+    };
 }

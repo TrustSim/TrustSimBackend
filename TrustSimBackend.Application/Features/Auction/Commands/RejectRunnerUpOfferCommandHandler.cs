@@ -17,19 +17,25 @@ public class RejectRunnerUpOfferCommandHandler : IRequestHandler<RejectRunnerUpO
     private readonly INotificationService _notificationService;
     private readonly IAuctionRealtimeNotifier _realtimeNotifier;
     private readonly IAuctionDelayQueueService _delayQueue;
+    private readonly ISellerListingDepositService? _sellerDepositService;
+    private readonly IRedisAuctionCacheService? _redisCache;
 
     public RejectRunnerUpOfferCommandHandler(
         IUnitOfWork unitOfWork,
         ILedgerService ledgerService,
         INotificationService notificationService,
         IAuctionRealtimeNotifier realtimeNotifier,
-        IAuctionDelayQueueService delayQueue)
+        IAuctionDelayQueueService delayQueue,
+        ISellerListingDepositService? sellerDepositService = null,
+        IRedisAuctionCacheService? redisCache = null)
     {
         _unitOfWork = unitOfWork;
         _ledgerService = ledgerService;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier;
         _delayQueue = delayQueue;
+        _sellerDepositService = sellerDepositService;
+        _redisCache = redisCache;
     }
 
     public async Task<bool> Handle(RejectRunnerUpOfferCommand request, CancellationToken cancellationToken)
@@ -106,13 +112,23 @@ public class RejectRunnerUpOfferCommandHandler : IRequestHandler<RejectRunnerUpO
         participant.Status = ParticipantStatus.LOST;
         _unitOfWork.Auctions.UpdateParticipant(participant);
 
-        // Hoàn cọc cam kết bán cho Người bán khi Á quân từ chối mua SIM
+        // Hoàn cọc cam kết bán cho Người bán một cách idempotent khi Á quân từ chối mua SIM
+        Wallet? sellerWallet = null;
         if (auction.AuctionRule?.SellerDepositAmount > 0)
         {
-            var sellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(auction.AuthorId, cancellationToken);
-            if (sellerWallet != null && sellerWallet.LockedBalance >= auction.AuctionRule.SellerDepositAmount)
+            sellerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(auction.AuthorId, cancellationToken);
+            var sellerDeposit = auction.AuctionRule.SellerDepositAmount;
+            if (_sellerDepositService != null)
             {
-                var sellerDeposit = auction.AuctionRule.SellerDepositAmount;
+                await _sellerDepositService.TryReleaseSellerListingDepositAsync(
+                    sellerWallet,
+                    auction.Id,
+                    sellerDeposit,
+                    now,
+                    cancellationToken);
+            }
+            else if (sellerWallet != null && sellerWallet.LockedBalance >= sellerDeposit)
+            {
                 var relJournal = await _ledgerService.PostSellerListingDepositReleaseAsync(
                     sellerWallet.Id,
                     sellerDeposit,
@@ -139,6 +155,18 @@ public class RejectRunnerUpOfferCommandHandler : IRequestHandler<RejectRunnerUpO
         }
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (_redisCache != null)
+        {
+            if (sellerWallet != null)
+            {
+                await _redisCache.SyncWalletBalanceAsync(auction.AuthorId, sellerWallet.AvailableBalance, sellerWallet.LockedBalance, cancellationToken);
+            }
+            if (runnerUpWallet != null)
+            {
+                await _redisCache.SyncWalletBalanceAsync(participant.UserAccountId, runnerUpWallet.AvailableBalance, runnerUpWallet.LockedBalance, cancellationToken);
+            }
+        }
 
         // Gửi thông báo cho Seller và Runner-Up
         await _notificationService.SendNotificationAsync(

@@ -2,6 +2,7 @@ using MediatR;
 using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Identity.DTOs.Requests;
 using TrustSimBackend.Application.Features.Identity.DTOs.Responses;
+using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
 
 namespace TrustSimBackend.Application.Features.Identity.Queries;
@@ -27,14 +28,14 @@ public class AdminGetUsersQueryHandler : IRequestHandler<AdminGetUsersQuery, Pag
             UserName = u.UserName ?? string.Empty,
             Email = u.Email ?? string.Empty,
             Role = u.Role,
-            IsActive = !u.IsDeleted,
+            IsActive = u.IsActive && !u.IsDeleted,
             FullName = u.UserProfile?.FullName ?? string.Empty,
             PhoneNumber = u.UserProfile?.PhoneNumber ?? string.Empty,
             Address = u.UserProfile?.Address ?? string.Empty,
             IdentityNumber = u.UserProfile?.IdentityNumber ?? string.Empty,
             DateOfBirth = u.UserProfile?.DateOfBirth,
             AvatarImg = u.UserProfile?.AvatarImg ?? string.Empty,
-            VerificationStatus = u.UserProfile?.VerificationStatus ?? Domain.Enums.VerificationStatus.PENDING_VERIFICATION,
+            VerificationStatus = u.UserProfile?.VerificationStatus ?? VerificationStatus.PENDING_VERIFICATION,
             AvailableBalance = u.Wallet?.AvailableBalance ?? 0m,
             LockedBalance = u.Wallet?.LockedBalance ?? 0m,
             HasPkiKeys = u.UserSecurityProfile != null,

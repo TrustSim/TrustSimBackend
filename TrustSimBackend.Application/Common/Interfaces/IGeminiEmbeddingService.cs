@@ -11,7 +11,13 @@ public interface IGeminiEmbeddingService
     Task<ReadOnlyMemory<float>?> GetEmbeddingAsync(string text, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Sinh danh sách vector nhúng theo batch cho nhiều đoạn văn bản.
+    /// Sinh danh sách vector nhúng theo batch cho nhiều đoạn văn bản (có fallback khi cần cho truy vấn).
     /// </summary>
     Task<IReadOnlyList<ReadOnlyMemory<float>>> GetEmbeddingsBatchAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Sinh danh sách vector nhúng nghiêm ngặt cho quy trình Ingestion: ném ngoại lệ nếu API lỗi hoặc không trả đủ vector.
+    /// </summary>
+    Task<IReadOnlyList<ReadOnlyMemory<float>>> GetEmbeddingsBatchStrictAsync(IReadOnlyList<string> texts, CancellationToken cancellationToken = default)
+        => GetEmbeddingsBatchAsync(texts, cancellationToken);
 }

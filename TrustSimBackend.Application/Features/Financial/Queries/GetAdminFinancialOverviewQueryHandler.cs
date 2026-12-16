@@ -1,5 +1,7 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Financial.DTOs.Requests;
 using TrustSimBackend.Application.Features.Financial.DTOs.Responses;
 using TrustSimBackend.Domain.Enums;
@@ -14,72 +16,90 @@ public class GetAdminFinancialOverviewQueryHandler : IRequestHandler<GetAdminFin
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILedgerIntegrityVerifier _ledgerIntegrityVerifier;
+    private readonly QueryLimitSettings _queryLimits;
 
     public GetAdminFinancialOverviewQueryHandler(
         IUnitOfWork unitOfWork,
-        ILedgerIntegrityVerifier ledgerIntegrityVerifier)
+        ILedgerIntegrityVerifier ledgerIntegrityVerifier,
+        IOptions<QueryLimitSettings> queryLimitsOptions)
     {
         _unitOfWork = unitOfWork;
         _ledgerIntegrityVerifier = ledgerIntegrityVerifier;
+        _queryLimits = queryLimitsOptions.Value;
     }
 
     public async Task<AdminFinancialOverviewDto> Handle(GetAdminFinancialOverviewQuery request, CancellationToken cancellationToken)
     {
-        var allEntries = await _unitOfWork.LedgerEntries.GetAllOrderedBySequenceAsync(1, 100000, cancellationToken);
-
         decimal totalBankBalance = 0;
         decimal userAvailable = 0;
         decimal userLocked = 0;
         decimal platformEscrow = 0;
+        decimal totalAdminAdjustment5010 = 0;
 
         decimal totalFeeRevenueCollected = 0;
         decimal totalPenaltyRevenueCollected = 0;
         decimal totalProfitWithdrawn = 0;
 
-        foreach (var entry in allEntries)
+        var batchSize = _queryLimits.LedgerAuditEntryBatchSize;
+        long lastSequence = 0;
+
+        while (true)
         {
-            var delta = entry.EntryType == LedgerEntryType.CREDIT ? entry.Amount : -entry.Amount;
+            var batch = await _unitOfWork.LedgerEntries.GetBatchAfterSequenceAsync(lastSequence, batchSize, cancellationToken);
+            if (batch.Count == 0) break;
 
-            switch (entry.AccountType)
+            foreach (var entry in batch)
             {
-                case FinancialAccountType.EXTERNAL_GATEWAY_CLEARING:
-                    totalBankBalance += entry.EntryType == LedgerEntryType.DEBIT ? entry.Amount : -entry.Amount;
-                    break;
+                var delta = entry.EntryType == LedgerEntryType.CREDIT ? entry.Amount : -entry.Amount;
 
-                case FinancialAccountType.USER_AVAILABLE:
-                    userAvailable += delta;
-                    break;
+                switch (entry.AccountType)
+                {
+                    case FinancialAccountType.EXTERNAL_GATEWAY_CLEARING:
+                        totalBankBalance += entry.EntryType == LedgerEntryType.DEBIT ? entry.Amount : -entry.Amount;
+                        break;
 
-                case FinancialAccountType.USER_LOCKED:
-                    userLocked += delta;
-                    break;
+                    case FinancialAccountType.USER_AVAILABLE:
+                        userAvailable += delta;
+                        break;
 
-                case FinancialAccountType.PLATFORM_ESCROW:
-                    platformEscrow += delta;
-                    break;
+                    case FinancialAccountType.USER_LOCKED:
+                        userLocked += delta;
+                        break;
 
-                case FinancialAccountType.PLATFORM_FEE_REVENUE:
-                    if (entry.EntryType == LedgerEntryType.CREDIT)
-                    {
-                        totalFeeRevenueCollected += entry.Amount;
-                    }
-                    else if (entry.EntryType == LedgerEntryType.DEBIT)
-                    {
-                        totalProfitWithdrawn += entry.Amount;
-                    }
-                    break;
+                    case FinancialAccountType.PLATFORM_ESCROW:
+                        platformEscrow += delta;
+                        break;
 
-                case FinancialAccountType.PLATFORM_PENALTY_REVENUE:
-                    if (entry.EntryType == LedgerEntryType.CREDIT)
-                    {
-                        totalPenaltyRevenueCollected += entry.Amount;
-                    }
-                    else if (entry.EntryType == LedgerEntryType.DEBIT)
-                    {
-                        totalProfitWithdrawn += entry.Amount;
-                    }
-                    break;
+                    case FinancialAccountType.PLATFORM_FEE_REVENUE:
+                        if (entry.EntryType == LedgerEntryType.CREDIT)
+                        {
+                            totalFeeRevenueCollected += entry.Amount;
+                        }
+                        else if (entry.EntryType == LedgerEntryType.DEBIT)
+                        {
+                            totalProfitWithdrawn += entry.Amount;
+                        }
+                        break;
+
+                    case FinancialAccountType.PLATFORM_PENALTY_REVENUE:
+                        if (entry.EntryType == LedgerEntryType.CREDIT)
+                        {
+                            totalPenaltyRevenueCollected += entry.Amount;
+                        }
+                        else if (entry.EntryType == LedgerEntryType.DEBIT)
+                        {
+                            totalProfitWithdrawn += entry.Amount;
+                        }
+                        break;
+
+                    case FinancialAccountType.ADMIN_ADJUSTMENT:
+                        totalAdminAdjustment5010 += entry.EntryType == LedgerEntryType.DEBIT ? entry.Amount : -entry.Amount;
+                        break;
+                }
             }
+
+            lastSequence = batch[^1].SequenceNumber;
+            if (batch.Count < batchSize) break;
         }
 
         var totalCustomerFunds = userAvailable + userLocked + platformEscrow;
@@ -89,8 +109,8 @@ public class GetAdminFinancialOverviewQueryHandler : IRequestHandler<GetAdminFin
         // Kiểm tra nhanh tính toàn vẹn chuỗi khối
         var chainVerifyResult = await _ledgerIntegrityVerifier.VerifyChainAsync(1, 10000, cancellationToken);
 
-        // Phương trình kế toán: Tiền Bank == Tiền nợ khách hàng + Lợi nhuận sàn còn lại
-        var isBalanced = Math.Abs(totalBankBalance - (totalCustomerFunds + availableProfit)) < 0.01m;
+        // Phương trình kế toán: (Tiền Bank 1010 + Điều chỉnh 5010) == Tiền nợ khách hàng + Lợi nhuận sàn còn lại
+        var isBalanced = Math.Abs((totalBankBalance + totalAdminAdjustment5010) - (totalCustomerFunds + availableProfit)) < 0.01m;
 
         return new AdminFinancialOverviewDto
         {
@@ -110,6 +130,7 @@ public class GetAdminFinancialOverviewQueryHandler : IRequestHandler<GetAdminFin
                 TotalProfitWithdrawn = totalProfitWithdrawn,
                 AvailableProfitForWithdrawal = availableProfit
             },
+            TotalAdminAdjustment = totalAdminAdjustment5010,
             Integrity = new FinancialIntegritySummaryDto
             {
                 IsAccountingEquationBalanced = isBalanced,

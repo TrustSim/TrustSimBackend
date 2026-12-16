@@ -32,6 +32,7 @@ public class SubmitMultipleTransferProofsCommandHandler :
     private readonly IAuctionDelayQueueService _delayQueue;
     private readonly TradeDeadlineSettings _deadlineSettings;
     private readonly TransferProofReviewSettings _reviewSettings;
+    private readonly PlatformFeeSettings _feeSettings;
     private readonly ISystemClock? _clock;
     private readonly ILogger<SubmitMultipleTransferProofsCommandHandler> _logger;
 
@@ -42,6 +43,7 @@ public class SubmitMultipleTransferProofsCommandHandler :
         IAuctionDelayQueueService delayQueue,
         IOptions<TradeDeadlineSettings> deadlineOptions,
         ILogger<SubmitMultipleTransferProofsCommandHandler> logger,
+        IOptions<PlatformFeeSettings> feeOptions,
         IOptions<TransferProofReviewSettings>? reviewOptions = null,
         ISystemClock? clock = null)
     {
@@ -50,6 +52,7 @@ public class SubmitMultipleTransferProofsCommandHandler :
         _notificationService = notificationService;
         _delayQueue = delayQueue;
         _deadlineSettings = deadlineOptions.Value;
+        _feeSettings = feeOptions.Value;
         _reviewSettings = reviewOptions?.Value ?? new TransferProofReviewSettings();
         _clock = clock;
         _logger = logger;
@@ -143,6 +146,7 @@ public class SubmitMultipleTransferProofsCommandHandler :
                     latestTrade,
                     userId,
                     isAdmin: false,
+                    platformFeePercent: _feeSettings.DefaultFeePercent,
                     message: "Yêu cầu nộp bằng chứng đã được ghi nhận trước đó (Idempotent).");
             }
 
@@ -165,6 +169,7 @@ public class SubmitMultipleTransferProofsCommandHandler :
                 latestTrade,
                 userId,
                 isAdmin: false,
+                platformFeePercent: _feeSettings.DefaultFeePercent,
                 message: "Yêu cầu nộp bằng chứng đã được ghi nhận trước đó (Idempotent).");
         }
         finally
@@ -376,7 +381,7 @@ public class SubmitMultipleTransferProofsCommandHandler :
             ? $"Đã tải lên bộ bằng chứng gồm {files.Count} ảnh biên bản sang tên thành công. Chờ Admin sàn duyệt hồ sơ."
             : $"Đã tải lên bộ bằng chứng gồm {files.Count} ảnh kiểm tra nghiệm thu thành công. Chờ Admin sàn duyệt và giải ngân.";
 
-        return SimTransferMappingHelper.BuildSimTransferDetailsDto(trade, userId, isAdmin: false, message);
+        return SimTransferMappingHelper.BuildSimTransferDetailsDto(trade, userId, isAdmin: false, _feeSettings.DefaultFeePercent, message);
     }
 
     private async Task SendProofSubmittedNotificationsAsync(

@@ -1,17 +1,22 @@
 using FluentValidation;
+using Microsoft.Extensions.Options;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Financial.DTOs.Requests;
 
 namespace TrustSimBackend.Application.Features.Financial.Validators;
 
 public class AdminWithdrawProfitCommandValidator : AbstractValidator<AdminWithdrawProfitCommand>
 {
-    public AdminWithdrawProfitCommandValidator()
+    public AdminWithdrawProfitCommandValidator(IOptions<WalletLimitSettings> walletLimitsOptions)
     {
+        var limits = walletLimitsOptions.Value;
+
         RuleFor(x => x.AdminUserId)
             .NotEmpty().WithMessage("ID của tài khoản Admin không được để trống.");
 
         RuleFor(x => x.Amount)
-            .GreaterThanOrEqualTo(50_000).WithMessage("Số tiền rút lợi nhuận tối thiểu là 50.000 VNĐ.");
+            .GreaterThanOrEqualTo(limits.AdminProfitMinWithdrawAmount)
+            .WithMessage($"Số tiền rút lợi nhuận tối thiểu là {limits.AdminProfitMinWithdrawAmount:N0} VNĐ.");
 
         RuleFor(x => x.DestinationBankCode)
             .NotEmpty().WithMessage("Mã ngân hàng nhận tiền không được để trống.")

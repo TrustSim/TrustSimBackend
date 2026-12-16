@@ -9,7 +9,8 @@ namespace TrustSimBackend.Application.Features.Trade.Helpers;
 /// </summary>
 public static class SimTransferMappingHelper
 {
-    public const decimal DefaultPlatformFeePercent = 0.05m;
+    public static decimal CalculatePlatformFee(decimal escrowAmount, decimal platformFeePercent)
+        => Math.Round(escrowAmount * platformFeePercent, 2);
 
     /// <summary>
     /// Gom và loại trùng danh sách TransferProof từ cả Auction và SimTransfer (theo Id).
@@ -103,6 +104,7 @@ public static class SimTransferMappingHelper
         TradeTransaction trade,
         Guid currentUserId,
         bool isAdmin,
+        decimal platformFeePercent,
         string? message = null)
     {
         var isSeller = !isAdmin && trade.SellerId == currentUserId;
@@ -131,7 +133,7 @@ public static class SimTransferMappingHelper
         var canConfirmTransfer = isActiveTransfer && isBuyer && hasApprovedSellerProof;
 
         var escrowAmount = trade.Escrow?.EscrowAmount ?? 0m;
-        var platformFeeAmount = Math.Round(escrowAmount * DefaultPlatformFeePercent, 2);
+        var platformFeeAmount = CalculatePlatformFee(escrowAmount, platformFeePercent);
         var netSellerPayout = escrowAmount - platformFeeAmount;
 
         return new SimTransferDetailsDto(
@@ -153,7 +155,7 @@ public static class SimTransferMappingHelper
             Proofs: proofDtos,
             EscrowAmount: escrowAmount,
             EscrowStatus: (trade.Escrow?.EscrowStatus ?? EscrowStatus.HELD).ToString(),
-            PlatformFeePercent: DefaultPlatformFeePercent,
+            PlatformFeePercent: platformFeePercent,
             PlatformFeeAmount: platformFeeAmount,
             NetSellerPayout: netSellerPayout,
             CompletedAt: trade.TradeTransactionStatus == TradeTransactionStatus.Completed ? trade.CompletedAt : null,

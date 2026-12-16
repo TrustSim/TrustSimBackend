@@ -2,7 +2,9 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Services;
 using TrustSimBackend.Domain.Entities.Trade;
 using TrustSimBackend.Domain.Enums;
@@ -24,7 +26,6 @@ public interface ITransferProofOutboxProcessor
 public sealed class TransferProofOutboxProcessor : ITransferProofOutboxProcessor
 {
     public const int DefaultMaxAttempts = 5;
-    public static readonly TimeSpan DefaultLeaseDuration = TimeSpan.FromMinutes(2);
 
     private readonly IUnitOfWork _unitOfWork;
     private readonly IAuctionDelayQueueService _delayQueue;
@@ -34,6 +35,7 @@ public sealed class TransferProofOutboxProcessor : ITransferProofOutboxProcessor
     private readonly INotificationService _notificationService;
     private readonly ISystemClock _clock;
     private readonly ILogger<TransferProofOutboxProcessor> _logger;
+    private readonly WorkerScheduleSettings _schedules;
 
     public TransferProofOutboxProcessor(
         IUnitOfWork unitOfWork,
@@ -43,7 +45,8 @@ public sealed class TransferProofOutboxProcessor : ITransferProofOutboxProcessor
         ICloudStorageService cloudStorageService,
         INotificationService notificationService,
         ISystemClock clock,
-        ILogger<TransferProofOutboxProcessor> logger)
+        ILogger<TransferProofOutboxProcessor> logger,
+        IOptions<WorkerScheduleSettings> scheduleOptions)
     {
         _unitOfWork = unitOfWork;
         _delayQueue = delayQueue;
@@ -53,6 +56,7 @@ public sealed class TransferProofOutboxProcessor : ITransferProofOutboxProcessor
         _notificationService = notificationService;
         _clock = clock;
         _logger = logger;
+        _schedules = scheduleOptions.Value;
     }
 
     public async Task<int> ProcessNextBatchAsync(
@@ -64,7 +68,7 @@ public sealed class TransferProofOutboxProcessor : ITransferProofOutboxProcessor
         var batch = await _unitOfWork.TransferProofReviews.ClaimOutboxBatchAsync(
             workerId,
             nowUtc,
-            DefaultLeaseDuration,
+            TimeSpan.FromMinutes(_schedules.TransferProofOutboxLeaseMinutes),
             batchSize,
             cancellationToken);
 
@@ -82,7 +86,7 @@ public sealed class TransferProofOutboxProcessor : ITransferProofOutboxProcessor
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                var nextBackoff = TimeSpan.FromSeconds(Math.Min(60, 5 * Math.Pow(2, message.Attempts)));
+                var nextBackoff = TimeSpan.FromSeconds(Math.Min(_schedules.TransferProofOutboxMaxBackoffSeconds, 5 * Math.Pow(2, message.Attempts)));
                 _logger.LogWarning(
                     ex,
                     "[TransferProofOutbox] Xử lý thất bại message {MessageId} ({MessageType}, attempt {Attempt}/{Max}). Lập lịch retry hoặc chuyển manual recovery.",

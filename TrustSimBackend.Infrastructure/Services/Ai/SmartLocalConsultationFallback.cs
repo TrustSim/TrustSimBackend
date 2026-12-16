@@ -99,13 +99,16 @@ internal sealed class SmartLocalConsultationFallback
             return result;
         }
 
-        if (ContainsAny(lower, "ký quỹ", "escrow", "an toàn", "lừa đảo", "phí sàn", "đặt cọc", "bảo đảm"))
+        if (ContainsAny(
+                lower,
+                "ký quỹ", "escrow", "an toàn", "lừa đảo", "phí sàn", "đặt cọc", "tiền cọc", "cần cọc",
+                "bảo đảm", "quy định", "chính sách", "điều khoản", "hoa hồng", "thời hạn"))
         {
             await HandleEscrowAndFeesAsync(extractedPrice, userContext, result, cancellationToken);
             return result;
         }
 
-        if (ContainsAny(lower, "số dư", "nạp tiền", "ví", "sepay", "vietqr", "chuyển khoản"))
+        if (AiRouterService.IsWalletOrDepositQuery(lower) || ContainsAny(lower, "ví tiền", "trong ví", "chuyển khoản"))
         {
             await HandleWalletAndDepositAsync(extractedPrice, userContext, result, cancellationToken);
             return result;
@@ -430,6 +433,7 @@ internal sealed class SmartLocalConsultationFallback
     private async Task HandleEscrowAndFeesAsync(decimal? extractedPrice, AiUserContext ctx, FallbackExecutionResult result, CancellationToken ct)
     {
         decimal priceToCalc = extractedPrice ?? 200_000_000m;
+        var ragExec = await InvokeToolAsync("QueryFengShuiKnowledge", new { query = "quy định giao dịch thời hạn đặt cọc hoa hồng chính sách sàn" }, ctx, result, ct);
         await InvokeToolAsync("GetEscrowAndSafetyPolicy", new { }, ctx, result, ct);
         var feeExec = await InvokeToolAsync("CalculateTradeFees", new { price = priceToCalc }, ctx, result, ct);
 
@@ -441,13 +445,46 @@ internal sealed class SmartLocalConsultationFallback
         decimal netSeller = GetDec(feeRoot, "netSellerReceives");
 
         var sb = new StringBuilder();
-        sb.AppendLine("Chào bạn! Thông tin về **Chính sách Ký quỹ TrustSim Escrow & Biểu phí sàn**:\n");
+        var ragExcerpt = ExtractFirstRagContent(ragExec.ContentJson);
+        if (!string.IsNullOrWhiteSpace(ragExcerpt))
+        {
+            sb.AppendLine("**Quy định & Chính sách theo tài liệu RAG hệ thống:**");
+            sb.AppendLine(ragExcerpt);
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("Thông tin về **Chính sách Ký quỹ TrustSim Escrow & Biểu phí sàn**:\n");
         sb.AppendLine($"- **Mức giá tham chiếu:** {priceToCalc:N0} VNĐ");
-        sb.AppendLine($"- **Tỷ lệ phí sàn:** **{feeRate}** ({feeAmount:N0} VNĐ)");
-        sb.AppendLine($"- **Tiền đặt cọc giữ chân (10%):** **{depRequired:N0} VNĐ**");
+        sb.AppendLine($"- **Tỷ lệ phí sàn mặc định:** **{feeRate}** ({feeAmount:N0} VNĐ)");
+        sb.AppendLine($"- **Tiền đặt cọc tham chiếu:** **{depRequired:N0} VNĐ**");
         sb.AppendLine($"- **Người bán thực nhận:** **{netSeller:N0} VNĐ**\n");
         sb.AppendLine("Tiền giao dịch được giữ độc lập tại tài khoản ký quỹ và chỉ giải ngân khi hoàn tất sang tên chính chủ tại nhà mạng; hoàn 100% nếu có tranh chấp.");
         result.ReplyContent = sb.ToString();
+    }
+
+    private static string? ExtractFirstRagContent(string contentJson)
+    {
+        if (string.IsNullOrWhiteSpace(contentJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(contentJson);
+            if (doc.RootElement.TryGetProperty("items", out var items)
+                && items.ValueKind == JsonValueKind.Array
+                && items.GetArrayLength() > 0)
+            {
+                return GetStr(items[0], "content");
+            }
+        }
+        catch
+        {
+            // Ignore malformed RAG JSON in offline fallback rendering.
+        }
+
+        return null;
     }
 
     private async Task HandleWalletAndDepositAsync(decimal? extractedPrice, AiUserContext ctx, FallbackExecutionResult result, CancellationToken ct)

@@ -49,7 +49,8 @@ public class SimTransferReviewAndProofTests
             _mockPdfSigningService.Object,
             _mockCloudStorage.Object,
             _mockDelayQueue.Object,
-            Mock.Of<ILogger<ReviewSimTransferProofCommandHandler>>());
+            Mock.Of<ILogger<ReviewSimTransferProofCommandHandler>>(),
+            Options.Create(new PlatformFeeSettings()));
     }
 
     private static TransferProof CreateProof(
@@ -99,7 +100,8 @@ public class SimTransferReviewAndProofTests
             _mockNotification.Object,
             _mockDelayQueue.Object,
             Options.Create(new TradeDeadlineSettings()),
-            Mock.Of<ILogger<SubmitMultipleTransferProofsCommandHandler>>());
+            Mock.Of<ILogger<SubmitMultipleTransferProofsCommandHandler>>(),
+            Options.Create(new PlatformFeeSettings()));
 
         var command = new SubmitMultipleTransferProofsCommand(
             TradeId: Guid.NewGuid(),
@@ -145,7 +147,8 @@ public class SimTransferReviewAndProofTests
             _mockNotification.Object,
             _mockDelayQueue.Object,
             Options.Create(new TradeDeadlineSettings()),
-            Mock.Of<ILogger<SubmitMultipleTransferProofsCommandHandler>>());
+            Mock.Of<ILogger<SubmitMultipleTransferProofsCommandHandler>>(),
+            Options.Create(new PlatformFeeSettings()));
 
         var mockFile = new Mock<IFormFile>();
         mockFile.Setup(f => f.Length).Returns(100);
@@ -203,7 +206,8 @@ public class SimTransferReviewAndProofTests
             _mockNotification.Object,
             _mockDelayQueue.Object,
             Options.Create(new TradeDeadlineSettings()),
-            Mock.Of<ILogger<SubmitMultipleTransferProofsCommandHandler>>());
+            Mock.Of<ILogger<SubmitMultipleTransferProofsCommandHandler>>(),
+            Options.Create(new PlatformFeeSettings()));
 
         var mockFile = new Mock<IFormFile>();
         mockFile.Setup(f => f.Length).Returns(100);
@@ -263,7 +267,8 @@ public class SimTransferReviewAndProofTests
         var handler = new WithdrawTransferProofCommandHandler(
             _mockUow.Object,
             _mockDelayQueue.Object,
-            Mock.Of<ILogger<WithdrawTransferProofCommandHandler>>());
+            Mock.Of<ILogger<WithdrawTransferProofCommandHandler>>(),
+            Options.Create(new PlatformFeeSettings()));
 
         // Act
         var result = await handler.Handle(new WithdrawTransferProofCommand(proof.Id, sellerId), CancellationToken.None);

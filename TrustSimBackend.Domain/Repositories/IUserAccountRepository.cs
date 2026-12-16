@@ -20,6 +20,7 @@ public sealed record UserAuthStatusSnapshot(
 public interface IUserAccountRepository
 {
     Task<UserAccount?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<UserAccount?> GetByIdIncludingDeletedAsync(Guid id, CancellationToken cancellationToken = default);
     Task<UserAuthStatusSnapshot?> GetAuthStatusSnapshotAsync(Guid id, CancellationToken cancellationToken = default);
     Task<UserAccount?> GetByUserNameAsync(string userName, CancellationToken cancellationToken = default);
     Task<UserAccount?> GetByEmailAsync(string email, CancellationToken cancellationToken = default);

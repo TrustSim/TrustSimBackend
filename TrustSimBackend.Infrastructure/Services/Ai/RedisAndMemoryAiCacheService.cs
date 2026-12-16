@@ -4,8 +4,10 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 
 namespace TrustSimBackend.Infrastructure.Services.Ai;
 
@@ -17,7 +19,10 @@ public class RedisAndMemoryAiCacheService : IAiCacheService
     private readonly IMemoryCache _memoryCache;
     private readonly IConnectionMultiplexer? _redis;
     private readonly ILogger<RedisAndMemoryAiCacheService> _logger;
+    private readonly GeminiSettings _geminiSettings;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _semanticBucketLocks = new(StringComparer.Ordinal);
+    private const string RagCorpusVersionRedisKey = "trustsim:ai:rag:corpus_version";
+    private long _localRagCorpusVersion;
 
     private sealed class SemanticBucketEntry<T>
     {
@@ -34,10 +39,12 @@ public class RedisAndMemoryAiCacheService : IAiCacheService
 
     public RedisAndMemoryAiCacheService(
         IMemoryCache memoryCache,
+        IOptions<GeminiSettings> geminiOptions,
         ILogger<RedisAndMemoryAiCacheService> logger,
         IConnectionMultiplexer? redis = null)
     {
         _memoryCache = memoryCache;
+        _geminiSettings = geminiOptions.Value;
         _logger = logger;
         _redis = redis;
     }
@@ -75,7 +82,8 @@ public class RedisAndMemoryAiCacheService : IAiCacheService
             }
 
             // Backfill L1 for fast subsequent hits on the same instance.
-            _memoryCache.Set(key, deserialized, TimeSpan.FromMinutes(5));
+            var l1Minutes = _geminiSettings.L1MemoryCacheMinutes > 0 ? _geminiSettings.L1MemoryCacheMinutes : 5;
+            _memoryCache.Set(key, deserialized, TimeSpan.FromMinutes(l1Minutes));
             return (true, deserialized, "L2_REDIS");
         }
         catch (Exception ex)
@@ -260,5 +268,53 @@ public class RedisAndMemoryAiCacheService : IAiCacheService
 
         var parts = raw.Trim().ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         return string.Join(' ', parts);
+    }
+
+    public async Task<long> GetRagCorpusVersionAsync(CancellationToken cancellationToken = default)
+    {
+        if (_redis is not { IsConnected: true })
+        {
+            return Interlocked.Read(ref _localRagCorpusVersion);
+        }
+
+        try
+        {
+            var db = _redis.GetDatabase();
+            var raw = await db.StringGetAsync(RagCorpusVersionRedisKey);
+            if (raw.HasValue && long.TryParse(raw.ToString(), out var parsed))
+            {
+                Interlocked.Exchange(ref _localRagCorpusVersion, parsed);
+                return parsed;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[AI Cache] Failed reading RAG corpus version from Redis.");
+        }
+
+        return Interlocked.Read(ref _localRagCorpusVersion);
+    }
+
+    public async Task<long> BumpRagCorpusVersionAsync(CancellationToken cancellationToken = default)
+    {
+        var nextLocal = Interlocked.Increment(ref _localRagCorpusVersion);
+
+        if (_redis is not { IsConnected: true })
+        {
+            return nextLocal;
+        }
+
+        try
+        {
+            var db = _redis.GetDatabase();
+            var redisVersion = await db.StringIncrementAsync(RagCorpusVersionRedisKey);
+            Interlocked.Exchange(ref _localRagCorpusVersion, redisVersion);
+            return redisVersion;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "[AI Cache] Failed incrementing RAG corpus version in Redis.");
+            return nextLocal;
+        }
     }
 }

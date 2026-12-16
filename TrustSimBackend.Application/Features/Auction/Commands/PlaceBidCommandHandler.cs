@@ -1,6 +1,8 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.DTOs.Requests;
 using TrustSimBackend.Application.Features.Auction.DTOs.Responses;
 using TrustSimBackend.Application.Features.Auction.Helpers;
@@ -18,17 +20,20 @@ public class PlaceBidCommandHandler : IRequestHandler<PlaceBidCommand, BidDto>
     private readonly IRedisAuctionCacheService _redisCache;
     private readonly IAuctionRealtimeNotifier _realtimeNotifier;
     private readonly IAuctionDelayQueueService _delayQueue;
+    private readonly AuctionDefaultSettings _auctionDefaults;
 
     public PlaceBidCommandHandler(
         IUnitOfWork unitOfWork,
         IRedisAuctionCacheService redisCache,
         IAuctionRealtimeNotifier realtimeNotifier,
-        IAuctionDelayQueueService delayQueue)
+        IAuctionDelayQueueService delayQueue,
+        IOptions<AuctionDefaultSettings> auctionDefaultOptions)
     {
         _unitOfWork = unitOfWork;
         _redisCache = redisCache;
         _realtimeNotifier = realtimeNotifier;
         _delayQueue = delayQueue;
+        _auctionDefaults = auctionDefaultOptions.Value;
     }
 
     public async Task<BidDto> Handle(PlaceBidCommand request, CancellationToken cancellationToken)
@@ -39,6 +44,17 @@ public class PlaceBidCommandHandler : IRequestHandler<PlaceBidCommand, BidDto>
 
         if (participant.Status == ParticipantStatus.BANNED)
             throw new ForbiddenAccessException("Tài khoản của bạn đã bị khóa quyền tham gia trả giá.");
+
+        var wallet = participant.UserAccount?.Wallet ?? await _unitOfWork.Wallets.GetByUserIdAsync(request.UserId, cancellationToken);
+        if (wallet != null && wallet.WalletStatus == WalletStatus.LOCKED)
+        {
+            throw new BadRequestException(wallet.BuildFriendlyLockedMessage());
+        }
+
+        if (wallet != null && wallet.IsAdminFrozen)
+        {
+            throw new BadRequestException("Ví tiền của bạn đang bị quản trị viên đóng băng tạm thời. Không thể đặt giá trong thời gian này.");
+        }
 
         var bidId = Guid.NewGuid();
 
@@ -176,7 +192,7 @@ public class PlaceBidCommandHandler : IRequestHandler<PlaceBidCommand, BidDto>
         if (request.BidAmount < minRequiredPrice)
             throw new BadRequestException($"Giá trả ({request.BidAmount:N0} VNĐ) phải tối thiểu là {minRequiredPrice:N0} VNĐ.");
 
-        var maxMultiplier = rule?.MaxStepMultiplier > 0 ? rule.MaxStepMultiplier : 10;
+        var maxMultiplier = rule?.MaxStepMultiplier > 0 ? rule.MaxStepMultiplier : _auctionDefaults.DefaultMaxStepMultiplier;
         var maxAllowedPrice = auction.CurrentPrice + (maxMultiplier * minIncrement);
         if (request.BidAmount > maxAllowedPrice)
             throw new BadRequestException($"Giá trả vượt quá mức tăng tối đa cho phép ({maxAllowedPrice:N0} VNĐ).");
@@ -187,14 +203,14 @@ public class PlaceBidCommandHandler : IRequestHandler<PlaceBidCommand, BidDto>
             throw new BadRequestException("Bạn đang là người giữ mức giá cao nhất hiện tại.");
 
         // Ký quỹ lũy tiến
-        var marginRate = rule?.MarginPercentage ?? 0.10m;
+        var marginRate = rule?.MarginPercentage ?? _auctionDefaults.DefaultMarginPercentage;
         var requiredMargin = request.BidAmount * marginRate;
         var initialDeposit = rule?.DepositAmount ?? 0m;
         var deltaMargin = requiredMargin - initialDeposit;
         if (deltaMargin > 0)
         {
-            var wallet = await _unitOfWork.Wallets.GetByUserIdAsync(request.UserId, cancellationToken);
-            if (wallet == null || wallet.AvailableBalance < deltaMargin)
+            var marginWallet = await _unitOfWork.Wallets.GetByUserIdAsync(request.UserId, cancellationToken);
+            if (marginWallet == null || marginWallet.AvailableBalance < deltaMargin)
                 throw new BadRequestException($"Số dư ví không đủ đáp ứng ký quỹ {requiredMargin:N0} VNĐ (cần thêm {deltaMargin:N0} VNĐ).");
         }
 
@@ -222,7 +238,7 @@ public class PlaceBidCommandHandler : IRequestHandler<PlaceBidCommand, BidDto>
         if (rule != null && rule.ExtensionThresholdSeconds > 0)
         {
             var remainingSeconds = (auction.EndAt - DateTime.UtcNow).TotalSeconds;
-            var maxSnipeK = rule.MaxSnipeExtensionsPerParticipant > 0 ? rule.MaxSnipeExtensionsPerParticipant : 3;
+            var maxSnipeK = rule.MaxSnipeExtensionsPerParticipant > 0 ? rule.MaxSnipeExtensionsPerParticipant : _auctionDefaults.DefaultMaxSnipeExtensionsPerParticipant;
 
             if (remainingSeconds > 0 && remainingSeconds <= rule.ExtensionThresholdSeconds && participant.SnipeExtensionCount < maxSnipeK)
             {

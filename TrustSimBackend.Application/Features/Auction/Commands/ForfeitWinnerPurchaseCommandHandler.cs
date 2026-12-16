@@ -1,11 +1,14 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Helpers;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.DTOs.Requests;
 using TrustSimBackend.Application.Features.Auction.DTOs.Responses;
 using TrustSimBackend.Application.Features.Auction.Hubs;
 using TrustSimBackend.Application.Features.Auction.Services;
+using TrustSimBackend.Domain.Entities.Auctions;
 using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
@@ -19,19 +22,28 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
     private readonly INotificationService _notificationService;
     private readonly IAuctionRealtimeNotifier _realtimeNotifier;
     private readonly IAuctionDelayQueueService _delayQueue;
+    private readonly AuctionDefaultSettings _auctionDefaults;
+    private readonly ISellerListingDepositService? _sellerDepositService;
+    private readonly IRedisAuctionCacheService? _redisCache;
 
     public ForfeitWinnerPurchaseCommandHandler(
         IUnitOfWork unitOfWork,
         ILedgerService ledgerService,
         INotificationService notificationService,
         IAuctionRealtimeNotifier realtimeNotifier,
-        IAuctionDelayQueueService delayQueue)
+        IAuctionDelayQueueService delayQueue,
+        IOptions<AuctionDefaultSettings> auctionDefaultOptions,
+        ISellerListingDepositService? sellerDepositService = null,
+        IRedisAuctionCacheService? redisCache = null)
     {
         _unitOfWork = unitOfWork;
         _ledgerService = ledgerService;
         _notificationService = notificationService;
         _realtimeNotifier = realtimeNotifier;
         _delayQueue = delayQueue;
+        _auctionDefaults = auctionDefaultOptions.Value;
+        _sellerDepositService = sellerDepositService;
+        _redisCache = redisCache;
     }
 
     public async Task<AuctionResultDto> Handle(ForfeitWinnerPurchaseCommand request, CancellationToken cancellationToken)
@@ -71,7 +83,7 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
 
         if (lockedDeposits.Count > 0 && winnerWallet.LockedBalance >= totalDepositAmount)
         {
-            compensationAmount = Math.Round(totalDepositAmount * 0.50m, 2);
+            compensationAmount = Math.Round(totalDepositAmount * _auctionDefaults.SellerCompensationRate, 2);
             auctionResult.SellerCompensationAmount = compensationAmount;
             var primaryDepositId = lockedDeposits.First().Id;
 
@@ -132,6 +144,13 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
             }
         }
 
+        // Giải phóng đóng băng đấu giá cho Winner sau khi chuyển sang DEFAULTED (chỉ khi không có nghĩa vụ mua phiên khác và không đụng LOCKED/[ADMIN_FREEZE])
+        if (!await _unitOfWork.Wallets.HasActiveAuctionOrTradeObligationAsync(request.UserId, auction.Id, cancellationToken))
+        {
+            winnerWallet.RestoreFromAuctionFreeze();
+            _unitOfWork.Wallets.Update(winnerWallet);
+        }
+
         // Bắn thông báo phạt cọc cho Winner trong mọi trường hợp bùng kèo
         await _notificationService.SendNotificationAsync(
             userId: request.UserId,
@@ -154,8 +173,8 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
 
         // 4. Bộ lọc liêm chính 3 tầng GapRate & Độc lập
         var rule = auction.AuctionRule;
-        var minUniqueBidders = rule?.MinimumUniqueBiddersForRunnerUp ?? 2;
-        var maxGapRatio = rule?.MaxPriceGapRatioForRunnerUp ?? 1.50m;
+        var minUniqueBidders = rule?.MinimumUniqueBiddersForRunnerUp ?? _auctionDefaults.MinimumUniqueBiddersForRunnerUp;
+        var maxGapRatio = rule?.MaxPriceGapRatioForRunnerUp ?? _auctionDefaults.MaxPriceGapRatioForRunnerUp;
         var requireSellerApproval = rule?.RequireSellerApprovalForRunnerUp ?? true;
 
         var uniqueBiddersCount = bids.Select(b => b.ParticipantId).Distinct().Count();
@@ -163,10 +182,17 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
 
         bool isShieldingDetected = false;
         string failureReason = string.Empty;
+        AuctionParticipant? runnerUpParticipant = null;
 
-        if (auctionResult.RunnerUpParticipantId.HasValue && auctionResult.RunnerUpFinalPrice.HasValue && auctionResult.RunnerUpFinalPrice.Value > 0)
+        bool canOfferRunnerUp = auctionResult.WinType != AuctionWinType.RUNNER_UP_TAKEOVER
+            && auctionResult.RunnerUpParticipantId.HasValue
+            && auctionResult.RunnerUpParticipantId.Value != participant.Id
+            && auctionResult.RunnerUpFinalPrice.HasValue
+            && auctionResult.RunnerUpFinalPrice.Value > 0;
+
+        if (canOfferRunnerUp)
         {
-            var gapRatio = auctionResult.FinalPrice / auctionResult.RunnerUpFinalPrice.Value;
+            var gapRatio = auctionResult.FinalPrice / auctionResult.RunnerUpFinalPrice!.Value;
             auctionResult.PriceGapRatio = Math.Round(gapRatio, 2);
 
             if (uniqueBiddersCount < minUniqueBidders)
@@ -179,6 +205,32 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
                 isShieldingDetected = true;
                 failureReason = $"Phát hiện dấu hiệu Lá chắn giá: Tỷ lệ chênh lệch giá ({gapRatio:F2}x) > {maxGapRatio:F2}x.";
             }
+            else
+            {
+                runnerUpParticipant = await _unitOfWork.Auctions.GetParticipantByIdAsync(auctionResult.RunnerUpParticipantId!.Value, cancellationToken);
+                if (runnerUpParticipant == null)
+                {
+                    canOfferRunnerUp = false;
+                    failureReason = "Không tìm thấy thông tin Người về nhì hợp lệ.";
+                }
+                else
+                {
+                    var runnerUpWallet = await _unitOfWork.Wallets.GetByUserIdAsync(runnerUpParticipant.UserAccountId, cancellationToken);
+                    var runnerUpBusy = await _unitOfWork.Auctions.HasActiveBuyerCommitmentAsync(
+                        runnerUpParticipant.UserAccountId,
+                        excludeAuctionId: auction.Id,
+                        cancellationToken);
+                    if (runnerUpWallet == null || runnerUpWallet.WalletStatus != WalletStatus.ACTIVE || runnerUpBusy)
+                    {
+                        canOfferRunnerUp = false;
+                        failureReason = "Á quân hiện đang tham gia phiên đấu giá khác hoặc ví không ở trạng thái ACTIVE nên không đủ điều kiện mời mua.";
+                    }
+                }
+            }
+        }
+        else if (auctionResult.WinType == AuctionWinType.RUNNER_UP_TAKEOVER)
+        {
+            failureReason = "Á quân đã từ bỏ quyền mua SIM sau khi tiếp nhận phiên.";
         }
         else
         {
@@ -186,13 +238,15 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
         }
 
         // 5. Cây quyết định & Phát Thông báo
-        if (isShieldingDetected || !auctionResult.RunnerUpParticipantId.HasValue || !auctionResult.RunnerUpFinalPrice.HasValue)
+        if (isShieldingDetected || !canOfferRunnerUp)
         {
             auctionResult.WinnerId = null;
             auctionResult.WinType = AuctionWinType.NONE;
             auctionResult.AuctionResultStatus = isShieldingDetected ? AuctionResultStatus.INVALIDATED_SHIELDING : AuctionResultStatus.FAILED;
             auctionResult.CancelledAt = now;
-            auctionResult.CancelledReason = isShieldingDetected ? failureReason : "Winner bùng kèo và không có Runner-Up.";
+            auctionResult.CancelledReason = !string.IsNullOrWhiteSpace(failureReason)
+                ? failureReason
+                : "Winner bùng kèo và không có Runner-Up.";
             _unitOfWork.Auctions.UpdateResult(auctionResult);
 
             var sim = await _unitOfWork.SimNumbers.GetByIdAsync(auction.SimNumberId, cancellationToken);
@@ -202,35 +256,53 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
                 _unitOfWork.SimNumbers.Update(sim);
             }
 
-            // Hoàn cọc cam kết bán cho Người bán khi phiên kết thúc thất bại không có Á quân
-            if (auction.AuctionRule?.SellerDepositAmount > 0 && sellerWallet.LockedBalance >= auction.AuctionRule.SellerDepositAmount)
+            // Hoàn cọc cam kết bán cho Người bán một cách idempotent khi phiên kết thúc thất bại không có Á quân
+            var sellerDeposit = auction.AuctionRule?.SellerDepositAmount ?? 0m;
+            if (sellerDeposit > 0)
             {
-                var sellerDeposit = auction.AuctionRule.SellerDepositAmount;
-                var relJournal = await _ledgerService.PostSellerListingDepositReleaseAsync(
-                    sellerWallet.Id,
-                    sellerDeposit,
-                    auction.Id,
-                    cancellationToken);
-
-                var sellerRelTx = new AuctionTransaction
+                if (_sellerDepositService != null)
                 {
-                    Id = Guid.NewGuid(),
-                    WalletId = sellerWallet.Id,
-                    AuctionId = auction.Id,
-                    AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_RELEASED,
-                    TransactionStatus = TransactionStatus.COMPLETED,
-                    Amount = sellerDeposit,
-                    BalanceBefore = sellerWallet.AvailableBalance - sellerDeposit,
-                    BalanceAfter = sellerWallet.AvailableBalance,
-                    LedgerJournalId = relJournal.Id,
-                    JournalCode = relJournal.JournalCode,
-                    CreatedAt = now,
-                    CompletedAt = now
-                };
-                await _unitOfWork.AuctionTransactions.AddAsync(sellerRelTx, cancellationToken);
+                    await _sellerDepositService.TryReleaseSellerListingDepositAsync(
+                        sellerWallet,
+                        auction.Id,
+                        sellerDeposit,
+                        now,
+                        cancellationToken);
+                }
+                else if (sellerWallet.LockedBalance >= sellerDeposit)
+                {
+                    var relJournal = await _ledgerService.PostSellerListingDepositReleaseAsync(
+                        sellerWallet.Id,
+                        sellerDeposit,
+                        auction.Id,
+                        cancellationToken);
+
+                    var sellerRelTx = new AuctionTransaction
+                    {
+                        Id = Guid.NewGuid(),
+                        WalletId = sellerWallet.Id,
+                        AuctionId = auction.Id,
+                        AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_RELEASED,
+                        TransactionStatus = TransactionStatus.COMPLETED,
+                        Amount = sellerDeposit,
+                        BalanceBefore = sellerWallet.AvailableBalance - sellerDeposit,
+                        BalanceAfter = sellerWallet.AvailableBalance,
+                        LedgerJournalId = relJournal.Id,
+                        JournalCode = relJournal.JournalCode,
+                        CreatedAt = now,
+                        CompletedAt = now
+                    };
+                    await _unitOfWork.AuctionTransactions.AddAsync(sellerRelTx, cancellationToken);
+                }
             }
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            if (_redisCache != null)
+            {
+                await _redisCache.SyncWalletBalanceAsync(auction.AuthorId, sellerWallet.AvailableBalance, sellerWallet.LockedBalance, cancellationToken);
+                await _redisCache.SyncWalletBalanceAsync(request.UserId, winnerWallet.AvailableBalance, winnerWallet.LockedBalance, cancellationToken);
+            }
 
             // Bắn thông báo cho Seller kèm số tiền bồi thường
             if (compensationAmount > 0)
@@ -269,7 +341,7 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
         {
             var graceMinutes = rule?.PaymentGracePeriodMinutes > 0
                 ? rule.PaymentGracePeriodMinutes
-                : (rule?.PaymentGracePeriodHours > 0 ? rule.PaymentGracePeriodHours * 60 : 1440);
+                : (rule?.PaymentGracePeriodHours > 0 ? rule.PaymentGracePeriodHours : _auctionDefaults.DefaultPaymentGracePeriodHours) * 60;
             var sellerDeadline = now.AddMinutes(graceMinutes);
 
             auctionResult.WinnerId = null;
@@ -278,6 +350,12 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
             auctionResult.SellerDecisionDeadline = sellerDeadline;
             _unitOfWork.Auctions.UpdateResult(auctionResult);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+            if (_redisCache != null)
+            {
+                await _redisCache.SyncWalletBalanceAsync(auction.AuthorId, sellerWallet.AvailableBalance, sellerWallet.LockedBalance, cancellationToken);
+                await _redisCache.SyncWalletBalanceAsync(request.UserId, winnerWallet.AvailableBalance, winnerWallet.LockedBalance, cancellationToken);
+            }
 
             // Lập lịch Job timeout quyết định của Seller vào Redis Delay Queue
             await _delayQueue.EnqueueJobAsync(new AuctionDelayJob
@@ -325,7 +403,7 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
         // Nhánh tự động chuyển cho Runner-Up
         var autoGraceMinutes = rule?.PaymentGracePeriodMinutes > 0
             ? rule.PaymentGracePeriodMinutes
-            : (rule?.PaymentGracePeriodHours > 0 ? rule.PaymentGracePeriodHours * 60 : 1440);
+            : (rule?.PaymentGracePeriodHours > 0 ? rule.PaymentGracePeriodHours : _auctionDefaults.DefaultPaymentGracePeriodHours) * 60;
         var runnerUpDeadline = now.AddMinutes(autoGraceMinutes);
         auctionResult.WinnerId = null;
         auctionResult.WinType = AuctionWinType.NONE;
@@ -335,6 +413,12 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
         _unitOfWork.Auctions.UpdateResult(auctionResult);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
+        if (_redisCache != null)
+        {
+            await _redisCache.SyncWalletBalanceAsync(auction.AuthorId, sellerWallet.AvailableBalance, sellerWallet.LockedBalance, cancellationToken);
+            await _redisCache.SyncWalletBalanceAsync(request.UserId, winnerWallet.AvailableBalance, winnerWallet.LockedBalance, cancellationToken);
+        }
+
         await _delayQueue.EnqueueJobAsync(new AuctionDelayJob
         {
             AuctionId = auction.Id,
@@ -343,7 +427,7 @@ public class ForfeitWinnerPurchaseCommandHandler : IRequestHandler<ForfeitWinner
         }, cancellationToken);
 
         // Bắn thông báo mời Runner-Up thanh toán
-        var runnerUpParticipant = await _unitOfWork.Auctions.GetParticipantByIdAsync(auctionResult.RunnerUpParticipantId.Value, cancellationToken);
+        runnerUpParticipant ??= await _unitOfWork.Auctions.GetParticipantByIdAsync(auctionResult.RunnerUpParticipantId!.Value, cancellationToken);
         if (runnerUpParticipant != null)
         {
             await _notificationService.SendNotificationAsync(

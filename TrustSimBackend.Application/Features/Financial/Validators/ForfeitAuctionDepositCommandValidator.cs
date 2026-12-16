@@ -1,12 +1,16 @@
 using FluentValidation;
+using Microsoft.Extensions.Options;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Financial.DTOs.Requests;
 
 namespace TrustSimBackend.Application.Features.Financial.Validators;
 
 public class ForfeitAuctionDepositCommandValidator : AbstractValidator<ForfeitAuctionDepositCommand>
 {
-    public ForfeitAuctionDepositCommandValidator()
+    public ForfeitAuctionDepositCommandValidator(IOptions<WalletLimitSettings> walletLimitsOptions)
     {
+        var limits = walletLimitsOptions.Value;
+
         RuleFor(v => v.UserId)
             .NotEmpty().WithMessage("UserId không được để trống.");
 
@@ -15,7 +19,7 @@ public class ForfeitAuctionDepositCommandValidator : AbstractValidator<ForfeitAu
 
         RuleFor(v => v.AmountToForfeit)
             .GreaterThan(0).WithMessage("Số tiền tịch thu cọc phải lớn hơn 0 VNĐ.")
-            .LessThanOrEqualTo(10_000_000_000).WithMessage("Số tiền tịch thu cọc không vượt quá 10,000,000,000 VNĐ.")
+            .LessThanOrEqualTo(limits.MaxLedgerCommandAmount).WithMessage($"Số tiền tịch thu cọc không vượt quá {limits.MaxLedgerCommandAmount:N0} VNĐ.")
             .Must(a => a == Math.Floor(a)).WithMessage("Số tiền tịch thu cọc phải là số nguyên VNĐ.");
 
         RuleFor(v => v.ViolationReason)

@@ -2,7 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Services;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Infrastructure.Persistence;
@@ -10,27 +12,28 @@ using TrustSimBackend.Infrastructure.Persistence;
 namespace TrustSimBackend.Infrastructure.Workers.Auction;
 
 /// <summary>
-/// Worker nền chạy độc lập mỗi 15 giây để đồng bộ phiên &amp; deadline từ PostgreSQL sang Redis Delay Queue
+/// Worker nền chạy độc lập để đồng bộ phiên &amp; deadline từ PostgreSQL sang Redis Delay Queue
 /// và tự động khôi phục Redis Hot Cache cho các phiên ACTIVE bị thiếu cache (sau khi restart server/Redis).
 /// </summary>
 public sealed class AuctionDatabaseSyncWorker : BackgroundService
 {
-    private static readonly TimeSpan SyncInterval = TimeSpan.FromSeconds(15);
-
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IAuctionDelayQueueService _delayQueue;
     private readonly ILogger<AuctionDatabaseSyncWorker> _logger;
+    private readonly WorkerScheduleSettings _schedules;
     private readonly IRedisAuctionCacheService? _redisCache;
 
     public AuctionDatabaseSyncWorker(
         IServiceScopeFactory scopeFactory,
         IAuctionDelayQueueService delayQueue,
         ILogger<AuctionDatabaseSyncWorker> logger,
+        IOptions<WorkerScheduleSettings> scheduleOptions,
         IRedisAuctionCacheService? redisCache = null)
     {
         _scopeFactory = scopeFactory;
         _delayQueue = delayQueue;
         _logger = logger;
+        _schedules = scheduleOptions.Value;
         _redisCache = redisCache;
     }
 
@@ -40,7 +43,7 @@ public sealed class AuctionDatabaseSyncWorker : BackgroundService
 
         await SafeSyncAsync(isStartup: true, stoppingToken);
 
-        using var timer = new PeriodicTimer(SyncInterval);
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(_schedules.AuctionDbSyncIntervalSeconds));
         while (!stoppingToken.IsCancellationRequested && await timer.WaitForNextTickAsync(stoppingToken))
         {
             await SafeSyncAsync(isStartup: false, stoppingToken);

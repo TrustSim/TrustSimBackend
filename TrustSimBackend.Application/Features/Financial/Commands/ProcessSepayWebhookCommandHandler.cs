@@ -138,8 +138,10 @@ public class ProcessSepayWebhookCommandHandler : IRequestHandler<ProcessSepayWeb
             if (wallet.WalletStatus == WalletStatus.LOCKED)
             {
                 await _unitOfWork.RollbackTransactionAsync(cancellationToken);
-                _logger.LogWarning("[SePay Webhook] Ví '{WalletId}' đang bị LOCKED. Tạm giữ giao dịch nạp tiền để đối soát thủ công.", wallet.Id);
-                throw new BadRequestException("Ví tiền của bạn đang bị khóa toàn phần. Giao dịch nạp tiền đã được tạm giữ để đối soát an toàn.");
+                _logger.LogWarning(
+                    "[SePay Webhook] Ví '{WalletId}' đang bị LOCKED (Lý do: {Reason}). Từ chối cộng tiền tự động cho GD '{TxCode}' (SePayId={ExternalId}, Amount={Amount:N0} VNĐ) để chờ đối soát an toàn.",
+                    wallet.Id, wallet.FrozenReason ?? "N/A", transaction.TransactionCode, externalId, amountToCredit);
+                throw new BadRequestException(wallet.BuildFriendlyLockedMessage());
             }
 
             transaction.Amount = amountToCredit;

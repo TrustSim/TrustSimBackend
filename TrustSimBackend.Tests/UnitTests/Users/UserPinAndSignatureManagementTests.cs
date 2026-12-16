@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using FluentAssertions;
+using Microsoft.Extensions.Options;
 using Moq;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Users.Commands;
 using TrustSimBackend.Application.Features.Users.DTOs;
 using TrustSimBackend.Domain.Entities.Identity;
@@ -24,7 +26,7 @@ public class UserPinAndSignatureManagementTests
     public UserPinAndSignatureManagementTests()
     {
         _uow.Setup(u => u.Users).Returns(_userRepo.Object);
-        _pinService = new UserPinService(_uow.Object);
+        _pinService = new UserPinService(_uow.Object, Options.Create(new SecurityPolicySettings()));
     }
 
     [Fact]

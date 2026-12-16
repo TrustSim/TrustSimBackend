@@ -54,15 +54,12 @@ public class PdfFontValidatorService : IPdfFontValidatorService
         int totalPages;
         int embeddedCount = 0;
 
-        // 1. Kiểm tra Dictionary Font cấp thấp bằng iText7
+        // 1. Kiểm tra Dictionary Font cấp thấp bằng iText7 (bọc NonClosingStream để không phải nhân bản MemoryStream trong RAM)
         try
         {
-            using var leaveOpenStream = new MemoryStream();
-            pdfStream.CopyTo(leaveOpenStream);
-            leaveOpenStream.Position = 0;
             pdfStream.Position = 0;
-
-            using var reader = new PdfReader(leaveOpenStream);
+            using var iTextWrapper = new NonClosingStreamWrapper(pdfStream);
+            using var reader = new PdfReader(iTextWrapper);
             using var pdfDoc = new ITextPdfDocument(reader);
             totalPages = pdfDoc.GetNumberOfPages();
 
@@ -93,17 +90,13 @@ public class PdfFontValidatorService : IPdfFontValidatorService
             throw new InvalidPdfFontException($"Không thể đọc cấu trúc tệp PDF (tệp bị hỏng hoặc được đặt mật khẩu bảo vệ): {ex.Message}", ex);
         }
 
-        // 2. Kiểm tra trích xuất Unicode thực tế bằng PdfPig
+        // 2. Kiểm tra trích xuất Unicode thực tế bằng PdfPig (tái sử dụng stream gốc, không nhân bản RAM)
         bool hasReplacementChars = false;
         try
         {
             pdfStream.Position = 0;
-            using var pigStream = new MemoryStream();
-            pdfStream.CopyTo(pigStream);
-            pigStream.Position = 0;
-            pdfStream.Position = 0;
-
-            using var pigDoc = PdfPigDocument.Open(pigStream);
+            using var pigWrapper = new NonClosingStreamWrapper(pdfStream);
+            using var pigDoc = PdfPigDocument.Open(pigWrapper);
             foreach (var page in pigDoc.GetPages())
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -123,6 +116,13 @@ public class PdfFontValidatorService : IPdfFontValidatorService
         {
             _logger.LogWarning(ex, "[PdfFontAudit] Cảnh báo khi kiểm tra giải mã văn bản bằng PdfPig: {Message}", ex.Message);
             warnings.Add($"Không thể trích xuất đầy đủ lớp văn bản bằng PdfPig: {ex.Message}");
+        }
+        finally
+        {
+            if (pdfStream.CanSeek)
+            {
+                pdfStream.Position = 0;
+            }
         }
 
         if (legacyFonts.Count > 0)
@@ -276,5 +276,20 @@ public class PdfFontValidatorService : IPdfFontValidatorService
         return fontDescriptor.ContainsKey(PdfName.FontFile)
             || fontDescriptor.ContainsKey(PdfName.FontFile2)
             || fontDescriptor.ContainsKey(PdfName.FontFile3);
+    }
+
+    private sealed class NonClosingStreamWrapper(Stream inner) : Stream
+    {
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => inner.CanSeek;
+        public override bool CanWrite => false;
+        public override long Length => inner.Length;
+        public override long Position { get => inner.Position; set => inner.Position = value; }
+        public override void Flush() => inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
+        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { /* Intentionally leave inner stream open */ }
     }
 }

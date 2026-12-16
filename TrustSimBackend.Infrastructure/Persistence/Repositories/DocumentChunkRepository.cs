@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Pgvector;
 using Pgvector.EntityFrameworkCore;
 using TrustSimBackend.Domain.Entities.Ai;
+using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
 
 namespace TrustSimBackend.Infrastructure.Persistence.Repositories;
@@ -18,14 +19,26 @@ public class DocumentChunkRepository : IDocumentChunkRepository
     public async Task<DocumentChunk?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.DocumentChunks
+            .AsNoTracking()
             .Include(c => c.Document)
-            .FirstOrDefaultAsync(c => c.Id == id && c.IsActive, cancellationToken);
+            .FirstOrDefaultAsync(
+                c => c.Id == id
+                    && c.IsActive
+                    && c.Document != null
+                    && c.Document.IsActive
+                    && c.Document.Status == DocumentStatus.INDEXED,
+                cancellationToken);
     }
 
     public async Task<IReadOnlyList<DocumentChunk>> GetByDocumentIdAsync(Guid documentId, CancellationToken cancellationToken = default)
     {
         return await _context.DocumentChunks
-            .Where(c => c.DocumentId == documentId && c.IsActive)
+            .AsNoTracking()
+            .Where(c => c.DocumentId == documentId
+                && c.IsActive
+                && c.Document != null
+                && c.Document.IsActive
+                && c.Document.Status == DocumentStatus.INDEXED)
             .OrderBy(c => c.ChunkIndex)
             .ToListAsync(cancellationToken);
     }
@@ -37,11 +50,22 @@ public class DocumentChunkRepository : IDocumentChunkRepository
 
     public async Task DeleteByDocumentIdAsync(Guid documentId, CancellationToken cancellationToken = default)
     {
+        if (_context.Database.IsRelational())
+        {
+            await _context.DocumentChunks
+                .Where(c => c.DocumentId == documentId)
+                .ExecuteDeleteAsync(cancellationToken);
+            return;
+        }
+
         var chunks = await _context.DocumentChunks
             .Where(c => c.DocumentId == documentId)
             .ToListAsync(cancellationToken);
 
-        _context.DocumentChunks.RemoveRange(chunks);
+        if (chunks.Count > 0)
+        {
+            _context.DocumentChunks.RemoveRange(chunks);
+        }
     }
 
     public async Task<IReadOnlyList<(DocumentChunk Chunk, double Similarity)>> SearchSimilarChunksAsync(
@@ -53,8 +77,13 @@ public class DocumentChunkRepository : IDocumentChunkRepository
         // Sử dụng CosineDistance từ Pgvector.EntityFrameworkCore
         // Similarity = 1 - CosineDistance
         var query = _context.DocumentChunks
+            .AsNoTracking()
             .Include(c => c.Document)
-            .Where(c => c.IsActive && c.Embedding != null);
+            .Where(c => c.IsActive
+                && c.Embedding != null
+                && c.Document != null
+                && c.Document.IsActive
+                && c.Document.Status == DocumentStatus.INDEXED);
 
         var topMatches = await query
             .Select(c => new

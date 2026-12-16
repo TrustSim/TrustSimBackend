@@ -2,8 +2,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Dispute;
 using TrustSimBackend.Application.Features.Trade.Helpers;
 using TrustSimBackend.Domain.Entities.Dispute;
@@ -27,8 +29,10 @@ public static class DisputeFinancialMapping
 }
 
 public class DisputeSettlementService(TrustSimDbContext db, ICurrentUserService user, ISystemClock clock,
-    ILedgerService ledger, SellerListingDepositHelper deposits, IDisputeWorkflow workflow) : IDisputeSettlementService
+    ILedgerService ledger, SellerListingDepositHelper deposits, IDisputeWorkflow workflow, IOptions<PlatformFeeSettings> feeOptions,
+    IRedisAuctionCacheService? redisCache = null) : IDisputeSettlementService
 {
+    private decimal PlatformFeePercent => feeOptions.Value.DefaultFeePercent;
     private static readonly SemaphoreSlim TestGate = new(1, 1);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private Guid Actor => user.IsAuthenticated && user.UserId.HasValue ? user.UserId.Value
@@ -71,8 +75,9 @@ public class DisputeSettlementService(TrustSimDbContext db, ICurrentUserService 
             && (x.TransactionType == LedgerTransactionType.ESCROW_RELEASE || x.TransactionType == LedgerTransactionType.ESCROW_REFUND), ct))
             return "Khoản ký quỹ đã có chứng từ giải ngân/hoàn tiền; không thể chi lần nữa.";
         var recipient = t.Status == DisputeStatus.RESOLVED_FAVOR_BUYER ? trade.BuyerId : trade.SellerId;
-        if (!await db.Wallets.AnyAsync(x => x.UserAccountId == recipient && x.WalletStatus == WalletStatus.ACTIVE, ct))
-            return "Ví nhận tiền không tồn tại hoặc không hoạt động. Không tự mở khóa ví để giải ngân.";
+        var recipientWallet = await db.Wallets.AsNoTracking().SingleOrDefaultAsync(x => x.UserAccountId == recipient, ct);
+        if (recipientWallet == null || recipientWallet.WalletStatus == WalletStatus.LOCKED || recipientWallet.IsAdminFrozen)
+            return "Ví nhận tiền không tồn tại hoặc đang bị khóa/đóng băng bởi quản trị viên. Không tự mở khóa ví để giải ngân.";
         if (t.Status == DisputeStatus.RESOLVED_FAVOR_SELLER && (trade.SimTransfer == null
             || trade.TransferContract?.ContractStatus is not (ContractStatus.FULLY_SIGNED or ContractStatus.COMPLETED)))
             return "Chưa có tiến trình bàn giao hoặc hợp đồng đã ký đầy đủ để hoàn tất giao dịch.";
@@ -84,7 +89,7 @@ public class DisputeSettlementService(TrustSimDbContext db, ICurrentUserService 
         var h = await db.TradeDisputeHolds.AsNoTracking().SingleOrDefaultAsync(x => x.TicketId == ticketId, ct);
         var s = await db.DisputeFinancialSettlements.AsNoTracking().SingleOrDefaultAsync(x => x.TicketId == ticketId, ct);
         var action = ActionFor(t); var amount = t.TradeTransaction!.Escrow?.EscrowAmount ?? 0;
-        var fee = action == "SELLER_PAYOUT" ? Math.Round(amount * SimTransferMappingHelper.DefaultPlatformFeePercent, 2) : 0;
+        var fee = action == "SELLER_PAYOUT" ? SimTransferMappingHelper.CalculatePlatformFee(amount, PlatformFeePercent) : 0;
         var blocked = await Blocked(t, h, s, ct);
         return new(ticketId, t.Version, h?.Id, h?.Version, blocked == null, blocked, action,
             amount, fee, amount - fee, action == "SELLER_PAYOUT" ? t.TradeTransaction.SellerId : action == "BUYER_REFUND" ? t.TradeTransaction.BuyerId : null,
@@ -103,7 +108,9 @@ public class DisputeSettlementService(TrustSimDbContext db, ICurrentUserService 
             throw new BadRequestException("ADMIN cần xác nhận tình trạng bàn giao phù hợp với hành động xử lý tiền.");
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {
             ticketId, r.Action, reason, r.TransferCompletedConfirmed, r.TransferNotCompletedConfirmed }))));
+        var walletsToSyncRedis = new List<(Guid UserId, decimal AvailableBalance, decimal LockedBalance)>();
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () => {
+            walletsToSyncRedis.Clear();
             if (!db.Database.IsRelational()) await TestGate.WaitAsync(ct);
             await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
             try
@@ -134,7 +141,8 @@ public class DisputeSettlementService(TrustSimDbContext db, ICurrentUserService 
                 }
                 var recipientId = r.Action == "SELLER_PAYOUT" ? trade.SellerId : trade.BuyerId;
                 var recipient = await db.Wallets.SingleAsync(x => x.UserAccountId == recipientId, ct);
-                if (recipient.WalletStatus != WalletStatus.ACTIVE) throw new BadRequestException("Ví nhận tiền không hoạt động.");
+                if (recipient.WalletStatus == WalletStatus.LOCKED || recipient.IsAdminFrozen)
+                    throw new BadRequestException("Ví nhận tiền đang bị khóa hoặc đóng băng bởi quản trị viên.");
                 var activeOwnerships = await db.SimOwnerships.Where(x => x.SimNumberId == trade.SimNumberId && x.OwnershipStatus == OwnershipStatus.ACTIVE).ToListAsync(ct);
                 if (r.Action == "BUYER_REFUND" && activeOwnerships.Any(x => x.UserAccountId == trade.BuyerId))
                     throw new BadRequestException("SIM đã ghi nhận thuộc người mua. Cần xử lý hoàn trả SIM trước khi hoàn tiền.");
@@ -142,7 +150,7 @@ public class DisputeSettlementService(TrustSimDbContext db, ICurrentUserService 
                     throw new BadRequestException("SIM đã có chủ sở hữu khác; không thể hoàn tất giao dịch này.");
                 db.DisputeSettlementTradeId = trade.Id;
                 var now = clock.UtcNow; var amount = escrow.EscrowAmount;
-                var fee = r.Action == "SELLER_PAYOUT" ? Math.Round(amount * SimTransferMappingHelper.DefaultPlatformFeePercent, 2) : 0;
+                var fee = r.Action == "SELLER_PAYOUT" ? SimTransferMappingHelper.CalculatePlatformFee(amount, PlatformFeePercent) : 0;
                 var before = recipient.AvailableBalance;
                 var journal = r.Action == "SELLER_PAYOUT"
                     ? await ledger.PostEscrowReleaseAsync(recipient.Id, amount, fee, escrow.Id, ct)
@@ -233,6 +241,12 @@ public class DisputeSettlementService(TrustSimDbContext db, ICurrentUserService 
                         resolvedAt = t.ResolvedAt, settlement = DisputeFinancialMapping.Map(settlement) }, JsonOptions) });
                 await db.SaveChangesAsync(ct);
                 if (tx != null) await tx.CommitAsync(ct);
+
+                walletsToSyncRedis.Add((recipientId, recipient.AvailableBalance, recipient.LockedBalance));
+                if (sellerWallet != null && sellerWallet.UserAccountId != recipientId)
+                {
+                    walletsToSyncRedis.Add((sellerWallet.UserAccountId, sellerWallet.AvailableBalance, sellerWallet.LockedBalance));
+                }
             }
             catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException {
                 SqlState: "23505", ConstraintName: "ix_dispute_financial_settlements_actor_user_id_request_id" })
@@ -244,6 +258,13 @@ public class DisputeSettlementService(TrustSimDbContext db, ICurrentUserService 
             catch { if (tx != null) await tx.RollbackAsync(CancellationToken.None); db.ChangeTracker.Clear(); throw; }
             finally { db.DisputeSettlementTradeId = null; if (!db.Database.IsRelational()) TestGate.Release(); }
         });
+        if (redisCache != null)
+        {
+            foreach (var (uid, available, locked) in walletsToSyncRedis)
+            {
+                await redisCache.SyncWalletBalanceAsync(uid, available, locked, ct);
+            }
+        }
         db.ChangeTracker.Clear();
         return await workflow.DetailAsync(ticketId, true, ct);
     }

@@ -25,7 +25,7 @@ public class DocumentChunkConfiguration : IEntityTypeConfiguration<DocumentChunk
             .HasForeignKey(x => x.DocumentId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Chỉ mục HNSW cho vector cosine distance (hoặc index tra cứu document)
+        // Chỉ mục tra cứu theo DocumentId (lưu ý: vector(2048) vượt ngưỡng 2000 chiều của pgvector HNSW/IVFFlat chuẩn trên cột vector)
         builder.HasIndex(x => x.DocumentId);
     }
 }

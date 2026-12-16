@@ -12,6 +12,7 @@ using TrustSimBackend.API.Middlewares;
 using TrustSimBackend.API.Services;
 using TrustSimBackend.Application;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Hubs;
 using TrustSimBackend.Infrastructure;
 using TrustSimBackend.Infrastructure.Persistence;
@@ -65,10 +66,9 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
-var configuredCorsOrigins = builder.Configuration
-    .GetSection("Cors:AllowedOrigins")
-    .Get<string[]>()
-    ?.Where(o => !string.IsNullOrWhiteSpace(o))
+var corsSettings = builder.Configuration.GetSection(CorsSettings.SectionName).Get<CorsSettings>() ?? new CorsSettings();
+var configuredCorsOrigins = corsSettings.AllowedOrigins
+    .Where(o => !string.IsNullOrWhiteSpace(o))
     .Select(o => o.Trim().TrimEnd('/'))
     .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -94,10 +94,12 @@ builder.Services.AddCors(options =>
 });
 
 // ─── 3. Cấu hình JWT Authentication Hỗ trợ Cả Header & HttpOnly Cookie ─────────
-var jwtSecretKey = builder.Configuration["JwtSettings:SecretKey"]
-    ?? "TrustSimSuperSecretKey2026WithSufficientLengthForHMACSHA256!";
-var jwtIssuer = builder.Configuration["JwtSettings:Issuer"] ?? "TrustSimBackend";
-var jwtAudience = builder.Configuration["JwtSettings:Audience"] ?? "TrustSimClient";
+var jwtSettings = builder.Configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>()
+    ?? throw new InvalidOperationException("Thiếu section cấu hình JwtSettings.");
+if (string.IsNullOrWhiteSpace(jwtSettings.SecretKey) || jwtSettings.SecretKey.Length < 32)
+{
+    throw new InvalidOperationException("JwtSettings:SecretKey phải được cấu hình với độ dài tối thiểu 32 ký tự.");
+}
 
 builder.Services.AddAuthentication(options =>
 {
@@ -111,11 +113,11 @@ builder.Services.AddAuthentication(options =>
     options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecretKey)),
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.SecretKey)),
         ValidateIssuer = true,
-        ValidIssuer = jwtIssuer,
+        ValidIssuer = jwtSettings.Issuer,
         ValidateAudience = true,
-        ValidAudience = jwtAudience,
+        ValidAudience = jwtSettings.Audience,
         ValidateLifetime = true,
         ClockSkew = TimeSpan.Zero,
         RoleClaimType = ClaimTypes.Role,
@@ -158,10 +160,11 @@ builder.Services.AddAuthentication(options =>
 builder.Services.AddAuthorization();
 
 // ─── 3.1. Cấu hình SignalR Hub & Realtime Services ──────────────────────────────
+var signalRSettings = builder.Configuration.GetSection(SignalRSettings.SectionName).Get<SignalRSettings>() ?? new SignalRSettings();
 builder.Services.AddSignalR(options =>
 {
     options.EnableDetailedErrors = builder.Environment.IsDevelopment();
-    options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    options.KeepAliveInterval = TimeSpan.FromSeconds(signalRSettings.KeepAliveSeconds);
 });
 builder.Services.AddScoped<IAuctionRealtimeNotifier, AuctionRealtimeNotifier>();
 builder.Services.AddScoped<IChatRealtimeService, SignalRChatRealtimeService>();
@@ -245,7 +248,8 @@ if (app.Environment.IsEnvironment("Demo"))
         }))
         throw new InvalidOperationException("Demo requires a local trustsim_demo_* database and a dedicated Redis database, accessed through localhost or the Docker host gateway.");
 
-    if (seedDemo || builder.Configuration.GetValue<bool>("Demo:AutoSeed"))
+    var demoSettings = builder.Configuration.GetSection(DemoSettings.SectionName).Get<DemoSettings>() ?? new DemoSettings();
+    if (seedDemo || demoSettings.AutoSeed)
     {
         if (!Uri.TryCreate(builder.Configuration["SoftHsm:BaseUrl"], UriKind.Absolute, out var hsmUri) || !IsDemoHost(hsmUri.Host)
             || !Uri.TryCreate(builder.Configuration["Minio:Endpoint"], UriKind.Absolute, out var minioUri) || !IsDemoHost(minioUri.Host))

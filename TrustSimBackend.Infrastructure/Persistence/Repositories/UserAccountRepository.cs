@@ -29,6 +29,16 @@ public class UserAccountRepository : IUserAccountRepository
             .FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
     }
 
+    public async Task<UserAccount?> GetByIdIncludingDeletedAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return await _context.UserAccounts
+            .IgnoreQueryFilters()
+            .Include(u => u.UserProfile)
+            .Include(u => u.Wallet)
+            .Include(u => u.UserSecurityProfiles)
+            .FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
+    }
+
     public async Task<UserAuthStatusSnapshot?> GetAuthStatusSnapshotAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return await _context.UserAccounts
@@ -144,15 +154,7 @@ public class UserAccountRepository : IUserAccountRepository
             query = query.Where(u => u.Wallet != null && u.Wallet.AvailableBalance <= filter.MaxWalletBalance.Value);
         }
 
-        if (filter.FromDate.HasValue)
-        {
-            query = query.Where(u => u.CreatedDate >= filter.FromDate.Value);
-        }
-
-        if (filter.ToDate.HasValue)
-        {
-            query = query.Where(u => u.CreatedDate <= filter.ToDate.Value);
-        }
+        query = query.ApplyDateRange(u => u.CreatedDate, filter.FromDate, filter.ToDate);
 
         query = query.ApplySafeSorting(UserSortMappings.UserAccountMappings, filter.SortBy, filter.SortOrder, defaultSortExpression: u => u.CreatedDate, defaultSortOrder: SortOrder.Desc);
         return await query.ToPagedTupleAsync(filter.PageIndex, filter.PageSize, cancellationToken);

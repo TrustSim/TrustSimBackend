@@ -247,7 +247,7 @@ public class AiGuardrailService : IAiGuardrailService
                 var count = await db.StringIncrementAsync(key);
                 if (count == 1)
                 {
-                    await db.KeyExpireAsync(key, TimeSpan.FromMinutes(2));
+                    await db.KeyExpireAsync(key, TimeSpan.FromMinutes(_settings.RateLimitMemoryCacheMinutes > 0 ? _settings.RateLimitMemoryCacheMinutes : 2));
                 }
                 return count > limit;
             }
@@ -258,7 +258,7 @@ public class AiGuardrailService : IAiGuardrailService
         }
 
         var current = _memoryCache.Get<int>(key) + 1;
-        _memoryCache.Set(key, current, TimeSpan.FromMinutes(2));
+        _memoryCache.Set(key, current, TimeSpan.FromMinutes(_settings.RateLimitMemoryCacheMinutes > 0 ? _settings.RateLimitMemoryCacheMinutes : 2));
         return current > limit;
     }
 

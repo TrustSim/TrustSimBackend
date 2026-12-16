@@ -20,8 +20,26 @@ public class AdminFreezeWalletCommandHandler : IRequestHandler<AdminFreezeWallet
         var wallet = await _unitOfWork.Wallets.GetByIdAsync(request.WalletId, cancellationToken);
         if (wallet == null) throw new NotFoundException($"Không tìm thấy ví tiền với ID '{request.WalletId}'.");
 
-        wallet.WalletStatus = request.Freeze ? WalletStatus.FROZEN : WalletStatus.ACTIVE;
-        wallet.UpdatedDate = DateTime.UtcNow;
+        if (wallet.WalletStatus == WalletStatus.LOCKED)
+        {
+            throw new BadRequestException("Ví đang ở trạng thái khóa toàn phần (LOCKED). Vui lòng sử dụng chức năng Mở khóa ví sau khi kiểm toán.");
+        }
+
+        var now = DateTime.UtcNow;
+        if (request.Freeze)
+        {
+            wallet.FreezeByAdmin(utcNow: now);
+        }
+        else
+        {
+            if (wallet.WalletStatus == WalletStatus.FROZEN && !wallet.IsAdminFrozen)
+            {
+                throw new BadRequestException("Ví này hiện chỉ đang đóng băng tạm thời theo phiên đấu giá/chờ thanh toán, không ở trạng thái đóng băng thủ công ([ADMIN_FREEZE]).");
+            }
+
+            var hasActiveObligation = await _unitOfWork.Wallets.HasActiveAuctionOrTradeObligationAsync(wallet.UserAccountId, cancellationToken);
+            wallet.UnfreezeByAdmin(hasActiveObligation, now);
+        }
 
         _unitOfWork.Wallets.Update(wallet);
         await _unitOfWork.SaveChangesAsync(cancellationToken);

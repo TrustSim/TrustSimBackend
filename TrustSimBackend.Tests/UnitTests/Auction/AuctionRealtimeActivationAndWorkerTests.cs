@@ -3,9 +3,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Commands;
 using TrustSimBackend.Application.Features.Auction.DTOs.Requests;
 using TrustSimBackend.Application.Features.Auction.Hubs;
@@ -243,7 +245,8 @@ public class AuctionRealtimeActivationAndWorkerTests
             mockUow.Object,
             mockRedis.Object,
             mockNotifier.Object,
-            mockDelayQueue.Object);
+            mockDelayQueue.Object,
+            Options.Create(new AuctionDefaultSettings()));
 
         var bidDto = await handler.Handle(
             new PlaceBidCommand(105_000_000m, auction.Id, participant.UserAccountId),
@@ -299,7 +302,8 @@ public class AuctionRealtimeActivationAndWorkerTests
             mockUow.Object,
             mockRedis.Object,
             Mock.Of<IAuctionRealtimeNotifier>(),
-            Mock.Of<IAuctionDelayQueueService>());
+            Mock.Of<IAuctionDelayQueueService>(),
+            Options.Create(new AuctionDefaultSettings()));
 
         var act = async () => await handler.Handle(
             new PlaceBidCommand(105_000_000m, auction.Id, participant.UserAccountId),
@@ -323,7 +327,9 @@ public class AuctionRealtimeActivationAndWorkerTests
         var mockLedger = new Mock<ILedgerService>();
         var mockDelayQueue = new Mock<IAuctionDelayQueueService>();
         var mockRedis = new Mock<IRedisAuctionCacheService>();
-        var depositHelper = new SellerListingDepositHelper(NullLogger<SellerListingDepositHelper>.Instance);
+        var depositHelper = new SellerListingDepositHelper(
+            NullLogger<SellerListingDepositHelper>.Instance,
+            Options.Create(new AuctionDefaultSettings()));
 
         mockRedis.Setup(r => r.ActivateAuctionInCacheAsync(auction.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
@@ -397,6 +403,7 @@ public class AuctionRealtimeActivationAndWorkerTests
             sp.GetRequiredService<IServiceScopeFactory>(),
             delayQueue,
             NullLogger<AuctionDatabaseSyncWorker>.Instance,
+            Options.Create(new WorkerScheduleSettings()),
             mockRedis.Object);
 
         await worker.SyncDatabaseAuctionsToDelayQueueAsync(isStartup: true, CancellationToken.None);
@@ -470,9 +477,10 @@ public class AuctionRealtimeActivationAndWorkerTests
             Mock.Of<IAuctionRealtimeNotifier>(),
             mockLedger.Object,
             Mock.Of<IAuctionDelayQueueService>(),
-            new SellerListingDepositHelper(NullLogger<SellerListingDepositHelper>.Instance),
+            new SellerListingDepositHelper(NullLogger<SellerListingDepositHelper>.Instance, Options.Create(new AuctionDefaultSettings())),
             sp.GetRequiredService<IServiceScopeFactory>(),
             NullLogger<AuctionEndJobHandler>.Instance,
+            Options.Create(new AuctionDefaultSettings()),
             mockRedis.Object);
 
         // Giả lập AuctionBidPersistenceWorker xả bid cuối xuống DB chậm hơn 150ms
@@ -550,7 +558,8 @@ public class AuctionRealtimeActivationAndWorkerTests
             mockUow.Object,
             mockRedis.Object,
             mockNotifier.Object,
-            Mock.Of<IAuctionDelayQueueService>());
+            Mock.Of<IAuctionDelayQueueService>(),
+            Options.Create(new AuctionDefaultSettings()));
 
         var result = await handler.Handle(
             new PlaceBidCommand(105_000_000m, auction.Id, participant.UserAccountId),
@@ -612,6 +621,7 @@ public class AuctionRealtimeActivationAndWorkerTests
             sp.GetRequiredService<IServiceScopeFactory>(),
             freshQueue,
             NullLogger<AuctionDatabaseSyncWorker>.Instance,
+            Options.Create(new WorkerScheduleSettings()),
             mockRedis.Object);
 
         await worker.SyncDatabaseAuctionsToDelayQueueAsync(isStartup: false, CancellationToken.None);

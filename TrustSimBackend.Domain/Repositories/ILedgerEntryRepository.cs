@@ -19,6 +19,13 @@ public interface ILedgerEntryRepository
         long fromSequence = 1,
         int limit = 10000,
         CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<LedgerEntry>> GetBatchAfterSequenceAsync(
+        long afterSequence,
+        int batchSize,
+        CancellationToken cancellationToken = default);
+    Task<(decimal AvailableBalance, decimal LockedBalance)> GetCalculatedWalletBalanceAsync(
+        Guid walletId,
+        CancellationToken cancellationToken = default);
     Task<long> GetTotalCountAsync(CancellationToken cancellationToken = default);
     Task AddAsync(LedgerEntry entry, CancellationToken cancellationToken = default);
     Task AddRangeAsync(IEnumerable<LedgerEntry> entries, CancellationToken cancellationToken = default);

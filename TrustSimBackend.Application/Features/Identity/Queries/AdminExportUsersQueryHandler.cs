@@ -37,7 +37,7 @@ public class AdminExportUsersQueryHandler : IRequestHandler<AdminExportUsersQuer
             IdentityNumber = u.UserProfile?.IdentityNumber ?? string.Empty,
             Role = u.Role.ToString(),
             VerificationStatus = u.UserProfile?.VerificationStatus.ToString() ?? "UNVERIFIED",
-            IsActive = u.IsDeleted ? "Đã khóa" : "Hoạt động",
+            IsActive = (!u.IsActive || u.IsDeleted) ? "Đã khóa" : "Hoạt động",
             AvailableBalance = u.Wallet?.AvailableBalance ?? 0m,
             LockedBalance = u.Wallet?.LockedBalance ?? 0m,
             CreatedDate = u.CreatedDate.ToString("yyyy-MM-dd HH:mm:ss")

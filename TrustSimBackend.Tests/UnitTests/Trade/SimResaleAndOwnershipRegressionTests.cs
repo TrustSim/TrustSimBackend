@@ -68,7 +68,7 @@ public class SimResaleAndOwnershipRegressionTests
 
     private static CreateAuctionCommandHandler BuildCreateAuctionHandler(IUnitOfWork uow)
     {
-        var factory = new AuctionFactory([new EnglishAuctionStrategy()]);
+        var factory = new AuctionFactory([new EnglishAuctionStrategy(Options.Create(new AuctionDefaultSettings()))]);
         var notifier = new Mock<IAuctionRealtimeNotifier>();
         var delayQueue = new Mock<IAuctionDelayQueueService>();
         var ledger = new Mock<ILedgerService>();

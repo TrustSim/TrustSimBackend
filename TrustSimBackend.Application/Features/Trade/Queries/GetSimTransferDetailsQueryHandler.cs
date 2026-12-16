@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using MediatR;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 using TrustSimBackend.Application.Features.Trade.DTOs.Responses;
 using TrustSimBackend.Application.Features.Trade.Helpers;
@@ -24,19 +26,22 @@ public class GetSimTransferDetailsQueryHandler :
     private readonly IPdfSigningService _pdfSigningService;
     private readonly ICloudStorageService _cloudStorageService;
     private readonly ILogger<GetSimTransferDetailsQueryHandler> _logger;
+    private readonly PlatformFeeSettings _feeSettings;
 
     public GetSimTransferDetailsQueryHandler(
         IUnitOfWork unitOfWork,
         IPdfContractService pdfContractService,
         IPdfSigningService pdfSigningService,
         ICloudStorageService cloudStorageService,
-        ILogger<GetSimTransferDetailsQueryHandler> logger)
+        ILogger<GetSimTransferDetailsQueryHandler> logger,
+        IOptions<PlatformFeeSettings> feeOptions)
     {
         _unitOfWork = unitOfWork;
         _pdfContractService = pdfContractService;
         _pdfSigningService = pdfSigningService;
         _cloudStorageService = cloudStorageService;
         _logger = logger;
+        _feeSettings = feeOptions.Value;
     }
 
     public async Task<SimTransferDetailsDto> Handle(GetSimTransferDetailsQuery request, CancellationToken cancellationToken)
@@ -187,6 +192,7 @@ public class GetSimTransferDetailsQueryHandler :
             trade,
             userId,
             isStaffViewer,
+            platformFeePercent: _feeSettings.DefaultFeePercent,
             message: "Lấy thông tin tiến trình bàn giao SIM thành công.");
     }
 }

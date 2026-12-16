@@ -2,16 +2,21 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Alerts;
 using TrustSimBackend.Infrastructure.Services;
 
 namespace TrustSimBackend.Infrastructure.Workers.Auction;
 
-public class AuctionAlertWorker(IServiceScopeFactory scopes, IOptions<AuctionAlertSettings> options, ILogger<AuctionAlertWorker> logger) : BackgroundService
+public class AuctionAlertWorker(
+    IServiceScopeFactory scopes,
+    IOptions<AuctionAlertSettings> options,
+    IOptions<WorkerScheduleSettings> scheduleOptions,
+    ILogger<AuctionAlertWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(scheduleOptions.Value.AuctionAlertPollSeconds));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
@@ -29,12 +34,15 @@ public class AuctionAlertWorker(IServiceScopeFactory scopes, IOptions<AuctionAle
     }
 }
 
-public class AuctionAlertRealtimeWorker(IServiceScopeFactory scopes, IOptions<AuctionAlertSettings> options,
+public class AuctionAlertRealtimeWorker(
+    IServiceScopeFactory scopes,
+    IOptions<AuctionAlertSettings> options,
+    IOptions<WorkerScheduleSettings> scheduleOptions,
     ILogger<AuctionAlertRealtimeWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(scheduleOptions.Value.AuctionAlertPollSeconds));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try

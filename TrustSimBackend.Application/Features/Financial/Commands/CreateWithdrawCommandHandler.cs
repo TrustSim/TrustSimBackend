@@ -1,6 +1,8 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Financial.DTOs.Requests;
 using TrustSimBackend.Application.Features.Financial.DTOs.Responses;
 using TrustSimBackend.Domain.Entities.Financial;
@@ -18,22 +20,28 @@ public class CreateWithdrawCommandHandler : IRequestHandler<CreateWithdrawComman
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILedgerService _ledgerService;
     private readonly IMockBankPayoutGatewayService _mockBankPayoutGatewayService;
+    private readonly WalletLimitSettings _walletLimits;
+    private readonly IRedisAuctionCacheService? _redisCache;
 
     public CreateWithdrawCommandHandler(
         IUnitOfWork unitOfWork,
         ILedgerService ledgerService,
-        IMockBankPayoutGatewayService mockBankPayoutGatewayService)
+        IMockBankPayoutGatewayService mockBankPayoutGatewayService,
+        IOptions<WalletLimitSettings> walletLimitsOptions,
+        IRedisAuctionCacheService? redisCache = null)
     {
         _unitOfWork = unitOfWork;
         _ledgerService = ledgerService;
         _mockBankPayoutGatewayService = mockBankPayoutGatewayService;
+        _walletLimits = walletLimitsOptions.Value;
+        _redisCache = redisCache;
     }
 
     public async Task<WalletTransactionDto> Handle(CreateWithdrawCommand request, CancellationToken cancellationToken)
     {
-        if (request.Amount < 50_000)
+        if (request.Amount < _walletLimits.MinWithdrawAmount)
         {
-            throw new BadRequestException("Số tiền rút tối thiểu là 50.000 VNĐ.");
+            throw new BadRequestException($"Số tiền rút tối thiểu là {_walletLimits.MinWithdrawAmount:N0} VNĐ.");
         }
 
         var wallet = await _unitOfWork.Wallets.GetByUserIdAsync(request.UserId, cancellationToken);
@@ -42,9 +50,14 @@ public class CreateWithdrawCommandHandler : IRequestHandler<CreateWithdrawComman
             throw new NotFoundException($"Không tìm thấy ví tiền của người dùng ID '{request.UserId}'.");
         }
 
+        if (wallet.WalletStatus == WalletStatus.LOCKED)
+        {
+            throw new BadRequestException(wallet.BuildFriendlyLockedMessage());
+        }
+
         if (wallet.WalletStatus != WalletStatus.ACTIVE)
         {
-            throw new BadRequestException("Ví tiền của bạn đang bị khóa hoặc đóng băng. Không thể rút tiền.");
+            throw new BadRequestException("Ví tiền của bạn đang bị đóng băng trong quá trình đấu giá/giao dịch. Không thể rút tiền.");
         }
 
         var idempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
@@ -180,6 +193,11 @@ public class CreateWithdrawCommandHandler : IRequestHandler<CreateWithdrawComman
         await _unitOfWork.WalletTransactions.AddAsync(transaction, cancellationToken);
         await _unitOfWork.PaymentIntents.AddAsync(paymentIntent, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+        if (_redisCache != null)
+        {
+            await _redisCache.SyncWalletBalanceAsync(request.UserId, wallet.AvailableBalance, wallet.LockedBalance, cancellationToken);
+        }
 
         return new WalletTransactionDto
         {

@@ -67,15 +67,7 @@ public class DisputeTicketRepository : IDisputeTicketRepository
                 (d.Complainant != null && d.Complainant.UserProfile != null && d.Complainant.UserProfile.FullName.ToLower().Contains(kw)));
         }
 
-        if (filter.FromDate.HasValue)
-        {
-            query = query.Where(d => d.CreatedDate >= filter.FromDate.Value);
-        }
-
-        if (filter.ToDate.HasValue)
-        {
-            query = query.Where(d => d.CreatedDate <= filter.ToDate.Value);
-        }
+        query = query.ApplyDateRange(d => d.CreatedDate, filter.FromDate, filter.ToDate);
 
         query = query.ApplySafeSorting(SystemSortMappings.DisputeMappings, filter.SortBy, filter.SortOrder, defaultSortExpression: d => d.CreatedDate, defaultSortOrder: SortOrder.Desc);
         return await query.ToPagedTupleAsync(filter.PageIndex, filter.PageSize, cancellationToken);

@@ -104,10 +104,10 @@ public class SimsController : BaseApiController
     }
 
     /// <summary>
-    /// [Admin] Lấy danh sách toàn bộ kho SIM hệ thống (Có phân trang và lọc đa tiêu chí theo Nhà mạng, Danh mục, Khoảng giá, Sắp xếp).
+    /// [Admin/Consultant] Lấy danh sách toàn bộ kho SIM hệ thống (Có phân trang và lọc đa tiêu chí theo Nhà mạng, Danh mục, Khoảng giá, Sắp xếp).
     /// </summary>
     [HttpGet("admin")]
-    [Authorize(Roles = "ADMIN")]
+    [Authorize(Roles = "ADMIN,CONSULTANT")]
     [ProducesResponseType(typeof(ApiResponse<PagedResult<SimListItemDto>>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
@@ -220,9 +220,10 @@ public class SimsController : BaseApiController
     }
 
     /// <summary>
-    /// Xuất danh sách SIM số đẹp theo bộ lọc ra file Excel (.xlsx)
+    /// [Admin] Xuất danh sách SIM số đẹp theo bộ lọc ra file Excel (.xlsx)
     /// </summary>
     [HttpGet("export")]
+    [Authorize(Roles = "ADMIN")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> Export([FromQuery] AdminSimsQueryFilter filter)
     {
@@ -235,6 +236,7 @@ public class SimsController : BaseApiController
     /// Tải file Excel mẫu (.xlsx) để chuẩn bị dữ liệu import danh sách SIM
     /// </summary>
     [HttpGet("import-template")]
+    [Authorize]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetImportTemplate()
     {

@@ -1,5 +1,7 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.System.DTOs.Requests;
 using TrustSimBackend.Domain.Entities.System;
 using TrustSimBackend.Domain.Filters;
@@ -11,18 +13,21 @@ public class BroadcastNotificationCommandHandler : IRequestHandler<BroadcastNoti
 {
     private readonly IBulkDataService _bulkDataService;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly QueryLimitSettings _queryLimits;
 
     public BroadcastNotificationCommandHandler(
         IBulkDataService bulkDataService,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IOptions<QueryLimitSettings> queryLimitsOptions)
     {
         _bulkDataService = bulkDataService;
         _unitOfWork = unitOfWork;
+        _queryLimits = queryLimitsOptions.Value;
     }
 
     public async Task<int> Handle(BroadcastNotificationCommand request, CancellationToken cancellationToken)
     {
-        const int pageSize = 5000;
+        var pageSize = _queryLimits.BroadcastNotificationBatchSize;
         var pageIndex = 1;
         var totalSent = 0;
         var trimmedTitle = request.Title.Trim();

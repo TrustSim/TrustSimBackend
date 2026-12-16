@@ -366,6 +366,30 @@ public class AuctionRepository : IAuctionRepository
             .AnyAsync(p => p.Auction!.StartAt < endAt && p.Auction.EndAt > startAt, cancellationToken);
     }
 
+    public async Task<bool> HasActiveBuyerCommitmentAsync(Guid userId, Guid? excludeAuctionId = null, CancellationToken cancellationToken = default)
+    {
+        var hasActiveOrScheduledParticipation = await _context.AuctionParticipants
+            .AnyAsync(p => p.UserAccountId == userId
+                && (p.Status == ParticipantStatus.REGISTERED || p.Status == ParticipantStatus.DEPOSIT_PAID)
+                && p.Auction != null
+                && (!excludeAuctionId.HasValue || p.AuctionId != excludeAuctionId.Value)
+                && (p.Auction.AuctionStatus == AuctionStatus.SCHEDULE || p.Auction.AuctionStatus == AuctionStatus.ACTIVE),
+                cancellationToken);
+        if (hasActiveOrScheduledParticipation) return true;
+
+        return await _context.AuctionResults
+            .AnyAsync(r => (!excludeAuctionId.HasValue || r.AuctionId != excludeAuctionId.Value)
+                && (
+                    (r.AuctionResultStatus == AuctionResultStatus.PENDING_PAYMENT
+                        && r.Winner != null
+                        && r.Winner.UserAccountId == userId)
+                    || (r.AuctionResultStatus == AuctionResultStatus.RUNNER_UP_PENDING
+                        && r.RunnerUpParticipant != null
+                        && r.RunnerUpParticipant.UserAccountId == userId)
+                ),
+                cancellationToken);
+    }
+
     public async Task AddParticipantAsync(AuctionParticipant participant, CancellationToken cancellationToken = default)
     {
         await _context.AuctionParticipants.AddAsync(participant, cancellationToken);
@@ -374,6 +398,11 @@ public class AuctionRepository : IAuctionRepository
     public void UpdateParticipant(AuctionParticipant participant)
     {
         _context.AuctionParticipants.Update(participant);
+    }
+
+    public async Task AddDepositAsync(AuctionDeposit deposit, CancellationToken cancellationToken = default)
+    {
+        await _context.AuctionDeposits.AddAsync(deposit, cancellationToken);
     }
 
     public async Task<AuctionResult?> GetResultByAuctionIdAsync(Guid auctionId, CancellationToken cancellationToken = default)

@@ -22,6 +22,7 @@ public sealed class DutchPriceDropJobHandler : IAuctionDelayJobHandler
     private readonly SellerListingDepositHelper _depositHelper;
     private readonly IRedisAuctionCacheService? _redisCache;
     private readonly INotificationService? _notificationService;
+    private readonly IAuctionSettlementScopeFactory? _settlementScopes;
 
     public DutchPriceDropJobHandler(
         TrustSimDbContext context,
@@ -30,7 +31,8 @@ public sealed class DutchPriceDropJobHandler : IAuctionDelayJobHandler
         IAuctionDelayQueueService delayQueue,
         SellerListingDepositHelper depositHelper,
         IRedisAuctionCacheService? redisCache = null,
-        INotificationService? notificationService = null)
+        INotificationService? notificationService = null,
+        IAuctionSettlementScopeFactory? settlementScopes = null)
     {
         _context = context;
         _realtimeNotifier = realtimeNotifier;
@@ -39,66 +41,110 @@ public sealed class DutchPriceDropJobHandler : IAuctionDelayJobHandler
         _depositHelper = depositHelper;
         _redisCache = redisCache;
         _notificationService = notificationService;
+        _settlementScopes = settlementScopes;
     }
 
     public bool CanHandle(string jobType) => jobType == AuctionDelayJobTypes.DUTCH_PRICE_DROP;
 
     public async Task HandleAsync(AuctionDelayJob job, CancellationToken cancellationToken)
     {
-        var auction = await _context.Auctions
-            .Include(a => a.AuctionRule)
-            .Include(a => a.SimNumber)
-            .Include(a => a.Participants)
-                .ThenInclude(p => p.Deposits)
-            .Include(a => a.Participants)
-                .ThenInclude(p => p.UserAccount)
-                    .ThenInclude(u => u!.Wallet)
-            .FirstOrDefaultAsync(a => a.Id == job.AuctionId, cancellationToken);
+        var hasCommitted = false;
+        var isClosedUnsold = false;
+        decimal newCurrentPrice = 0m;
+        long lockVersion = 0;
+        float interval = 60f;
+        double elapsed = 0;
+        int cycles = 0;
+        DateTime startAt = DateTime.UtcNow;
+        string auctionCode = string.Empty;
+        string? phoneNumber = null;
+        Guid authorId = Guid.Empty;
+        var refundedParticipants = new List<(Guid UserId, decimal Amount)>();
 
-        if (auction == null || auction.AuctionStatus != AuctionStatus.ACTIVE || auction.AuctionRule == null)
+        await using (var scope = await _settlementScopes.BeginOptionalAsync(job.AuctionId, cancellationToken))
         {
-            return;
+            var auction = await _context.Auctions
+                .Include(a => a.AuctionRule)
+                .Include(a => a.SimNumber)
+                .Include(a => a.Participants)
+                    .ThenInclude(p => p.Deposits)
+                .Include(a => a.Participants)
+                    .ThenInclude(p => p.UserAccount)
+                        .ThenInclude(u => u!.Wallet)
+                .FirstOrDefaultAsync(a => a.Id == job.AuctionId, cancellationToken);
+
+            if (auction == null || auction.AuctionStatus != AuctionStatus.ACTIVE || auction.AuctionRule == null)
+            {
+                return;
+            }
+
+            var rule = auction.AuctionRule;
+            interval = rule.DutchDecreaseIntervalSeconds > 0 ? rule.DutchDecreaseIntervalSeconds : 60;
+            var now = DateTime.UtcNow;
+            startAt = auction.StartAt;
+            elapsed = (now - startAt).TotalSeconds;
+            cycles = Math.Max(0, (int)(elapsed / interval));
+            var calculatedPrice = auction.StartingPrice - (cycles * rule.DutchDecreaseAmount);
+            newCurrentPrice = Math.Max(calculatedPrice, auction.ReservePrice);
+
+            auction.CurrentPrice = newCurrentPrice;
+            auction.LockVersion++;
+            lockVersion = auction.LockVersion;
+            auctionCode = auction.AuctionCode;
+            phoneNumber = auction.SimNumber?.PhoneNumber;
+            authorId = auction.AuthorId;
+
+            // Kiểm tra nếu chạm giá sàn và hết thời gian mà không ai mua
+            if (newCurrentPrice <= auction.ReservePrice && (now - auction.EndAt).TotalSeconds >= 0)
+            {
+                isClosedUnsold = true;
+                refundedParticipants = await PrepareUnsoldDutchAuctionClosureAsync(auction, now, cancellationToken);
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+            if (scope != null) await scope.CommitAsync(cancellationToken);
+            hasCommitted = true;
         }
 
-        var rule = auction.AuctionRule;
-        var interval = rule.DutchDecreaseIntervalSeconds > 0 ? rule.DutchDecreaseIntervalSeconds : 60;
-        var now = DateTime.UtcNow;
-        var elapsed = (now - auction.StartAt).TotalSeconds;
-        var cycles = Math.Max(0, (int)(elapsed / interval));
-        var calculatedPrice = auction.StartingPrice - (cycles * rule.DutchDecreaseAmount);
-        var newCurrentPrice = Math.Max(calculatedPrice, auction.ReservePrice);
+        if (!hasCommitted) return;
 
-        auction.CurrentPrice = newCurrentPrice;
-        auction.LockVersion++;
-
-        // Kiểm tra nếu chạm giá sàn và hết thời gian mà không ai mua
-        if (newCurrentPrice <= auction.ReservePrice && (now - auction.EndAt).TotalSeconds >= 0)
+        if (isClosedUnsold)
         {
-            await CloseUnsoldDutchAuctionAsync(auction, now, cancellationToken);
+            await SendUnsoldDutchPostCommitAsync(
+                job.AuctionId,
+                auctionCode,
+                phoneNumber,
+                authorId,
+                newCurrentPrice,
+                refundedParticipants,
+                cancellationToken);
             return;
         }
-
-        await _context.SaveChangesAsync(cancellationToken);
 
         if (_redisCache != null)
         {
-            await _redisCache.UpdateAuctionPriceInCacheAsync(auction.Id, newCurrentPrice, auction.LockVersion, cancellationToken);
+            await _redisCache.UpdateAuctionPriceInCacheAsync(job.AuctionId, newCurrentPrice, lockVersion, cancellationToken);
         }
 
         var nextDropInSeconds = (int)Math.Max(0, ((cycles + 1) * interval) - elapsed);
-        await _realtimeNotifier.NotifyPriceDropAsync(auction.Id, newCurrentPrice, nextDropInSeconds, cancellationToken);
+        await _realtimeNotifier.NotifyPriceDropAsync(job.AuctionId, newCurrentPrice, nextDropInSeconds, cancellationToken);
 
-        var nextDropAt = auction.StartAt.AddSeconds((cycles + 1) * interval);
+        var nextDropAt = startAt.AddSeconds((cycles + 1) * interval);
         await _delayQueue.EnqueueJobAsync(new AuctionDelayJob
         {
-            AuctionId = auction.Id,
+            AuctionId = job.AuctionId,
             JobType = AuctionDelayJobTypes.DUTCH_PRICE_DROP,
             ExecuteAt = nextDropAt
         }, cancellationToken);
     }
 
-    private async Task CloseUnsoldDutchAuctionAsync(AuctionEntity auction, DateTime now, CancellationToken cancellationToken)
+    private async Task<List<(Guid UserId, decimal Amount)>> PrepareUnsoldDutchAuctionClosureAsync(
+        AuctionEntity auction,
+        DateTime now,
+        CancellationToken cancellationToken)
     {
+        var refunds = new List<(Guid UserId, decimal Amount)>();
+
         auction.AuctionStatus = AuctionStatus.END;
         auction.IsActive = false;
 
@@ -155,24 +201,12 @@ public sealed class DutchPriceDropJobHandler : IAuctionDelayJobHandler
                     CompletedAt = now
                 };
                 await _context.AuctionTransactions.AddAsync(refundTx, cancellationToken);
-
-                if (_notificationService != null)
-                {
-                    await _notificationService.SendNotificationAsync(
-                        userId: participant.UserAccountId,
-                        type: NotificationType.AUCTION_DEPOSIT_REFUNDED,
-                        title: $"ℹ️ Hoàn tiền cọc phiên {auction.AuctionCode}",
-                        content: $"Phiên đấu giá SIM {auction.SimNumber?.PhoneNumber} kết thúc không có người mua. Tiền cọc {deposit.DepositAmount:N0} VNĐ của bạn đã được hoàn trả về ví khả dụng.",
-                        referenceType: "Auction",
-                        referenceId: auction.Id,
-                        sendEmail: true,
-                        cancellationToken: cancellationToken);
-                }
+                refunds.Add((participant.UserAccountId, deposit.DepositAmount));
             }
 
-            if (wallet != null)
+            if (wallet != null && !await SellerListingDepositHelper.HasActiveBuyerFreezeObligationAsync(_context, participant.UserAccountId, auction.Id, cancellationToken))
             {
-                wallet.WalletStatus = WalletStatus.ACTIVE;
+                wallet.RestoreFromAuctionFreeze();
             }
         }
 
@@ -189,34 +223,57 @@ public sealed class DutchPriceDropJobHandler : IAuctionDelayJobHandler
                 cancellationToken);
         }
 
-        await _context.SaveChangesAsync(cancellationToken);
+        return refunds;
+    }
 
+    private async Task SendUnsoldDutchPostCommitAsync(
+        Guid auctionId,
+        string auctionCode,
+        string? phoneNumber,
+        Guid authorId,
+        decimal currentPrice,
+        List<(Guid UserId, decimal Amount)> refundedParticipants,
+        CancellationToken cancellationToken)
+    {
         if (_redisCache != null)
         {
-            await _redisCache.EvictAuctionCacheWithTtlAsync(auction.Id, TimeSpan.FromHours(24), cancellationToken);
+            await _redisCache.EvictAuctionCacheWithTtlAsync(auctionId, TimeSpan.FromHours(24), cancellationToken);
         }
 
         await _realtimeNotifier.NotifyAuctionStatusChangedAsync(
-            auction.Id,
+            auctionId,
             AuctionStatus.END.ToString(),
             null,
-            auction.CurrentPrice,
+            currentPrice,
             cancellationToken);
 
         await _realtimeNotifier.NotifyAuctionFailedAsync(
-            auction.Id,
+            auctionId,
             "Phiên đấu giá Hà Lan đã chạm giá sàn mà không có người mua.",
             cancellationToken);
 
         if (_notificationService != null)
         {
+            foreach (var (userId, amount) in refundedParticipants)
+            {
+                await _notificationService.SendNotificationAsync(
+                    userId: userId,
+                    type: NotificationType.AUCTION_DEPOSIT_REFUNDED,
+                    title: $"ℹ️ Hoàn tiền cọc phiên {auctionCode}",
+                    content: $"Phiên đấu giá SIM {phoneNumber} kết thúc không có người mua. Tiền cọc {amount:N0} VNĐ của bạn đã được hoàn trả về ví khả dụng.",
+                    referenceType: "Auction",
+                    referenceId: auctionId,
+                    sendEmail: true,
+                    cancellationToken: cancellationToken);
+            }
+
             await _notificationService.SendNotificationAsync(
-                userId: auction.AuthorId,
+                userId: authorId,
                 type: NotificationType.AUCTION_FAILED,
-                title: $"ℹ️ Phiên đấu giá SIM {auction.SimNumber?.PhoneNumber} kết thúc thất bại",
-                content: $"Phiên đấu giá Hà Lan {auction.AuctionCode} đã kết thúc mà không có người mua. SIM đã được chuyển về trạng thái Sẵn sàng.",
+                title: $"ℹ️ Phiên đấu giá SIM {phoneNumber} kết thúc thất bại",
+                content: $"Phiên đấu giá Hà Lan {auctionCode} đã kết thúc mà không có người mua. SIM đã được chuyển về trạng thái Sẵn sàng.",
                 referenceType: "Auction",
-                referenceId: auction.Id,
+                referenceId: auctionId,
                 sendEmail: true,
                 cancellationToken: cancellationToken);
         }

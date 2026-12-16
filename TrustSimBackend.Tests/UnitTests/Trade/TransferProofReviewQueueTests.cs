@@ -254,6 +254,7 @@ public class TransferProofReviewQueueTests
             new Mock<ICloudStorageService>().Object,
             delayMock.Object,
             NullLogger<ReviewSimTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             Options.Create(new TransferProofReviewSettings { EnforceStrictVersionAndAssignment = true }),
             clock);
 
@@ -290,7 +291,7 @@ public class TransferProofReviewQueueTests
         var settings = Options.Create(new TransferProofReviewSettings { EnforceStrictVersionAndAssignment = true });
 
         var withdrawHandler = new WithdrawTransferProofCommandHandler(
-            uow, delayMock.Object, NullLogger<WithdrawTransferProofCommandHandler>.Instance, notifMock.Object, settings, clock);
+            uow, delayMock.Object, NullLogger<WithdrawTransferProofCommandHandler>.Instance, Options.Create(new PlatformFeeSettings()), notifMock.Object, settings, clock);
 
         // 1. Người Bán withdraw thành công dù proof đang có assignee (version 2 -> 3); side effect đi qua durable outbox (không gọi trực tiếp trong HTTP request!)
         var withdrawResult = await withdrawHandler.Handle(
@@ -313,6 +314,7 @@ public class TransferProofReviewQueueTests
             new Mock<ICloudStorageService>().Object,
             new Mock<IAuctionDelayQueueService>().Object,
             NullLogger<ReviewSimTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             settings,
             clock);
 
@@ -348,6 +350,7 @@ public class TransferProofReviewQueueTests
             uow,
             delayMock.Object,
             NullLogger<WithdrawTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             notificationService: null,
             Options.Create(new TransferProofReviewSettings { EnforceStrictVersionAndAssignment = true }),
             clock);
@@ -411,7 +414,7 @@ public class TransferProofReviewQueueTests
 
         await using var ctx = CreateInMemoryContext(dbName);
         var uow = BuildInMemoryUow(ctx);
-        var queryHandler = new TransferProofReviewQueryHandlers(uow, clock);
+        var queryHandler = new TransferProofReviewQueryHandlers(uow, clock, Options.Create(new QueryLimitSettings()));
 
         // UNASSIGNED -> chỉ TRD-Q1
         var unassigned = await queryHandler.Handle(new GetTransferProofReviewQueueQuery("UNASSIGNED", staffA, false, true), CancellationToken.None);
@@ -526,7 +529,7 @@ public class TransferProofReviewQueueTests
         var uow = BuildInMemoryUow(ctx);
         var processor = new TransferProofOutboxProcessor(
             uow, delayMock.Object, pdfContractMock.Object, pdfSignMock.Object, cloudMock.Object, notifMock.Object, clock,
-            NullLogger<TransferProofOutboxProcessor>.Instance);
+            NullLogger<TransferProofOutboxProcessor>.Instance, Options.Create(new WorkerScheduleSettings()));
 
         // Lần 1: Upload PDF lỗi -> message về PENDING với Attempts = 1 và NextAttemptAtUtc > now
         (await processor.ProcessNextBatchAsync("worker-1")).Should().Be(1);
@@ -635,6 +638,7 @@ public class TransferProofReviewQueueTests
             new Mock<ICloudStorageService>().Object,
             new Mock<IAuctionDelayQueueService>().Object,
             NullLogger<ConfirmSimTransferCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             Options.Create(new TransferProofReviewSettings { EnforceStrictVersionAndAssignment = true }),
             clock);
 
@@ -679,7 +683,7 @@ public class TransferProofReviewQueueTests
             uow, new Mock<ILedgerService>().Object, new Mock<INotificationService>().Object,
             new Mock<IPdfContractService>().Object, new Mock<IPdfSigningService>().Object,
             new Mock<ICloudStorageService>().Object, new Mock<IAuctionDelayQueueService>().Object,
-            NullLogger<ReviewSimTransferProofCommandHandler>.Instance, settings, clock);
+            NullLogger<ReviewSimTransferProofCommandHandler>.Instance, Options.Create(new PlatformFeeSettings()), settings, clock);
 
         Func<Task> staleReview = async () => await reviewHandler.Handle(
             new ReviewSimTransferProofCommand(proofId, consultantId, IsApproved: true, null, ExpectedVersion: 2, IsAdmin: false, IsConsultant: true),
@@ -691,7 +695,7 @@ public class TransferProofReviewQueueTests
         // 2. Stale withdraw sau khi COMPLETED/CANCELLED -> 409 kèm snapshot REDACTED (không trả 400 và không lộ tên nhân viên!)
         var withdrawHandler = new WithdrawTransferProofCommandHandler(
             uow, new Mock<IAuctionDelayQueueService>().Object, NullLogger<WithdrawTransferProofCommandHandler>.Instance,
-            null, settings, clock);
+            Options.Create(new PlatformFeeSettings()), null, settings, clock);
 
         Func<Task> staleWithdraw = async () => await withdrawHandler.Handle(
             new WithdrawTransferProofCommand(proofId, sellerId, ExpectedVersion: 2),

@@ -91,9 +91,10 @@ public class CarriersController : BaseApiController
     }
 
     /// <summary>
-    /// Xuất danh sách nhà mạng ra file Excel (.xlsx)
+    /// [Admin] Xuất danh sách nhà mạng ra file Excel (.xlsx)
     /// </summary>
     [HttpGet("export")]
+    [Authorize(Roles = "ADMIN")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> Export()
     {
@@ -102,9 +103,10 @@ public class CarriersController : BaseApiController
     }
 
     /// <summary>
-    /// Tải file Excel mẫu (.xlsx) để import nhà mạng
+    /// [Admin] Tải file Excel mẫu (.xlsx) để import nhà mạng
     /// </summary>
     [HttpGet("import-template")]
+    [Authorize(Roles = "ADMIN")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetImportTemplate()
     {

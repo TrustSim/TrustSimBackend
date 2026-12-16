@@ -18,13 +18,14 @@ public class DocumentsController : BaseApiController
     // ─────────────────────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Lấy danh sách tài liệu / quy chế sàn / chính sách (Công khai, hỗ trợ lọc, tìm kiếm, phân trang)
+    /// Lấy danh sách tài liệu / quy chế sàn / chính sách (Công khai, hỗ trợ lọc, tìm kiếm, phân trang).
+    /// Người dùng chưa xác thực hoặc không phải Admin chỉ xem được tài liệu đang kích hoạt và đã INDEXED.
     /// </summary>
     [HttpGet]
     [ProducesResponseType(typeof(ApiResponse<PagedResult<DocumentDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAll([FromQuery] DocumentQueryFilter filter)
     {
-        var result = await Mediator.Send(new GetDocumentsQuery(filter));
+        var result = await Mediator.Send(new GetDocumentsQuery(filter, IncludeInternalDetails: IsAdmin));
         return HandlePagedResult(result, "Lấy danh sách văn bản thành công.");
     }
 
@@ -68,16 +69,17 @@ public class DocumentsController : BaseApiController
     }
 
     /// <summary>
-    /// [Admin] Xóa (xóa mềm) tài liệu / chính sách
+    /// [Admin] Xóa cứng tài liệu / chính sách cùng toàn bộ vector chunks liên quan
     /// </summary>
     [HttpDelete("{id:guid}")]
     [Authorize(Roles = "ADMIN,Admin")]
     [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete([FromRoute] Guid id)
     {
         var result = await Mediator.Send(new DeleteDocumentCommand(id));
-        return Ok(ApiResponse<bool>.SuccessResult(result, "Xóa văn bản thành công."));
+        return Ok(ApiResponse<bool>.SuccessResult(result, "Xóa cứng văn bản và toàn bộ dữ liệu RAG liên quan thành công."));
     }
 
     /// <summary>
@@ -117,11 +119,13 @@ public class DocumentsController : BaseApiController
     }
 
     /// <summary>
-    /// [Admin] Tải lên trực tiếp tệp tài liệu (PDF, TXT, MD, DOCX, CSV) để chạy RAG Ingestion Pipeline
+    /// [Admin] Tải lên trực tiếp tệp tài liệu (PDF, TXT, MD, DOCX, CSV, HTML) để chạy RAG Ingestion Pipeline
     /// </summary>
     [HttpPost("ai/upload")]
     [Authorize(Roles = "ADMIN,Admin")]
     [Consumes("multipart/form-data")]
+    [RequestSizeLimit(52_428_800)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 52_428_800)]
     [ProducesResponseType(typeof(ApiResponse<IngestDocumentResponseDto>), StatusCodes.Status202Accepted)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status403Forbidden)]
@@ -138,12 +142,33 @@ public class DocumentsController : BaseApiController
         }
 
         var command = new UploadDocumentCommand(
-            request.DocumentName ?? Path.GetFileNameWithoutExtension(request.File.FileName),
+            string.IsNullOrWhiteSpace(request.DocumentName)
+                ? Path.GetFileNameWithoutExtension(request.File.FileName)
+                : request.DocumentName.Trim(),
             request.File,
             request.DocumentType);
 
         var result = await Mediator.Send(command);
         return Accepted(ApiResponse<IngestDocumentResponseDto>.SuccessResult(result, $"Tệp '{request.File.FileName}' đã được tiếp nhận và đang trích xuất RAG Embeddings trong nền."));
+    }
+
+    /// <summary>
+    /// [Admin] Nạp lại (Re-ingest) tài liệu URL đã tồn tại (ví dụ sau khi FAILED hoặc vừa tạo từ metadata)
+    /// </summary>
+    [HttpPost("ai/{id:guid}/reingest")]
+    [Authorize(Roles = "ADMIN,Admin")]
+    [ProducesResponseType(typeof(ApiResponse<IngestDocumentResponseDto>), StatusCodes.Status202Accepted)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ReingestDocument([FromRoute] Guid id)
+    {
+        if (!IsAdmin)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse<object>.FailureResult("Yêu cầu quyền Quản trị viên (ADMIN) để nạp lại tài liệu RAG."));
+        }
+
+        var result = await Mediator.Send(new ReingestDocumentCommand(id));
+        return Accepted(ApiResponse<IngestDocumentResponseDto>.SuccessResult(result, "Yêu cầu nạp lại tài liệu RAG đã được đưa vào hàng đợi xử lý nền."));
     }
 
     /// <summary>
@@ -170,6 +195,8 @@ public class DocumentsController : BaseApiController
     [HttpPost("pdf/verify-fonts")]
     [Authorize]
     [Consumes("multipart/form-data")]
+    [RequestSizeLimit(52_428_800)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 52_428_800)]
     [ProducesResponseType(typeof(ApiResponse<PdfFontAuditResultDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> VerifyPdfFonts(IFormFile file, CancellationToken cancellationToken)

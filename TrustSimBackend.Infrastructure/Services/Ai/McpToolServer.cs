@@ -291,18 +291,27 @@ public class McpToolServer : IMcpToolServer
 
             CreateTool(
                 name: "QueryFengShuiKnowledge",
-                description: "Truy vấn kho tri thức RAG phong thủy ngũ hành, can chi và cẩm nang số học từ TrustSim. CHỈ gọi khi người dùng hỏi về kiến thức phong thủy, hợp mệnh, ý nghĩa đuôi số.",
+                description: "Truy vấn kho tài liệu RAG chính thức của sàn TrustSim gồm: quy định giao dịch, chính sách đặt cọc, biểu phí/hoa hồng, điều khoản sàn, cẩm nang định giá, nghiên cứu thị trường và kiến thức phong thủy. LUÔN gọi khi người dùng hỏi về quy định, chính sách, thời hạn giao dịch, hoa hồng, định giá, kiến thức thị trường hoặc phong thủy.",
                 schema: new
                 {
                     type = "object",
                     properties = new
                     {
-                        query = new { type = "string", description = "Câu hỏi hoặc từ khóa tìm kiếm phong thủy" }
+                        query = new { type = "string", description = "Câu hỏi hoặc từ khóa tìm kiếm trong kho tài liệu RAG của TrustSim" }
                     },
                     required = new[] { "query" }
                 },
                 permission: McpToolPermissionLevel.Anonymous,
-                intents: new[] { AiIntentType.FengShuiAndBirthYear, AiIntentType.SimSearch, AiIntentType.GeneralConsultation },
+                intents: new[]
+                {
+                    AiIntentType.FengShuiAndBirthYear,
+                    AiIntentType.EscrowAndPolicy,
+                    AiIntentType.MarketBenchmark,
+                    AiIntentType.SimValuation,
+                    AiIntentType.Auction,
+                    AiIntentType.SimSearch,
+                    AiIntentType.GeneralConsultation
+                },
                 handler: ExecuteQueryFengShuiKnowledgeAsync),
 
             CreateTool(
@@ -374,7 +383,7 @@ public class McpToolServer : IMcpToolServer
 
             CreateTool(
                 name: "GetEscrowAndSafetyPolicy",
-                description: "Giải thích quy trình giao dịch đảm bảo (Escrow), giữ tiền an toàn 100% và bảo vệ người mua trên TrustSim.",
+                description: "Giải thích luồng quy trình giao dịch đảm bảo (Escrow) mặc định trên TrustSim. Lưu ý: nếu khách hỏi quy định cụ thể mới nhất (thời hạn giao dịch, đặt cọc, % hoa hồng, điều khoản), hãy gọi thêm QueryFengShuiKnowledge để tra cứu tài liệu chính sách RAG cập nhật.",
                 schema: new { type = "object", properties = new { } },
                 permission: McpToolPermissionLevel.Anonymous,
                 intents: new[] { AiIntentType.EscrowAndPolicy, AiIntentType.Auction, AiIntentType.GeneralConsultation },
@@ -801,15 +810,15 @@ public class McpToolServer : IMcpToolServer
 
         if (docs.Count == 0 && chunkIds.Count > 0)
         {
-            docs.Add("Cẩm nang Phong Thủy & Số Học TrustSim");
+            docs.Add("Tài liệu tri thức hệ thống TrustSim");
         }
 
         return new McpToolExecutionResult
         {
             ContentJson = json,
             Summary = chunkIds.Count > 0
-                ? $"Đã tra cứu {chunkIds.Count} đoạn tri thức phong thủy RAG từ cẩm nang TrustSim"
-                : "Đã tra cứu kho tri thức phong thủy TrustSim",
+                ? $"Đã tra cứu {chunkIds.Count} đoạn tài liệu RAG từ kho tri thức TrustSim"
+                : "Đã tra cứu kho tài liệu RAG TrustSim",
             ReferencedChunkIds = chunkIds,
             ReferencedDocuments = docs
         };

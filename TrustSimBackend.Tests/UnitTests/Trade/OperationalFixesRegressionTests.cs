@@ -114,6 +114,7 @@ public class OperationalFixesRegressionTests : IDisposable
             Mock.Of<ICloudStorageService>(),
             Mock.Of<IAuctionDelayQueueService>(),
             NullLogger<ReviewSimTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             Options.Create(new TransferProofReviewSettings
             {
                 SlaHours = 24,
@@ -142,6 +143,7 @@ public class OperationalFixesRegressionTests : IDisposable
             Mock.Of<ICloudStorageService>(),
             Mock.Of<IAuctionDelayQueueService>(),
             NullLogger<ReviewSimTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             Options.Create(new TransferProofReviewSettings { EnforceStrictVersionAndAssignment = false }));
 
         await Assert.ThrowsAsync<BadRequestException>(() => handler.Handle(
@@ -161,6 +163,7 @@ public class OperationalFixesRegressionTests : IDisposable
             Mock.Of<ICloudStorageService>(),
             Mock.Of<IAuctionDelayQueueService>(),
             NullLogger<ReviewSimTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             Options.Create(new TransferProofReviewSettings { EnforceStrictVersionAndAssignment = true }));
 
         await Assert.ThrowsAsync<BadRequestException>(() => handler.Handle(
@@ -231,7 +234,7 @@ public class OperationalFixesRegressionTests : IDisposable
         var mockUow = new Mock<IUnitOfWork> { DefaultValue = DefaultValue.Mock };
         mockUow.Setup(u => u.TradeTransactions.GetByIdAsync(tradeId, It.IsAny<CancellationToken>())).ReturnsAsync(trade);
 
-        var pdfContractService = new PdfContractService(mockUow.Object, Mock.Of<ICloudStorageService>());
+        var pdfContractService = new PdfContractService(mockUow.Object, Mock.Of<ICloudStorageService>(), Options.Create(new PlatformFeeSettings()));
 
         // 1. Tạo snapshot gốc trước khi các bên ký -> KHÔNG được gắn TrustSimVisualSignaturesEmbedded = true
         var rawPdfBytes = await pdfContractService.GenerateRawPdfBytesAsync(tradeId, isAutoEnforced: false, CancellationToken.None);
@@ -276,14 +279,14 @@ public class OperationalFixesRegressionTests : IDisposable
 
         Directory.CreateDirectory(_tempCertDir);
         var certPath = Path.Combine(_tempCertDir, "platform_test.pfx");
-        var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        var sigOptions = Options.Create(new DigitalSignatureSettings
         {
-            ["DigitalSignature:CertPath"] = certPath,
-            ["DigitalSignature:CertPassword"] = "TestPass2026!",
-            ["DigitalSignature:TsaUrl"] = "http://127.0.0.1:1/unreachable-tsa"
-        }).Build();
+            CertPath = certPath,
+            CertPassword = "TestPass2026!",
+            TsaUrl = "http://127.0.0.1:1/unreachable-tsa"
+        });
 
-        var pdfSigner = new PdfSigningService(NullLogger<PdfSigningService>.Instance, cfg);
+        var pdfSigner = new PdfSigningService(NullLogger<PdfSigningService>.Instance, sigOptions);
         var padesResult = await pdfSigner.SignPdfPadesAsync(
             rawPdfBytes,
             "Niêm phong PAdES hợp đồng chuyển nhượng SIM",
@@ -585,7 +588,8 @@ public class OperationalFixesRegressionTests : IDisposable
             Mock.Of<IPdfContractService>(),
             Mock.Of<IPdfSigningService>(),
             mockStorage.Object,
-            NullLogger<GetSimTransferDetailsQueryHandler>.Instance);
+            NullLogger<GetSimTransferDetailsQueryHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()));
         var imageHandler = new GetTransferProofImageContentQueryHandler(mockUow.Object, mockStorage.Object);
         var reviewHandler = new ReviewSimTransferProofCommandHandler(
             mockUow.Object,
@@ -596,6 +600,7 @@ public class OperationalFixesRegressionTests : IDisposable
             mockStorage.Object,
             Mock.Of<IAuctionDelayQueueService>(),
             NullLogger<ReviewSimTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             Options.Create(new TransferProofReviewSettings { EnforceStrictVersionAndAssignment = false }));
 
         // 1. Chưa Claim -> Consultant bị từ chối xem chi tiết, xem ảnh và duyệt
@@ -753,20 +758,22 @@ public class OperationalFixesRegressionTests : IDisposable
             .ReturnsAsync((new byte[] { 7, 8, 9 }, "image/jpeg"));
 
         var reviewSettings = Options.Create(new TransferProofReviewSettings { SlaHours = 24, EnforceStrictVersionAndAssignment = false });
+        var feeOptions = Options.Create(new PlatformFeeSettings());
         var assignmentHandler = new TransferProofReviewAssignmentHandlers(
             uow.Object, clockMock.Object, reviewSettings, NullLogger<TransferProofReviewAssignmentHandlers>.Instance);
-        var queueHandler = new TransferProofReviewQueryHandlers(uow.Object, clockMock.Object);
+        var queueHandler = new TransferProofReviewQueryHandlers(uow.Object, clockMock.Object, Options.Create(new QueryLimitSettings()));
         var detailsHandler = new GetSimTransferDetailsQueryHandler(
-            uow.Object, Mock.Of<IPdfContractService>(), Mock.Of<IPdfSigningService>(), storageMock.Object, NullLogger<GetSimTransferDetailsQueryHandler>.Instance);
+            uow.Object, Mock.Of<IPdfContractService>(), Mock.Of<IPdfSigningService>(), storageMock.Object, NullLogger<GetSimTransferDetailsQueryHandler>.Instance, feeOptions);
         var imageHandler = new GetTransferProofImageContentQueryHandler(uow.Object, storageMock.Object);
         var reviewHandler = new ReviewSimTransferProofCommandHandler(
             uow.Object, Mock.Of<ILedgerService>(), Mock.Of<INotificationService>(),
             Mock.Of<IPdfContractService>(), Mock.Of<IPdfSigningService>(), storageMock.Object,
-            Mock.Of<IAuctionDelayQueueService>(), NullLogger<ReviewSimTransferProofCommandHandler>.Instance, reviewSettings, clockMock.Object);
+            Mock.Of<IAuctionDelayQueueService>(), NullLogger<ReviewSimTransferProofCommandHandler>.Instance, feeOptions, reviewSettings, clockMock.Object);
         var submitHandler = new SubmitMultipleTransferProofsCommandHandler(
             uow.Object, storageMock.Object, Mock.Of<INotificationService>(),
             Mock.Of<IAuctionDelayQueueService>(), Options.Create(new TradeDeadlineSettings { LiquidationSigningDeadlineHours = 72 }),
-            NullLogger<SubmitMultipleTransferProofsCommandHandler>.Instance, reviewSettings, clockMock.Object);
+            NullLogger<SubmitMultipleTransferProofsCommandHandler>.Instance,
+            feeOptions, reviewSettings, clockMock.Object);
 
         // 1. Nhân viên A claim phiên thông qua proof đầu tiên của Người bán
         var claimed = await assignmentHandler.Handle(

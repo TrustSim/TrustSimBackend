@@ -58,7 +58,8 @@ public class SimTransferProofAndReviewTests
             _mockNotification.Object,
             _mockDelayQueue.Object,
             Options.Create(new TradeDeadlineSettings { LiquidationSigningDeadlineHours = 72 }),
-            NullLogger<SubmitMultipleTransferProofsCommandHandler>.Instance);
+            NullLogger<SubmitMultipleTransferProofsCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()));
     }
 
     private WithdrawTransferProofCommandHandler CreateWithdrawHandler(IUnitOfWork? uow = null)
@@ -66,7 +67,8 @@ public class SimTransferProofAndReviewTests
         return new WithdrawTransferProofCommandHandler(
             uow ?? _mockUow.Object,
             _mockDelayQueue.Object,
-            NullLogger<WithdrawTransferProofCommandHandler>.Instance);
+            NullLogger<WithdrawTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()));
     }
 
     private ReviewSimTransferProofCommandHandler CreateReviewHandler()
@@ -79,7 +81,8 @@ public class SimTransferProofAndReviewTests
             _mockPdfSigningService.Object,
             _mockCloudStorage.Object,
             _mockDelayQueue.Object,
-            NullLogger<ReviewSimTransferProofCommandHandler>.Instance);
+            NullLogger<ReviewSimTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()));
     }
 
     private static IFormFile CreateFakeFormFile(string fileName = "proof.jpg", int size = 256)
@@ -888,7 +891,8 @@ public class SimTransferProofAndReviewTests
             _mockPdfContractService.Object,
             _mockPdfSigningService.Object,
             _mockCloudStorage.Object,
-            NullLogger<GetSimTransferDetailsQueryHandler>.Instance);
+            NullLogger<GetSimTransferDetailsQueryHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()));
 
         // Act
         var buyerView = await handler.Handle(new GetSimTransferDetailsQuery(tradeId, buyerId, IsAdmin: false), CancellationToken.None);

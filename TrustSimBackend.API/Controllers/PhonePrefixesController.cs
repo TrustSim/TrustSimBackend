@@ -85,9 +85,10 @@ public class PhonePrefixesController : BaseApiController
     }
 
     /// <summary>
-    /// Xuất danh sách đầu số ra file Excel (.xlsx)
+    /// [Admin] Xuất danh sách đầu số ra file Excel (.xlsx)
     /// </summary>
     [HttpGet("export")]
+    [Authorize(Roles = "ADMIN")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> Export([FromQuery] Guid? carrierId)
     {
@@ -96,9 +97,10 @@ public class PhonePrefixesController : BaseApiController
     }
 
     /// <summary>
-    /// Tải file Excel mẫu (.xlsx) để import đầu số
+    /// [Admin] Tải file Excel mẫu (.xlsx) để import đầu số
     /// </summary>
     [HttpGet("import-template")]
+    [Authorize(Roles = "ADMIN")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetImportTemplate()
     {

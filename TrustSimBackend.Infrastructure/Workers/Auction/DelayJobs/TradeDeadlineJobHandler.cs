@@ -2,9 +2,12 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Services;
+using TrustSimBackend.Application.Features.Trade.Helpers;
 using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Entities.Sim;
 using TrustSimBackend.Domain.Enums;
@@ -26,27 +29,33 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
     private readonly IPdfContractService? _pdfContractService;
     private readonly IPdfSigningService? _pdfSigningService;
     private readonly ICloudStorageService? _cloudStorageService;
+    private readonly IAuctionSettlementScopeFactory? _settlementScopes;
+    private readonly PlatformFeeSettings _feeSettings;
 
     public TradeDeadlineJobHandler(
         TrustSimDbContext context,
         ILedgerService ledgerService,
         SellerListingDepositHelper depositHelper,
         ILogger<TradeDeadlineJobHandler> logger,
+        IOptions<PlatformFeeSettings> feeOptions,
         IConnectionMultiplexer? redis = null,
         INotificationService? notificationService = null,
         IPdfContractService? pdfContractService = null,
         IPdfSigningService? pdfSigningService = null,
-        ICloudStorageService? cloudStorageService = null)
+        ICloudStorageService? cloudStorageService = null,
+        IAuctionSettlementScopeFactory? settlementScopes = null)
     {
         _context = context;
         _ledgerService = ledgerService;
         _depositHelper = depositHelper;
         _logger = logger;
+        _feeSettings = feeOptions.Value;
         _redis = redis;
         _notificationService = notificationService;
         _pdfContractService = pdfContractService;
         _pdfSigningService = pdfSigningService;
         _cloudStorageService = cloudStorageService;
+        _settlementScopes = settlementScopes;
     }
 
     public bool CanHandle(string jobType)
@@ -65,38 +74,85 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
     private async Task HandleSigningDeadlineAsync(AuctionDelayJob job, CancellationToken cancellationToken)
     {
         Guid.TryParse(job.ExtraData, out var tradeId);
-        var trade = await _context.TradeTransactions
-            .Include(t => t.TransferContract)
-                .ThenInclude(c => c!.DigitalSignatures)
-            .Include(t => t.SimNumber)
-            .Include(t => t.Escrow)
-            .Include(t => t.Buyer)
-                .ThenInclude(b => b!.Wallet)
-            .Include(t => t.Seller)
-                .ThenInclude(s => s!.Wallet)
-            .Include(t => t.Auction)
-                .ThenInclude(a => a!.AuctionRule)
-            .FirstOrDefaultAsync(t => (tradeId != Guid.Empty && t.Id == tradeId) || (tradeId == Guid.Empty && t.AuctionId == job.AuctionId), cancellationToken);
+        Guid? autoEnforceSellerId = null;
+        Guid? autoEnforceTradeId = null;
+        string? autoEnforcePhoneNumber = null;
 
-        if (trade == null || trade.TransferContract == null || trade.TransferContract.ContractStatus == ContractStatus.FULLY_SIGNED)
+        await using (var scope = await _settlementScopes.BeginOptionalAsync(job.AuctionId, cancellationToken))
         {
-            return;
+            var trade = await _context.TradeTransactions
+                .Include(t => t.TransferContract)
+                    .ThenInclude(c => c!.DigitalSignatures)
+                .Include(t => t.SimNumber)
+                .Include(t => t.Escrow)
+                .Include(t => t.Buyer)
+                    .ThenInclude(b => b!.Wallet)
+                .Include(t => t.Seller)
+                    .ThenInclude(s => s!.Wallet)
+                .Include(t => t.Auction)
+                    .ThenInclude(a => a!.AuctionRule)
+                .FirstOrDefaultAsync(t => (tradeId != Guid.Empty && t.Id == tradeId) || (tradeId == Guid.Empty && t.AuctionId == job.AuctionId), cancellationToken);
+
+            if (trade == null || trade.TransferContract == null || trade.TransferContract.ContractStatus == ContractStatus.FULLY_SIGNED)
+            {
+                return;
+            }
+
+            var buyerSig = trade.TransferContract.DigitalSignatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.BUYER);
+            var sellerSig = trade.TransferContract.DigitalSignatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
+
+            // Kịch bản 1: Người mua ĐÃ ký, Người bán KHÔNG ký -> Kích hoạt Cưỡng chế Ủy quyền
+            if (buyerSig != null && sellerSig == null)
+            {
+                _logger.LogWarning("[PostAuctionWorker] ⚖️ Hết hạn ký: Seller {SellerId} không ký hợp đồng. Kích hoạt Cưỡng chế Ủy quyền!", trade.SellerId);
+                autoEnforceSellerId = trade.SellerId;
+                autoEnforceTradeId = trade.Id;
+                autoEnforcePhoneNumber = trade.SimNumber?.PhoneNumber;
+            }
+            // Kịch bản 2: Người mua KHÔNG ký -> Hủy giao dịch, hoàn cọc Seller
+            else if (buyerSig == null)
+            {
+                _logger.LogWarning("[PostAuctionWorker] ❌ Hết hạn ký: Buyer {BuyerId} không ký hợp đồng. Hủy giao dịch!", trade.BuyerId);
+
+                trade.TradeTransactionStatus = TradeTransactionStatus.Cancelled_SigningTimeout;
+                trade.CancelledAt = DateTime.UtcNow;
+                trade.CancelledReason = "Người mua không hoàn tất ký hợp đồng điện tử trong thời hạn quy định.";
+
+                if (trade.TransferContract != null)
+                {
+                    trade.TransferContract.ContractStatus = ContractStatus.DRAFT;
+                }
+
+                if (trade.SimNumber != null)
+                {
+                    trade.SimNumber.SimStatus = SimStatus.AVAILABLE;
+                }
+
+                if (trade.Seller?.Wallet != null && trade.Auction?.AuctionRule != null)
+                {
+                    await _depositHelper.TryReleaseSellerListingDepositAsync(
+                        _context,
+                        _ledgerService,
+                        trade.Seller.Wallet,
+                        trade.AuctionId,
+                        trade.Auction.AuctionRule.SellerDepositAmount,
+                        DateTime.UtcNow,
+                        cancellationToken);
+                }
+
+                await _context.SaveChangesAsync(cancellationToken);
+                if (scope != null) await scope.CommitAsync(cancellationToken);
+            }
         }
 
-        var buyerSig = trade.TransferContract.DigitalSignatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.BUYER);
-        var sellerSig = trade.TransferContract.DigitalSignatures.FirstOrDefault(s => s.SignatureRole == SignatureRole.SELLER);
-
-        // Kịch bản 1: Người mua ĐÃ ký, Người bán KHÔNG ký -> Kích hoạt Cưỡng chế Ủy quyền
-        if (buyerSig != null && sellerSig == null)
+        if (autoEnforceTradeId.HasValue && autoEnforceSellerId.HasValue)
         {
-            _logger.LogWarning("[PostAuctionWorker] ⚖️ Hết hạn ký: Seller {SellerId} không ký hợp đồng. Kích hoạt Cưỡng chế Ủy quyền!", trade.SellerId);
-
             if (_redis != null && _redis.IsConnected)
             {
                 var db = _redis.GetDatabase();
                 await db.StreamAddAsync("stream:contracts:sign", new NameValueEntry[]
                 {
-                    new("tradeId", trade.Id.ToString()),
+                    new("tradeId", autoEnforceTradeId.Value.ToString()),
                     new("isAutoEnforced", "true")
                 });
             }
@@ -104,48 +160,15 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
             if (_notificationService != null)
             {
                 await _notificationService.SendNotificationAsync(
-                    userId: trade.SellerId,
+                    userId: autoEnforceSellerId.Value,
                     type: NotificationType.SELLER_SIGNING_TIMEOUT_AUTO_ENFORCED,
                     title: "⚠️ Quá hạn ký hợp đồng bán SIM",
-                    content: $"Thời hạn 24h ký hợp đồng SIM {trade.SimNumber?.PhoneNumber} đã hết. Hệ thống đã kích hoạt niêm phong cưỡng chế đại diện. Vui lòng tiến hành sang tên đúng hạn.",
+                    content: $"Thời hạn 24h ký hợp đồng SIM {autoEnforcePhoneNumber} đã hết. Hệ thống đã kích hoạt niêm phong cưỡng chế đại diện. Vui lòng tiến hành sang tên đúng hạn.",
                     referenceType: "TradeTransaction",
-                    referenceId: trade.Id,
+                    referenceId: autoEnforceTradeId.Value,
                     sendEmail: true,
                     cancellationToken: cancellationToken);
             }
-        }
-        // Kịch bản 2: Người mua KHÔNG ký -> Hủy giao dịch, hoàn cọc Seller
-        else if (buyerSig == null)
-        {
-            _logger.LogWarning("[PostAuctionWorker] ❌ Hết hạn ký: Buyer {BuyerId} không ký hợp đồng. Hủy giao dịch!", trade.BuyerId);
-
-            trade.TradeTransactionStatus = TradeTransactionStatus.Cancelled_SigningTimeout;
-            trade.CancelledAt = DateTime.UtcNow;
-            trade.CancelledReason = "Người mua không hoàn tất ký hợp đồng điện tử trong thời hạn quy định.";
-
-            if (trade.TransferContract != null)
-            {
-                trade.TransferContract.ContractStatus = ContractStatus.DRAFT;
-            }
-
-            if (trade.SimNumber != null)
-            {
-                trade.SimNumber.SimStatus = SimStatus.AVAILABLE;
-            }
-
-            if (trade.Seller?.Wallet != null && trade.Auction?.AuctionRule != null)
-            {
-                await _depositHelper.TryReleaseSellerListingDepositAsync(
-                    _context,
-                    _ledgerService,
-                    trade.Seller.Wallet,
-                    trade.AuctionId,
-                    trade.Auction.AuctionRule.SellerDepositAmount,
-                    DateTime.UtcNow,
-                    cancellationToken);
-            }
-
-            await _context.SaveChangesAsync(cancellationToken);
         }
     }
 
@@ -506,7 +529,7 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
         }
 
         var escrowAmount = trade.Escrow?.EscrowAmount ?? 0m;
-        var platformFeeAmount = Math.Round(escrowAmount * 0.05m, 2);
+        var platformFeeAmount = SimTransferMappingHelper.CalculatePlatformFee(escrowAmount, _feeSettings.DefaultFeePercent);
         var netSellerPayout = escrowAmount - platformFeeAmount;
 
         if (trade.Escrow != null && trade.Escrow.EscrowStatus == EscrowStatus.HELD && trade.Seller?.Wallet != null && escrowAmount > 0)
@@ -548,18 +571,16 @@ public sealed class TradeDeadlineJobHandler : IAuctionDelayJobHandler
                 now,
                 cancellationToken);
 
-            if (trade.Seller?.Wallet != null)
+            if (trade.Seller?.Wallet != null
+                && !await SellerListingDepositHelper.HasActiveBuyerFreezeObligationAsync(_context, trade.SellerId, trade.AuctionId, cancellationToken))
             {
-                trade.Seller.Wallet.WalletStatus = WalletStatus.ACTIVE;
-                trade.Seller.Wallet.FrozenAt = null;
-                trade.Seller.Wallet.FrozenReason = null;
+                trade.Seller.Wallet.RestoreFromAuctionFreeze();
             }
 
-            if (trade.Buyer?.Wallet != null)
+            if (trade.Buyer?.Wallet != null
+                && !await SellerListingDepositHelper.HasActiveBuyerFreezeObligationAsync(_context, trade.BuyerId, trade.AuctionId, cancellationToken))
             {
-                trade.Buyer.Wallet.WalletStatus = WalletStatus.ACTIVE;
-                trade.Buyer.Wallet.FrozenAt = null;
-                trade.Buyer.Wallet.FrozenReason = null;
+                trade.Buyer.Wallet.RestoreFromAuctionFreeze();
             }
         }
 

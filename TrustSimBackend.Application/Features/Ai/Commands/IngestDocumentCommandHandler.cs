@@ -16,15 +16,18 @@ public class IngestDocumentCommandHandler : IRequestHandler<IngestDocumentComman
     private readonly IUnitOfWork _unitOfWork;
     private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly ILogger<IngestDocumentCommandHandler> _logger;
+    private readonly IDocumentIngestionQueue? _ingestionQueue;
 
     public IngestDocumentCommandHandler(
         IUnitOfWork unitOfWork,
         IServiceScopeFactory serviceScopeFactory,
-        ILogger<IngestDocumentCommandHandler> logger)
+        ILogger<IngestDocumentCommandHandler> logger,
+        IDocumentIngestionQueue? ingestionQueue = null)
     {
         _unitOfWork = unitOfWork;
         _serviceScopeFactory = serviceScopeFactory;
         _logger = logger;
+        _ingestionQueue = ingestionQueue;
     }
 
     public async Task<IngestDocumentResponseDto> Handle(IngestDocumentCommand request, CancellationToken cancellationToken)
@@ -40,25 +43,21 @@ public class IngestDocumentCommandHandler : IRequestHandler<IngestDocumentComman
         await _unitOfWork.Documents.AddAsync(doc, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // Kích hoạt tiến trình Ingestion bất đồng bộ trong nền bằng IServiceScopeFactory độc lập
         var docId = doc.Id;
-        _ = Task.Run(() => DocumentIngestionBackgroundHelper.RunScopedIngestionAsync(
-            _serviceScopeFactory,
-            _logger,
-            docId,
-            ingestionService => ingestionService.IngestDocumentAsync(docId, CancellationToken.None)));
-
-        return new IngestDocumentResponseDto
+        if (_ingestionQueue is { HasActiveWorker: true })
         {
-            DocumentId = doc.Id,
-            DocumentName = doc.DocumentName,
-            LinkUrl = doc.LinkUrl,
-            DocumentType = doc.DocumentType,
-            Status = doc.Status,
-            TotalChunks = 0,
-            TotalTokens = 0,
-            CrawledAt = null,
-            ErrorMessage = null
-        };
+            _ingestionQueue.TryEnqueueUrl(docId);
+        }
+        else
+        {
+            // Fallback cho các unit test không đăng ký Background Worker
+            _ = Task.Run(() => DocumentIngestionBackgroundHelper.RunScopedIngestionAsync(
+                _serviceScopeFactory,
+                _logger,
+                docId,
+                ingestionService => ingestionService.IngestDocumentAsync(docId, CancellationToken.None)));
+        }
+
+        return IngestDocumentResponseDto.FromEntity(doc);
     }
 }

@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.DTOs.Requests;
 using TrustSimBackend.Domain.Entities.Auctions;
 using TrustSimBackend.Domain.Enums;
@@ -12,6 +14,13 @@ namespace TrustSimBackend.Application.Features.Auction.Strategies;
 /// </summary>
 public class EnglishAuctionStrategy : IAuctionStrategy
 {
+    private readonly AuctionDefaultSettings _auctionDefaults;
+
+    public EnglishAuctionStrategy(IOptions<AuctionDefaultSettings> auctionDefaultOptions)
+    {
+        _auctionDefaults = auctionDefaultOptions.Value;
+    }
+
     public AuctionType AuctionType => AuctionType.ENGLISH;
 
     public void ValidateRule(CreateAuctionCommand request)
@@ -29,11 +38,11 @@ public class EnglishAuctionStrategy : IAuctionStrategy
             AuctionId = auctionId,
             // English-specific
             MinimumBidIncrement = request.MinimumBidIncrement,
-            MaxStepMultiplier = request.MaxStepMultiplier > 0 ? request.MaxStepMultiplier : 10,
-            PaymentGracePeriodHours = request.PaymentGracePeriodHours > 0 ? request.PaymentGracePeriodHours : 24,
+            MaxStepMultiplier = request.MaxStepMultiplier > 0 ? request.MaxStepMultiplier : _auctionDefaults.DefaultMaxStepMultiplier,
+            PaymentGracePeriodHours = request.PaymentGracePeriodHours > 0 ? request.PaymentGracePeriodHours : _auctionDefaults.DefaultPaymentGracePeriodHours,
             PaymentGracePeriodMinutes = request.PaymentGracePeriodMinutes.HasValue && request.PaymentGracePeriodMinutes.Value > 0
                 ? request.PaymentGracePeriodMinutes.Value
-                : (request.PaymentGracePeriodHours > 0 ? request.PaymentGracePeriodHours * 60 : 1440),
+                : (request.PaymentGracePeriodHours > 0 ? request.PaymentGracePeriodHours : _auctionDefaults.DefaultPaymentGracePeriodHours) * 60,
             // Dutch-specific fields: không áp dụng
             DutchDecreaseAmount = 0,
             DutchDecreaseIntervalSeconds = 0,
@@ -45,18 +54,18 @@ public class EnglishAuctionStrategy : IAuctionStrategy
             ExtensionThresholdSeconds = request.ExtensionThresholdSeconds,
             ExtensionDurationSeconds = request.ExtensionDurationSeconds,
             // Anti-Shill & Bid Shielding
-            MarginPercentage = request.MarginPercentage > 0 ? request.MarginPercentage : 0.10m,
-            MaxPriceGapRatioForRunnerUp = request.MaxPriceGapRatioForRunnerUp > 0 ? request.MaxPriceGapRatioForRunnerUp : 1.50m,
-            MinimumUniqueBiddersForRunnerUp = request.MinimumUniqueBiddersForRunnerUp > 0 ? request.MinimumUniqueBiddersForRunnerUp : 2,
+            MarginPercentage = request.MarginPercentage > 0 ? request.MarginPercentage : _auctionDefaults.DefaultMarginPercentage,
+            MaxPriceGapRatioForRunnerUp = request.MaxPriceGapRatioForRunnerUp > 0 ? request.MaxPriceGapRatioForRunnerUp : _auctionDefaults.MaxPriceGapRatioForRunnerUp,
+            MinimumUniqueBiddersForRunnerUp = request.MinimumUniqueBiddersForRunnerUp > 0 ? request.MinimumUniqueBiddersForRunnerUp : _auctionDefaults.MinimumUniqueBiddersForRunnerUp,
             RequireSellerApprovalForRunnerUp = request.RequireSellerApprovalForRunnerUp,
             RequireMinTwoParticipants = request.RequireMinTwoParticipants,
             // Seller Listing Deposit & Signing Grace Period
             SellerDepositAmount = request.SellerDepositAmount,
-            SellerDepositRate = request.SellerDepositRate > 0 ? request.SellerDepositRate : 0.05m,
-            SigningGracePeriodHours = request.SigningGracePeriodHours > 0 ? request.SigningGracePeriodHours : 24,
+            SellerDepositRate = request.SellerDepositRate > 0 ? request.SellerDepositRate : _auctionDefaults.DefaultSellerDepositRate,
+            SigningGracePeriodHours = request.SigningGracePeriodHours > 0 ? request.SigningGracePeriodHours : _auctionDefaults.DefaultSigningGracePeriodHours,
             SigningGracePeriodMinutes = request.SigningGracePeriodMinutes.HasValue && request.SigningGracePeriodMinutes.Value > 0
                 ? request.SigningGracePeriodMinutes.Value
-                : (request.SigningGracePeriodHours > 0 ? request.SigningGracePeriodHours * 60 : 1440),
+                : (request.SigningGracePeriodHours > 0 ? request.SigningGracePeriodHours : _auctionDefaults.DefaultSigningGracePeriodHours) * 60,
             IsActive = true
         };
     }

@@ -14,16 +14,18 @@ public class HsmKeepAliveBackgroundService : BackgroundService
 {
     private readonly ISoftHsmClient _hsmClient;
     private readonly SoftHsmSettings _settings;
+    private readonly WorkerScheduleSettings _schedules;
     private readonly ILogger<HsmKeepAliveBackgroundService> _logger;
-    private static readonly TimeSpan PingInterval = TimeSpan.FromMinutes(5);
 
     public HsmKeepAliveBackgroundService(
         ISoftHsmClient hsmClient,
         IOptions<SoftHsmSettings> settings,
+        IOptions<WorkerScheduleSettings> scheduleOptions,
         ILogger<HsmKeepAliveBackgroundService> logger)
     {
         _hsmClient = hsmClient;
         _settings = settings.Value;
+        _schedules = scheduleOptions.Value;
         _logger = logger;
     }
 
@@ -35,8 +37,8 @@ public class HsmKeepAliveBackgroundService : BackgroundService
             return;
         }
 
-        _logger.LogInformation("[SoftHSM KeepAlive] Khởi động tiến trình giữ nhiệt SoftHSM định kỳ mỗi 5 phút.");
-        using var timer = new PeriodicTimer(PingInterval);
+        _logger.LogInformation("[SoftHSM KeepAlive] Khởi động tiến trình giữ nhiệt SoftHSM định kỳ mỗi {Minutes} phút.", _schedules.HsmKeepAlivePingMinutes);
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(_schedules.HsmKeepAlivePingMinutes));
 
         await PingHsmAsync(stoppingToken);
 

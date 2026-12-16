@@ -3,6 +3,7 @@ namespace TrustSimBackend.Domain.Enums
     public enum ActionType
     {
         CREATE,
-        UPDATE
+        UPDATE,
+        DELETE
     }
 }

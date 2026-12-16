@@ -91,9 +91,10 @@ public class CategoriesController : BaseApiController
     }
 
     /// <summary>
-    /// Xuất danh sách thể loại SIM ra file Excel (.xlsx)
+    /// [Admin] Xuất danh sách thể loại SIM ra file Excel (.xlsx)
     /// </summary>
     [HttpGet("export")]
+    [Authorize(Roles = "ADMIN")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> Export()
     {
@@ -102,9 +103,10 @@ public class CategoriesController : BaseApiController
     }
 
     /// <summary>
-    /// Tải file Excel mẫu (.xlsx) để import thể loại SIM
+    /// [Admin] Tải file Excel mẫu (.xlsx) để import thể loại SIM
     /// </summary>
     [HttpGet("import-template")]
+    [Authorize(Roles = "ADMIN")]
     [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetImportTemplate()
     {

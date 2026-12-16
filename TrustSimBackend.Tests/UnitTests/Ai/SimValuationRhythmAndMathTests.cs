@@ -424,6 +424,7 @@ public class SimValuationRhythmAndMathTests
         using var provider = services.BuildServiceProvider();
         var coordinator = new SimValuationJobCoordinator(
             provider.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new SimValuationOptions()),
             NullLogger<SimValuationJobCoordinator>.Instance);
 
         var started = await coordinator.StartJobAsync(null, "0988888888", userId);
