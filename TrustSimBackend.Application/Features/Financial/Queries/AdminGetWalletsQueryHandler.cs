@@ -31,6 +31,9 @@ public class AdminGetWalletsQueryHandler : IRequestHandler<AdminGetWalletsQuery,
             AvailableBalance = w.AvailableBalance,
             LockedBalance = w.LockedBalance,
             WalletStatus = w.WalletStatus,
+            IsAdminFrozen = w.IsAdminFrozen,
+            FrozenReason = w.FrozenReason,
+            FrozenAt = w.FrozenAt,
             CreatedDate = w.CreatedDate
         }).ToList();
 

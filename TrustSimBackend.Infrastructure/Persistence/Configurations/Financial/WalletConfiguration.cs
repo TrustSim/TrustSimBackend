@@ -18,6 +18,10 @@ public class WalletConfiguration : IEntityTypeConfiguration<Wallet>
                .HasConversion<string>()
                .HasMaxLength(30);
 
+        builder.Property(x => x.PreLockWalletStatus)
+               .HasConversion<string>()
+               .HasMaxLength(30);
+
         builder.Property(x => x.LockVersion).IsConcurrencyToken();
 
         builder.HasOne(x => x.UserAccount)

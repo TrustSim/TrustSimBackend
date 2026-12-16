@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using TrustSimBackend.Domain.Entities.Financial;
+using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Filters;
 using TrustSimBackend.Domain.Repositories;
 using TrustSimBackend.Infrastructure.Persistence.Extensions;
@@ -76,6 +77,45 @@ public class WalletRepository : IWalletRepository
         query = query.ApplySafeSorting(WalletSortMappings.WalletMappings, filter.SortBy, filter.SortOrder, defaultSortExpression: w => w.CreatedDate, defaultSortOrder: SortOrder.Desc);
 
         return await query.ToPagedTupleAsync(filter.PageIndex, filter.PageSize, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Wallet>> GetBatchAsync(
+        int skip,
+        int take,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.Wallets
+            .OrderBy(w => w.Id)
+            .Skip(skip)
+            .Take(take)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<bool> HasActiveAuctionOrTradeObligationAsync(
+        Guid userAccountId,
+        CancellationToken cancellationToken = default)
+        => HasActiveAuctionOrTradeObligationAsync(userAccountId, null, cancellationToken);
+
+    public async Task<bool> HasActiveAuctionOrTradeObligationAsync(
+        Guid userAccountId,
+        Guid? excludeAuctionId,
+        CancellationToken cancellationToken = default)
+    {
+        var hasActiveBuyingParticipation = await _context.AuctionParticipants
+            .AnyAsync(p => p.UserAccountId == userAccountId
+                && p.Auction != null
+                && (!excludeAuctionId.HasValue || p.AuctionId != excludeAuctionId.Value)
+                && p.Auction.AuctionStatus == AuctionStatus.ACTIVE
+                && (p.Status == ParticipantStatus.DEPOSIT_PAID || p.Status == ParticipantStatus.REGISTERED),
+                cancellationToken);
+        if (hasActiveBuyingParticipation) return true;
+
+        return await _context.AuctionResults
+            .AnyAsync(r => r.AuctionResultStatus == AuctionResultStatus.PENDING_PAYMENT
+                && (!excludeAuctionId.HasValue || r.AuctionId != excludeAuctionId.Value)
+                && r.Winner != null
+                && r.Winner.UserAccountId == userAccountId,
+                cancellationToken);
     }
 
     public async Task AddAsync(Wallet wallet, CancellationToken cancellationToken = default)

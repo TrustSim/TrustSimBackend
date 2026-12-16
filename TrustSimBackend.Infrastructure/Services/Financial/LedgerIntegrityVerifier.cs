@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Financial.DTOs.Responses;
 using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Enums;
@@ -19,17 +21,18 @@ public class LedgerIntegrityVerifier : ILedgerIntegrityVerifier
     private readonly IUnitOfWork _unitOfWork;
     private readonly IFinancialSigningService _signingService;
     private readonly ILogger<LedgerIntegrityVerifier> _logger;
-
-
+    private readonly QueryLimitSettings _queryLimits;
 
     public LedgerIntegrityVerifier(
         IUnitOfWork unitOfWork,
         IFinancialSigningService signingService,
-        ILogger<LedgerIntegrityVerifier> logger)
+        ILogger<LedgerIntegrityVerifier> logger,
+        IOptions<QueryLimitSettings> queryLimitsOptions)
     {
         _unitOfWork = unitOfWork;
         _signingService = signingService;
         _logger = logger;
+        _queryLimits = queryLimitsOptions.Value;
     }
 
     public async Task<LedgerIntegrityReportDto> VerifyChainAsync(
@@ -76,8 +79,7 @@ public class LedgerIntegrityVerifier : ILedgerIntegrityVerifier
         var report = new LedgerIntegrityReportDto
         {
             IsChainValid = true,
-            IsSignatureValid = true,
-            TotalEntriesScanned = entries.Count
+            IsSignatureValid = true
         };
 
         if (entries.Count == 0)
@@ -87,13 +89,37 @@ public class LedgerIntegrityVerifier : ILedgerIntegrityVerifier
             return report;
         }
 
-        long expectedSequence = entries.First().SequenceNumber;
-        string expectedPrevHash = entries.First().SequenceNumber == 1
+        long expectedSequence = entries[0].SequenceNumber;
+        string expectedPrevHash = entries[0].SequenceNumber == 1
             ? LedgerHashHelper.GenesisPrevHash
-            : entries.First().PrevHash;
+            : entries[0].PrevHash;
 
+        await EvaluateEntriesBatchAsync(entries, expectedSequence, expectedPrevHash, report, cancellationToken);
+
+        sw.Stop();
+        report.ExecutionTimeMs = sw.ElapsedMilliseconds;
+
+        if (!report.IsChainValid || !report.IsSignatureValid)
+        {
+            _logger.LogWarning(
+                "[Ledger Integrity] PHÁT HIỆN BẤT THƯỜNG! Chuỗi có {AnomalyCount} điểm đứt gãy trong tổng số {Total} mắt xích.",
+                report.Anomalies.Count, report.TotalEntriesScanned);
+        }
+
+        return report;
+    }
+
+    private async Task<(long NextSequence, string NextPrevHash)> EvaluateEntriesBatchAsync(
+        IReadOnlyList<LedgerEntry> entries,
+        long expectedSequence,
+        string expectedPrevHash,
+        LedgerIntegrityReportDto report,
+        CancellationToken cancellationToken)
+    {
         foreach (var entry in entries)
         {
+            report.TotalEntriesScanned++;
+
             // 1. Kiểm tra tính liên tục tuần tự (Sequence Number Monotonicity)
             if (entry.SequenceNumber != expectedSequence)
             {
@@ -170,6 +196,178 @@ public class LedgerIntegrityVerifier : ILedgerIntegrityVerifier
             expectedPrevHash = entry.EntryHash;
         }
 
+        return (expectedSequence, expectedPrevHash);
+    }
+
+    public async Task<LedgerIntegrityReportDto> GenerateFullAuditReportAsync(CancellationToken cancellationToken = default)
+    {
+        var sw = Stopwatch.StartNew();
+        var report = new LedgerIntegrityReportDto
+        {
+            IsChainValid = true,
+            IsSignatureValid = true
+        };
+
+        var entryBatchSize = _queryLimits.LedgerAuditEntryBatchSize;
+        long lastSequence = 0;
+        long expectedSequence = 1;
+        string expectedPrevHash = LedgerHashHelper.GenesisPrevHash;
+
+        decimal totalPlatformBank1010 = 0;
+        decimal totalUserAvailable2010 = 0;
+        decimal totalUserLocked2020 = 0;
+        decimal totalPlatformEscrow2030 = 0;
+        decimal totalPlatformFee4010 = 0;
+        decimal totalPlatformPenalty4020 = 0;
+        decimal totalAdminAdjustment5010 = 0;
+
+        var walletBalances = new Dictionary<Guid, (decimal Available, decimal Locked)>();
+
+        // 1. Quét toàn bộ LedgerEntries theo batch (không bị giới hạn 50.000 dòng)
+        while (true)
+        {
+            var batch = await _unitOfWork.LedgerEntries.GetBatchAfterSequenceAsync(lastSequence, entryBatchSize, cancellationToken);
+            if (batch.Count == 0) break;
+
+            (expectedSequence, expectedPrevHash) = await EvaluateEntriesBatchAsync(
+                batch,
+                expectedSequence,
+                expectedPrevHash,
+                report,
+                cancellationToken);
+
+            foreach (var entry in batch)
+            {
+                var delta = entry.EntryType == LedgerEntryType.CREDIT ? entry.Amount : -entry.Amount;
+
+                switch (entry.AccountType)
+                {
+                    case FinancialAccountType.EXTERNAL_GATEWAY_CLEARING:
+                        totalPlatformBank1010 += entry.EntryType == LedgerEntryType.DEBIT ? entry.Amount : -entry.Amount;
+                        break;
+
+                    case FinancialAccountType.USER_AVAILABLE:
+                        totalUserAvailable2010 += delta;
+                        if (entry.WalletId.HasValue)
+                        {
+                            var current = walletBalances.GetValueOrDefault(entry.WalletId.Value);
+                            walletBalances[entry.WalletId.Value] = (current.Available + delta, current.Locked);
+                        }
+                        break;
+
+                    case FinancialAccountType.USER_LOCKED:
+                        totalUserLocked2020 += delta;
+                        if (entry.WalletId.HasValue)
+                        {
+                            var current = walletBalances.GetValueOrDefault(entry.WalletId.Value);
+                            walletBalances[entry.WalletId.Value] = (current.Available, current.Locked + delta);
+                        }
+                        break;
+
+                    case FinancialAccountType.PLATFORM_ESCROW:
+                        totalPlatformEscrow2030 += delta;
+                        break;
+
+                    case FinancialAccountType.PLATFORM_FEE_REVENUE:
+                        totalPlatformFee4010 += delta;
+                        break;
+
+                    case FinancialAccountType.PLATFORM_PENALTY_REVENUE:
+                        totalPlatformPenalty4020 += delta;
+                        break;
+
+                    case FinancialAccountType.ADMIN_ADJUSTMENT:
+                        totalAdminAdjustment5010 += entry.EntryType == LedgerEntryType.DEBIT ? entry.Amount : -entry.Amount;
+                        break;
+                }
+            }
+
+            lastSequence = batch[^1].SequenceNumber;
+            if (batch.Count < entryBatchSize) break;
+        }
+
+        // 2. Kiểm tra cân bằng Nợ = Có và chữ ký số cấp chứng từ (LedgerJournals)
+        await VerifyAllJournalsAsync(report, cancellationToken);
+
+        // 3. Đối soát toàn bộ ví theo batch (không bị giới hạn 1.000 ví) và tự động LOCKED ví lệch số dư
+        var walletBatchSize = _queryLimits.LedgerAuditWalletBatchSize;
+        var walletSkip = 0;
+        var hasLockedWallets = false;
+
+        while (true)
+        {
+            var wallets = await _unitOfWork.Wallets.GetBatchAsync(walletSkip, walletBatchSize, cancellationToken);
+            if (wallets.Count == 0) break;
+
+            foreach (var wallet in wallets)
+            {
+                var (calculatedAvailable, calculatedLocked) = walletBalances.GetValueOrDefault(wallet.Id);
+
+                var availDetail = new AccountReconciliationDetail
+                {
+                    AccountCode = "2010",
+                    AccountName = $"USER_AVAILABLE (Ví #{wallet.Id.ToString()[..8]})",
+                    WalletId = wallet.Id,
+                    LedgerCalculatedBalance = calculatedAvailable,
+                    SnapshotBalance = wallet.AvailableBalance
+                };
+
+                var lockedDetail = new AccountReconciliationDetail
+                {
+                    AccountCode = "2020",
+                    AccountName = $"USER_LOCKED (Ví #{wallet.Id.ToString()[..8]})",
+                    WalletId = wallet.Id,
+                    LedgerCalculatedBalance = calculatedLocked,
+                    SnapshotBalance = wallet.LockedBalance
+                };
+
+                bool isWalletUnbalanced = false;
+
+                if (!availDetail.IsBalanced)
+                {
+                    report.IsBalanceReconciled = false;
+                    report.Reconciliations.Add(availDetail);
+                    isWalletUnbalanced = true;
+                }
+
+                if (!lockedDetail.IsBalanced)
+                {
+                    report.IsBalanceReconciled = false;
+                    report.Reconciliations.Add(lockedDetail);
+                    isWalletUnbalanced = true;
+                }
+
+                // Tự động chuyển sang LOCKED (lưu PreLockWalletStatus) để cô lập rủi ro mà không bị worker đấu giá ghi đè
+                if (isWalletUnbalanced && wallet.WalletStatus != WalletStatus.LOCKED)
+                {
+                    wallet.Lock(
+                        "[SYSTEM_AUDIT_LOCK] Phát hiện lệch số dư so với Sổ cái kép.",
+                        "SYSTEM_AUDIT_AUTO_LOCK",
+                        DateTime.UtcNow);
+                    _unitOfWork.Wallets.Update(wallet);
+                    hasLockedWallets = true;
+
+                    _logger.LogWarning(
+                        "[Ledger Audit] 🚨 PHÁT HIỆN LỆCH SỐ DƯ TÀI KHOẢN! Đã tự động KHÓA TOÀN PHẦN (LOCKED) ví '{WalletId}' (Available lệch: {AvailDiff:N0} ₫, Locked lệch: {LockedDiff:N0} ₫).",
+                        wallet.Id, availDetail.Discrepancy, lockedDetail.Discrepancy);
+                }
+            }
+
+            if (wallets.Count < walletBatchSize) break;
+            walletSkip += wallets.Count;
+        }
+
+        if (hasLockedWallets)
+        {
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+
+        // 4. Kiểm tra phương trình kế toán toàn sàn:
+        // TK 1010 (Tài sản thực tế tại Bank) + TK 5010 (Chi phí điều chỉnh quản trị) == Tổng nợ khách hàng (2010 + 2020 + 2030) + Lợi nhuận sàn còn lại (4010 + 4020)
+        var totalCustomerFunds = totalUserAvailable2010 + totalUserLocked2020 + totalPlatformEscrow2030;
+        var totalRetainedProfit = totalPlatformFee4010 + totalPlatformPenalty4020;
+        report.IsAccountingEquationBalanced = Math.Abs((totalPlatformBank1010 + totalAdminAdjustment5010) - (totalCustomerFunds + totalRetainedProfit)) < 0.01m;
+
         sw.Stop();
         report.ExecutionTimeMs = sw.ElapsedMilliseconds;
 
@@ -183,137 +381,67 @@ public class LedgerIntegrityVerifier : ILedgerIntegrityVerifier
         return report;
     }
 
-    public async Task<LedgerIntegrityReportDto> GenerateFullAuditReportAsync(CancellationToken cancellationToken = default)
+    private async Task VerifyAllJournalsAsync(LedgerIntegrityReportDto report, CancellationToken cancellationToken)
     {
-        var report = await VerifyChainAsync(1, 50000, cancellationToken);
+        var journalBatchSize = _queryLimits.LedgerAuditJournalBatchSize;
+        var skip = 0;
 
-        // 5. Đối soát số dư toàn sàn giữa Sổ cái kép và Snapshot của các Ví
-        var allEntries = await _unitOfWork.LedgerEntries.GetAllOrderedBySequenceAsync(1, 50000, cancellationToken);
-        var (wallets, _) = await _unitOfWork.Wallets.GetPagedAsync(new AdminWalletQueryFilter { PageIndex = 1, PageSize = 1000 }, cancellationToken);
-
-        decimal totalPlatformBank1010 = 0;
-        decimal totalUserAvailable2010 = 0;
-        decimal totalUserLocked2020 = 0;
-        decimal totalPlatformEscrow2030 = 0;
-        decimal totalPlatformFee4010 = 0;
-        decimal totalPlatformPenalty4020 = 0;
-        decimal totalAdminAdjustment5010 = 0;
-
-        foreach (var entry in allEntries)
+        while (true)
         {
-            var delta = entry.EntryType == LedgerEntryType.CREDIT ? entry.Amount : -entry.Amount;
+            var journals = await _unitOfWork.LedgerJournals.GetBatchWithEntriesAsync(skip, journalBatchSize, cancellationToken);
+            if (journals.Count == 0) break;
 
-            switch (entry.AccountType)
+            report.TotalJournalsScanned += journals.Count;
+
+            foreach (var journal in journals)
             {
-                case FinancialAccountType.EXTERNAL_GATEWAY_CLEARING:
-                    // TK 1010 là Tài sản: Debit tăng (+), Credit giảm (-)
-                    totalPlatformBank1010 += entry.EntryType == LedgerEntryType.DEBIT ? entry.Amount : -entry.Amount;
-                    break;
+                var orderedEntries = journal.Entries.OrderBy(e => e.SequenceNumber).ToList();
+                var firstSeq = orderedEntries.FirstOrDefault()?.SequenceNumber ?? 0;
 
-                case FinancialAccountType.USER_AVAILABLE:
-                    totalUserAvailable2010 += delta;
-                    break;
+                var totalDebit = orderedEntries.Where(e => e.EntryType == LedgerEntryType.DEBIT).Sum(e => e.Amount);
+                var totalCredit = orderedEntries.Where(e => e.EntryType == LedgerEntryType.CREDIT).Sum(e => e.Amount);
 
-                case FinancialAccountType.USER_LOCKED:
-                    totalUserLocked2020 += delta;
-                    break;
+                if (orderedEntries.Count < 2 || totalDebit != totalCredit)
+                {
+                    report.IsChainValid = false;
+                    report.Anomalies.Add(new ChainAnomalyDetail
+                    {
+                        SequenceNumber = firstSeq,
+                        EntryId = journal.Id,
+                        AnomalyType = "DOUBLE_ENTRY_UNBALANCED",
+                        Description = $"Chứng từ '{journal.JournalCode}' mất cân bằng kế toán kép (Nợ: {totalDebit:N2}, Có: {totalCredit:N2}, Số dòng: {orderedEntries.Count}).",
+                        ExpectedValue = $"Tổng Nợ == Tổng Có ({totalDebit:N2})",
+                        ActualValue = $"Nợ {totalDebit:N2} / Có {totalCredit:N2}"
+                    });
+                }
 
-                case FinancialAccountType.PLATFORM_ESCROW:
-                    totalPlatformEscrow2030 += delta;
-                    break;
+                var journalPayload = LedgerHashHelper.BuildJournalPayload(
+                    journal.JournalCode,
+                    journal.TransactionType,
+                    journal.TotalAmount,
+                    journal.PostedAt,
+                    orderedEntries.Count);
+                var journalHash = LedgerHashHelper.ComputeSha256Hex(journalPayload);
+                var isJournalSigValid = !string.IsNullOrWhiteSpace(journal.SignedHash)
+                    && await _signingService.VerifySignatureAsync(journalHash, journal.SignedHash, cancellationToken);
 
-                case FinancialAccountType.PLATFORM_FEE_REVENUE:
-                    totalPlatformFee4010 += delta;
-                    break;
-
-                case FinancialAccountType.PLATFORM_PENALTY_REVENUE:
-                    totalPlatformPenalty4020 += delta;
-                    break;
-
-                case FinancialAccountType.ADMIN_ADJUSTMENT:
-                    // TK 5010 là Chi phí/Điều chỉnh quản trị: Debit tăng (+), Credit giảm (-)
-                    totalAdminAdjustment5010 += entry.EntryType == LedgerEntryType.DEBIT ? entry.Amount : -entry.Amount;
-                    break;
+                if (!isJournalSigValid)
+                {
+                    report.IsSignatureValid = false;
+                    report.Anomalies.Add(new ChainAnomalyDetail
+                    {
+                        SequenceNumber = firstSeq,
+                        EntryId = journal.Id,
+                        AnomalyType = "JOURNAL_SIGNATURE_INVALID",
+                        Description = $"Chữ ký số chứng từ '{journal.JournalCode}' không hợp lệ hoặc bị thiếu.",
+                        ExpectedValue = "Hợp lệ theo Master Public Key",
+                        ActualValue = string.IsNullOrWhiteSpace(journal.SignedHash) ? "Thiếu chữ ký" : "Không khớp Public Key"
+                    });
+                }
             }
+
+            if (journals.Count < journalBatchSize) break;
+            skip += journals.Count;
         }
-
-        bool hasFrozenWallets = false;
-
-        // Đối soát chi tiết từng ví
-        foreach (var wallet in wallets)
-        {
-            var calculatedAvailable = allEntries
-                .Where(e => e.WalletId == wallet.Id && e.AccountType == FinancialAccountType.USER_AVAILABLE)
-                .Sum(e => e.EntryType == LedgerEntryType.CREDIT ? e.Amount : -e.Amount);
-
-            var calculatedLocked = allEntries
-                .Where(e => e.WalletId == wallet.Id && e.AccountType == FinancialAccountType.USER_LOCKED)
-                .Sum(e => e.EntryType == LedgerEntryType.CREDIT ? e.Amount : -e.Amount);
-
-            var availDetail = new AccountReconciliationDetail
-            {
-                AccountCode = "2010",
-                AccountName = $"USER_AVAILABLE (Ví #{wallet.Id.ToString()[..8]})",
-                WalletId = wallet.Id,
-                LedgerCalculatedBalance = calculatedAvailable,
-                SnapshotBalance = wallet.AvailableBalance
-            };
-
-            var lockedDetail = new AccountReconciliationDetail
-            {
-                AccountCode = "2020",
-                AccountName = $"USER_LOCKED (Ví #{wallet.Id.ToString()[..8]})",
-                WalletId = wallet.Id,
-                LedgerCalculatedBalance = calculatedLocked,
-                SnapshotBalance = wallet.LockedBalance
-            };
-
-            bool isWalletUnbalanced = false;
-
-            // Yêu cầu 1: Chỉ thêm vào mảng Reconciliations các tài khoản vi phạm (Discrepancy != 0)
-            if (!availDetail.IsBalanced)
-            {
-                report.IsBalanceReconciled = false;
-                report.Reconciliations.Add(availDetail);
-                isWalletUnbalanced = true;
-            }
-
-            if (!lockedDetail.IsBalanced)
-            {
-                report.IsBalanceReconciled = false;
-                report.Reconciliations.Add(lockedDetail);
-                isWalletUnbalanced = true;
-            }
-
-            // Yêu cầu 3: Tự động ĐÓNG BĂNG (FROZEN) ví bị lệch số dư để cô lập rủi ro gian lận
-            if (isWalletUnbalanced && wallet.WalletStatus != WalletStatus.FROZEN)
-            {
-                wallet.WalletStatus = WalletStatus.FROZEN;
-                wallet.UpdatedDate = DateTime.UtcNow;
-                wallet.UpdatedBy = "SYSTEM_AUDIT_AUTO_FREEZE";
-                _unitOfWork.Wallets.Update(wallet);
-                hasFrozenWallets = true;
-
-                _logger.LogWarning(
-                    "[Ledger Audit] 🚨 PHÁT HIỆN LỆCH SỐ DƯ TÀI KHOẢN! Đã tự động ĐÓNG BĂNG ví '{WalletId}' (Available lệch: {AvailDiff:N0} ₫, Locked lệch: {LockedDiff:N0} ₫).",
-                    wallet.Id, availDetail.Discrepancy, lockedDetail.Discrepancy);
-            }
-        }
-
-        if (hasFrozenWallets)
-        {
-            await _unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-
-        // Kiểm tra phương trình kế toán toàn sàn:
-        // TK 1010 (Tài sản thực tế tại Bank) + TK 5010 (Chi phí điều chỉnh quản trị) == Tổng nợ khách hàng (2010 + 2020 + 2030) + Lợi nhuận sàn còn lại (4010 + 4020)
-        var totalCustomerFunds = totalUserAvailable2010 + totalUserLocked2020 + totalPlatformEscrow2030;
-        var totalRetainedProfit = totalPlatformFee4010 + totalPlatformPenalty4020;
-        report.IsAccountingEquationBalanced = Math.Abs((totalPlatformBank1010 + totalAdminAdjustment5010) - (totalCustomerFunds + totalRetainedProfit)) < 0.01m;
-
-        return report;
     }
-
-
-
 }

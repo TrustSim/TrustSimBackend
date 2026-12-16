@@ -1,5 +1,6 @@
 using MediatR;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Common.Models;
@@ -17,15 +18,18 @@ public class SendContractSigningOtpCommandHandler : IRequestHandler<SendContract
     private readonly IUnitOfWork _unitOfWork;
     private readonly IOtpService _otpService;
     private readonly ILogger<SendContractSigningOtpCommandHandler> _logger;
+    private readonly SecurityPolicySettings _securityPolicies;
 
     public SendContractSigningOtpCommandHandler(
         IUnitOfWork unitOfWork,
         IOtpService otpService,
-        ILogger<SendContractSigningOtpCommandHandler> logger)
+        ILogger<SendContractSigningOtpCommandHandler> logger,
+        IOptions<SecurityPolicySettings> securityPolicyOptions)
     {
         _unitOfWork = unitOfWork;
         _otpService = otpService;
         _logger = logger;
+        _securityPolicies = securityPolicyOptions.Value;
     }
 
     public async Task<SendOtpResponseDto> Handle(SendContractSigningOtpCommand request, CancellationToken cancellationToken)
@@ -70,7 +74,7 @@ public class SendContractSigningOtpCommandHandler : IRequestHandler<SendContract
         var response = await _otpService.GenerateAndSendEmailOtpAsync(
             user.Email,
             OtpPurpose.ContractSigning.ToString(),
-            expiryMinutes: 5,
+            expiryMinutes: _securityPolicies.ContractOtpExpiryMinutes,
             cancellationToken: cancellationToken);
 
         return response;

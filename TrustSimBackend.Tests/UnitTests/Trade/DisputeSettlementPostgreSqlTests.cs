@@ -9,6 +9,7 @@ using Moq;
 using Npgsql;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Services;
 using TrustSimBackend.Application.Features.Dispute;
 using TrustSimBackend.Domain.Enums;
@@ -55,7 +56,9 @@ public class DisputeSettlementPostgreSqlTests
     {
         var workflow = new DisputeWorkflowService(db, f.User.Object, f.Clock.Object, Options.Create(new DisputeReviewSettings()));
         return new(db, f.User.Object, f.Clock.Object, DisputeSettlementTests.Fixture.NewLedger(db),
-            new(NullLogger<SellerListingDepositHelper>.Instance), workflow);
+            new(NullLogger<SellerListingDepositHelper>.Instance, Options.Create(new AuctionDefaultSettings())),
+            workflow,
+            Options.Create(new PlatformFeeSettings()));
     }
 
     [PostgreSqlTheory]

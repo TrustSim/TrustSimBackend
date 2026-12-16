@@ -74,6 +74,15 @@ public class SimValuationOptions
     /// <summary>Timeout tối đa (giây) dành riêng cho bước tra cứu giá thị trường Internet trước khi bỏ qua an toàn.</summary>
     public int InternetSearchTimeoutSeconds { get; set; } = 12;
 
+    /// <summary>Thời gian giữ kết quả job định giá SIM nền trong Redis Cache (giờ).</summary>
+    public int JobCacheTtlHours { get; set; } = 2;
+
+    /// <summary>Thời gian giữ trạng thái job định giá trong bộ nhớ tiến trình phục vụ SSE (phút).</summary>
+    public int JobInMemoryRetentionMinutes { get; set; } = 30;
+
+    /// <summary>Timeout tối đa cho mỗi tác vụ định giá SIM chạy nền (giây).</summary>
+    public int JobExecutionTimeoutSeconds { get; set; } = 120;
+
     /// <summary>Các bậc làm tròn giá thương mại theo ngưỡng giá trần (UpperBound -> Step).</summary>
     public List<SimPriceRoundingTier> RoundingTiers { get; set; } = new()
     {

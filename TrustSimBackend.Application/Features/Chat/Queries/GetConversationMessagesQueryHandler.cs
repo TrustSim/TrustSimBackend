@@ -17,13 +17,16 @@ public class GetConversationMessagesQueryHandler : IRequestHandler<GetConversati
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly MinioSettings _minioSettings;
+    private readonly QueryLimitSettings _queryLimits;
 
     public GetConversationMessagesQueryHandler(
         IUnitOfWork unitOfWork,
-        IOptions<MinioSettings>? minioOptions = null)
+        IOptions<MinioSettings> minioOptions,
+        IOptions<QueryLimitSettings> queryLimitsOptions)
     {
         _unitOfWork = unitOfWork;
-        _minioSettings = minioOptions?.Value ?? new MinioSettings();
+        _minioSettings = minioOptions.Value;
+        _queryLimits = queryLimitsOptions.Value;
     }
 
     public async Task<PagedResult<ChatMessageDto>> Handle(GetConversationMessagesQuery request, CancellationToken cancellationToken)
@@ -38,7 +41,9 @@ public class GetConversationMessagesQueryHandler : IRequestHandler<GetConversati
         }
 
         var pageIndex = request.PageIndex <= 0 ? 1 : request.PageIndex;
-        var pageSize = request.PageSize <= 0 ? 50 : Math.Min(request.PageSize, 100);
+        var pageSize = request.PageSize <= 0
+            ? _queryLimits.ChatMessagesDefaultPageSize
+            : Math.Min(request.PageSize, _queryLimits.MaxPageSize);
 
         var (messages, totalCount) = await _unitOfWork.ChatMessages.GetMessagesByConversationPagedAsync(
             request.ConversationId,

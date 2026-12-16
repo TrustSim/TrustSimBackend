@@ -90,9 +90,10 @@ public class TokenBlacklistService : ITokenBlacklistService
         }
 
         var key = $"{UserRevokePrefix}{userId}";
-        var now = DateTime.UtcNow;
-        _cache.Set(key, now, maxTokenLifetime);
-        _logger.LogInformation("[TokenBlacklistService] Đã thu hồi toàn bộ phiên của UserId {UserId} tại mốc {Timestamp}", userId, now);
+        var utcNow = DateTime.UtcNow;
+        var revokedBeforeUtc = new DateTime(utcNow.Year, utcNow.Month, utcNow.Day, utcNow.Hour, utcNow.Minute, utcNow.Second, DateTimeKind.Utc);
+        _cache.Set(key, revokedBeforeUtc, maxTokenLifetime);
+        _logger.LogInformation("[TokenBlacklistService] Đã thu hồi toàn bộ phiên của UserId {UserId} tại mốc {Timestamp}", userId, revokedBeforeUtc);
 
         return Task.CompletedTask;
     }
@@ -112,5 +113,18 @@ public class TokenBlacklistService : ITokenBlacklistService
         }
 
         return Task.FromResult(false);
+    }
+
+    public Task ClearUserRevocationAsync(Guid userId)
+    {
+        if (userId == Guid.Empty)
+        {
+            return Task.CompletedTask;
+        }
+
+        var key = $"{UserRevokePrefix}{userId}";
+        _cache.Remove(key);
+        _logger.LogInformation("[TokenBlacklistService] Đã xóa mốc RevokeAll của UserId {UserId} sau khi mở khóa tài khoản.", userId);
+        return Task.CompletedTask;
     }
 }

@@ -18,10 +18,11 @@ using iText.Layout;
 using iText.Layout.Element;
 using iText.Layout.Properties;
 using iText.Signatures;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Org.BouncyCastle.Pkcs;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using LayoutCanvas = iText.Layout.Canvas;
 using PdfRectangle = iText.Kernel.Geom.Rectangle;
 
@@ -34,12 +35,12 @@ namespace TrustSimBackend.Infrastructure.Services;
 public class PdfSigningService : IPdfSigningService
 {
     private readonly ILogger<PdfSigningService> _logger;
-    private readonly IConfiguration _configuration;
+    private readonly DigitalSignatureSettings _signatureSettings;
 
-    public PdfSigningService(ILogger<PdfSigningService> logger, IConfiguration configuration)
+    public PdfSigningService(ILogger<PdfSigningService> logger, IOptions<DigitalSignatureSettings> signatureOptions)
     {
         _logger = logger;
-        _configuration = configuration;
+        _signatureSettings = signatureOptions.Value;
     }
 
     public async Task<PadesSignResult> SignPdfPadesAsync(
@@ -50,9 +51,9 @@ public class PdfSigningService : IPdfSigningService
         CancellationToken cancellationToken = default)
     {
         // 1. Lấy đường dẫn file chứng thư .pfx
-        var rawPfxPath = _configuration["DigitalSignature:CertPath"] ?? "keys/trustsim_platform.pfx";
+        var rawPfxPath = _signatureSettings.CertPath;
         var pfxPath = ResolveCertPath(rawPfxPath);
-        var pfxPassword = _configuration["DigitalSignature:CertPassword"] ?? "TrustSim2026@Pass";
+        var pfxPassword = _signatureSettings.CertPassword;
 
         // Tự động sinh chứng thư nếu chưa tồn tại (Hỗ trợ chạy ngay trong môi trường Dev/Test)
         EnsureCertificateExists(pfxPath, pfxPassword);
@@ -85,7 +86,7 @@ public class PdfSigningService : IPdfSigningService
 
         // 3. Gọi dịch vụ Timestamp Authority (TSA) với Circuit Breaker 3 giây
         ITSAClient? tsaClient = null;
-        var tsaUrl = _configuration["DigitalSignature:TsaUrl"] ?? "https://freetsa.org/tsr";
+        var tsaUrl = _signatureSettings.TsaUrl;
         string? usedTsaAuthority = null;
         DateTime? tsaTime = null;
 

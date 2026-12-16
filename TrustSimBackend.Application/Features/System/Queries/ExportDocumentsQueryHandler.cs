@@ -21,15 +21,16 @@ public class ExportDocumentsQueryHandler : IRequestHandler<ExportDocumentsQuery,
     public async Task<byte[]> Handle(ExportDocumentsQuery request, CancellationToken cancellationToken)
     {
         var exportFilter = request.Filter ?? new DocumentQueryFilter();
-        exportFilter.PageIndex = 1;
-        exportFilter.PageSize = 100000;
+        var docs = await _unitOfWork.Documents.GetForExportAsync(exportFilter, maxRows: 100000, cancellationToken);
 
-        var (docs, _) = await _unitOfWork.Documents.GetPagedAsync(exportFilter, cancellationToken);
         var rows = docs.Select(d => new DocumentExcelExportRow
         {
             DocumentName = d.DocumentName,
+            DocumentType = d.DocumentType.ToString(),
             LinkUrl = d.LinkUrl,
             Status = d.Status.ToString(),
+            TotalChunks = d.TotalChunks,
+            IsActive = d.IsActive,
             CreatedDate = d.CreatedDate.ToString("yyyy-MM-dd HH:mm:ss")
         }).ToList();
 

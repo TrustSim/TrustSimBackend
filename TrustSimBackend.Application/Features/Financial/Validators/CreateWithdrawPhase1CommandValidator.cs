@@ -1,18 +1,22 @@
 using FluentValidation;
+using Microsoft.Extensions.Options;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Financial.DTOs.Requests;
 
 namespace TrustSimBackend.Application.Features.Financial.Validators;
 
 public class CreateWithdrawPhase1CommandValidator : AbstractValidator<CreateWithdrawPhase1Command>
 {
-    public CreateWithdrawPhase1CommandValidator()
+    public CreateWithdrawPhase1CommandValidator(IOptions<WalletLimitSettings> walletLimitsOptions)
     {
+        var limits = walletLimitsOptions.Value;
+
         RuleFor(v => v.UserId)
             .NotEmpty().WithMessage("UserId không được để trống.");
 
         RuleFor(v => v.Amount)
-            .GreaterThanOrEqualTo(50_000).WithMessage("Số tiền rút tối thiểu là 50,000 VNĐ.")
-            .LessThanOrEqualTo(100_000_000).WithMessage("Số tiền rút tối đa mỗi lần là 100,000,000 VNĐ.")
+            .GreaterThanOrEqualTo(limits.MinWithdrawAmount).WithMessage($"Số tiền rút tối thiểu là {limits.MinWithdrawAmount:N0} VNĐ.")
+            .LessThanOrEqualTo(limits.MaxWithdrawAmount).WithMessage($"Số tiền rút tối đa mỗi lần là {limits.MaxWithdrawAmount:N0} VNĐ.")
             .Must(a => a == Math.Floor(a)).WithMessage("Số tiền rút phải là số nguyên VNĐ.");
 
         RuleFor(v => v.DestinationBankCode)

@@ -1,4 +1,5 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Common.Models;
@@ -14,23 +15,24 @@ public class ImportCarriersCommandHandler : IRequestHandler<ImportCarriersComman
     private readonly IBulkDataService _bulkDataService;
     private readonly IExcelService _excelService;
     private readonly IUnitOfWork _unitOfWork;
+    private readonly UploadLimitSettings _uploadLimits;
 
     public ImportCarriersCommandHandler(
         IBulkDataService bulkDataService,
         IExcelService excelService,
-        IUnitOfWork unitOfWork)
+        IUnitOfWork unitOfWork,
+        IOptions<UploadLimitSettings> uploadLimitsOptions)
     {
         _bulkDataService = bulkDataService;
         _excelService = excelService;
         _unitOfWork = unitOfWork;
+        _uploadLimits = uploadLimitsOptions.Value;
     }
-
-    private const long MaxImportFileBytes = 20 * 1024 * 1024;
 
     public async Task<ImportResult<SimCarrierDto>> Handle(ImportCarriersCommand request, CancellationToken cancellationToken)
     {
         if (request.File == null || request.File.Length == 0) throw new BadRequestException("File tải lên trống.");
-        if (request.File.Length > MaxImportFileBytes) throw new BadRequestException("Kích thước tệp import vượt quá giới hạn 20MB.");
+        if (request.File.Length > _uploadLimits.CatalogImportMaxFileBytes) throw new BadRequestException($"Kích thước tệp import vượt quá giới hạn {Math.Round(_uploadLimits.CatalogImportMaxFileBytes / (1024d * 1024d), 2)}MB.");
         var ext = Path.GetExtension(request.File.FileName)?.ToLowerInvariant();
         if (!string.IsNullOrEmpty(ext) && ext != ".xlsx") throw new BadRequestException("Hệ thống chỉ hỗ trợ định dạng file Excel (.xlsx).");
 

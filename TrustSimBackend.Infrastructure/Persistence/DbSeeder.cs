@@ -312,7 +312,11 @@ public static class DbSeeder
                 }
                 existingUser.Role = u.Role;
                 existingUser.EmailConfirmed = true;
-                existingUser.IsActive = true;
+                var existingUserWallet = await context.Wallets.AsNoTracking().FirstOrDefaultAsync(w => w.UserAccountId == existingUser.Id);
+                if (existingUserWallet == null || existingUserWallet.WalletStatus != WalletStatus.LOCKED)
+                {
+                    existingUser.IsActive = true;
+                }
             }
 
             // Bù đắp UserProfile nếu chưa có
@@ -350,13 +354,16 @@ public static class DbSeeder
             var existingWallet = await context.Wallets.FirstOrDefaultAsync(w => w.Id == u.WalletId || w.UserAccountId == existingUser.Id);
             if (existingWallet == null)
             {
+                var isFraudBot = u.UserName == "user_suspicious_bot";
                 var wallet = new Wallet
                 {
                     Id = u.WalletId,
                     UserAccountId = existingUser.Id,
                     AvailableBalance = u.Available,
                     LockedBalance = u.Locked,
-                    WalletStatus = u.UserName == "user_suspicious_bot" ? WalletStatus.FROZEN : WalletStatus.ACTIVE,
+                    WalletStatus = isFraudBot ? WalletStatus.LOCKED : WalletStatus.ACTIVE,
+                    FrozenAt = isFraudBot ? DateTime.UtcNow : null,
+                    FrozenReason = isFraudBot ? "[SEED_FRAUD_BOT] Tài khoản nghi vấn hành vi tự động / spam đấu giá." : null,
                     LockVersion = u.Locked > 0 ? 1 : 0,
                     IsActive = true
                 };
@@ -372,9 +379,32 @@ public static class DbSeeder
                     existingWallet.LockedBalance = u.Locked;
                 }
 
-                if (u.UserName != "user_suspicious_bot" && existingWallet.WalletStatus == WalletStatus.FROZEN && !hasWalletEntries)
+                if (u.UserName == "user_suspicious_bot" && existingWallet.WalletStatus == WalletStatus.FROZEN)
                 {
-                    existingWallet.WalletStatus = WalletStatus.ACTIVE;
+                    existingWallet.WalletStatus = WalletStatus.LOCKED;
+                    existingWallet.FrozenAt ??= DateTime.UtcNow;
+                    existingWallet.FrozenReason ??= "[SEED_FRAUD_BOT] Tài khoản nghi vấn hành vi tự động / spam đấu giá.";
+                }
+                else if (u.UserName != "user_suspicious_bot"
+                    && existingWallet.WalletStatus == WalletStatus.FROZEN
+                    && !existingWallet.IsAdminFrozen
+                    && !hasWalletEntries)
+                {
+                    var hasActiveBuyingObligation = await context.AuctionParticipants
+                        .AnyAsync(p => p.UserAccountId == existingUser.Id
+                            && p.Auction != null
+                            && p.Auction.AuctionStatus == AuctionStatus.ACTIVE
+                            && (p.Status == ParticipantStatus.REGISTERED || p.Status == ParticipantStatus.DEPOSIT_PAID))
+                        || await context.AuctionResults
+                        .AnyAsync(r => r.AuctionResultStatus == AuctionResultStatus.PENDING_PAYMENT
+                            && r.Winner != null
+                            && r.Winner.UserAccountId == existingUser.Id);
+                    if (!hasActiveBuyingObligation)
+                    {
+                        existingWallet.WalletStatus = WalletStatus.ACTIVE;
+                        existingWallet.FrozenAt = null;
+                        existingWallet.FrozenReason = null;
+                    }
                 }
             }
 
@@ -882,7 +912,7 @@ public static class DbSeeder
             new { Id = Guid.Parse("21000000-0000-0000-0000-000000000002"), Phone = "0909999999", Price = 550000000m,  Status = SimStatus.TRANSFERRED, Prefix = pr090, Seller = sellerPhuQuy },
             new { Id = Guid.Parse("21000000-0000-0000-0000-000000000003"), Phone = "0912345678", Price = 105000000m,  Status = SimStatus.IN_AUCTION,  Prefix = pr091, Seller = sellerDaiPhat },
             new { Id = Guid.Parse("21000000-0000-0000-0000-000000000004"), Phone = "0888686868", Price = 72000000m,   Status = SimStatus.IN_AUCTION,  Prefix = pr088, Seller = sellerDaiPhat },
-            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000005"), Phone = "0797979799", Price = 35000000m,   Status = SimStatus.TRANSFERRED, Prefix = pr079, Seller = sellerPhuQuy },
+            new { Id = Guid.Parse("21000000-0000-0000-0000-000000000005"), Phone = "0797979799", Price = 35000000m,   Status = SimStatus.AVAILABLE,   Prefix = pr079, Seller = sellerPhuQuy },
             new { Id = Guid.Parse("21000000-0000-0000-0000-000000000006"), Phone = "0966668888", Price = 120000000m,  Status = SimStatus.TRANSFERRED, Prefix = pr096, Seller = sellerPhuQuy },
             new { Id = Guid.Parse("21000000-0000-0000-0000-000000000007"), Phone = "0986868686", Price = 2200000000m, Status = SimStatus.IN_AUCTION,  Prefix = pr098, Seller = sellerPhuQuy },
             new { Id = Guid.Parse("21000000-0000-0000-0000-000000000008"), Phone = "0869192776", Price = 450000m,     Status = SimStatus.AVAILABLE,   Prefix = pr086, Seller = userNguyenQuan },
@@ -1050,46 +1080,37 @@ public static class DbSeeder
     private static async Task SeedAiValuationAndRagDocumentsAsync(TrustSimDbContext context, IServiceProvider? serviceProvider = null)
     {
         // 1. Documents Kho tri thức RAG (d1000000-...)
+        // Chỉ seed 2 tài liệu mẫu khi bảng documents còn trống để tôn trọng thao tác xóa cứng của Admin.
         var doc1Id = Guid.Parse("d1000000-0000-0000-0000-000000000001");
         var doc2Id = Guid.Parse("d1000000-0000-0000-0000-000000000002");
 
-        var ragDocs = new List<Document>
+        if (!await context.Documents.AnyAsync())
         {
-            new()
+            var ragDocs = new List<Document>
             {
-                Id = doc1Id,
-                DocumentName = "Định Giá Sim Cho AI",
-                LinkUrl = "https://docs.google.com/document/d/1_dvURkshUfTtUMLzpLTX-HwTqhT3GNVBqZ5yOQPBK_c/edit?tab=t.0",
-                DocumentType = DocumentType.PRICING_GUIDELINE,
-                Status = DocumentStatus.PENDING
-            },
-            new()
-            {
-                Id = doc2Id,
-                DocumentName = "Tài Liệu RAG Sim Phong Thủy",
-                LinkUrl = "https://docs.google.com/document/d/1thrdHxxrJZANJoRg_mKY0C9daWMKh1YxCTTDFIpcgtc/edit?tab=t.0",
-                DocumentType = DocumentType.FENG_SHUI_RULE,
-                Status = DocumentStatus.PENDING
-            }
-        };
+                new()
+                {
+                    Id = doc1Id,
+                    DocumentName = "Định Giá Sim Cho AI",
+                    LinkUrl = "https://docs.google.com/document/d/1_dvURkshUfTtUMLzpLTX-HwTqhT3GNVBqZ5yOQPBK_c/edit?tab=t.0",
+                    DocumentType = DocumentType.PRICING_GUIDELINE,
+                    Status = DocumentStatus.PENDING
+                },
+                new()
+                {
+                    Id = doc2Id,
+                    DocumentName = "Tài Liệu RAG Sim Phong Thủy",
+                    LinkUrl = "https://docs.google.com/document/d/1thrdHxxrJZANJoRg_mKY0C9daWMKh1YxCTTDFIpcgtc/edit?tab=t.0",
+                    DocumentType = DocumentType.FENG_SHUI_RULE,
+                    Status = DocumentStatus.PENDING
+                }
+            };
 
-        foreach (var doc in ragDocs)
-        {
-            var existing = await context.Documents.FirstOrDefaultAsync(d => d.Id == doc.Id);
-            if (existing == null)
-            {
-                await context.Documents.AddAsync(doc);
-            }
-            else
-            {
-                existing.DocumentName = doc.DocumentName;
-                existing.LinkUrl = doc.LinkUrl;
-                existing.DocumentType = doc.DocumentType;
-            }
+            await context.Documents.AddRangeAsync(ragDocs);
+            await context.SaveChangesAsync();
         }
-        await context.SaveChangesAsync();
 
-        // 2. Tự động kích hoạt Ingestion Pipeline thực tế (Crawler -> Text Chunker -> Gemini Embeddings -> PostgreSQL)
+        // 2. Tự động kích hoạt Ingestion Pipeline thực tế nếu tài liệu mặc định còn tồn tại nhưng chưa có chunks
         if (serviceProvider != null)
         {
             try
@@ -1097,14 +1118,14 @@ public static class DbSeeder
                 var ingestionService = serviceProvider.GetService<IDocumentIngestionService>();
                 if (ingestionService != null)
                 {
-                    var needsDoc1 = !await context.DocumentChunks.AnyAsync(c => c.DocumentId == doc1Id);
-                    if (needsDoc1)
+                    var hasDoc1 = await context.Documents.AnyAsync(d => d.Id == doc1Id);
+                    if (hasDoc1 && !await context.DocumentChunks.AnyAsync(c => c.DocumentId == doc1Id))
                     {
                         await ingestionService.IngestDocumentAsync(doc1Id, CancellationToken.None);
                     }
 
-                    var needsDoc2 = !await context.DocumentChunks.AnyAsync(c => c.DocumentId == doc2Id);
-                    if (needsDoc2)
+                    var hasDoc2 = await context.Documents.AnyAsync(d => d.Id == doc2Id);
+                    if (hasDoc2 && !await context.DocumentChunks.AnyAsync(c => c.DocumentId == doc2Id))
                     {
                         await ingestionService.IngestDocumentAsync(doc2Id, CancellationToken.None);
                     }

@@ -2,6 +2,8 @@ using MediatR;
 using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.System.DTOs.Requests;
 using TrustSimBackend.Application.Features.System.DTOs.Responses;
+using TrustSimBackend.Domain.Enums;
+using TrustSimBackend.Domain.Filters;
 using TrustSimBackend.Domain.Repositories;
 
 namespace TrustSimBackend.Application.Features.System.Queries;
@@ -17,28 +19,27 @@ public class GetDocumentsQueryHandler : IRequestHandler<GetDocumentsQuery, Paged
 
     public async Task<PagedResult<DocumentDto>> Handle(GetDocumentsQuery request, CancellationToken cancellationToken)
     {
-        var (docs, totalCount) = await _unitOfWork.Documents.GetPagedAsync(request.Filter, cancellationToken);
-        var dtos = docs.Select(d => new DocumentDto
+        var effectiveFilter = request.Filter;
+        if (!request.IncludeInternalDetails)
         {
-            Id = d.Id,
-            DocumentName = d.DocumentName,
-            LinkUrl = d.LinkUrl,
-            DocumentType = d.DocumentType,
-            Status = d.Status,
-            TotalChunks = d.TotalChunks,
-            TotalTokens = d.TotalTokens,
-            CrawledAt = d.CrawledAt,
-            ErrorMessage = d.ErrorMessage,
-            IsActive = d.IsActive,
-            CreatedDate = d.CreatedDate,
-            CreatedBy = d.CreatedBy,
-            UpdatedDate = d.UpdatedDate,
-            UpdatedBy = d.UpdatedBy,
-            IsDeleted = d.IsDeleted,
-            DeletedDate = d.DeletedDate,
-            DeletedBy = d.DeletedBy
-        }).ToList();
+            effectiveFilter = new DocumentQueryFilter
+            {
+                PageIndex = request.Filter.PageIndex,
+                PageSize = request.Filter.PageSize,
+                Keyword = request.Filter.Keyword,
+                SortBy = request.Filter.SortBy,
+                SortOrder = request.Filter.SortOrder,
+                FromDate = request.Filter.FromDate,
+                ToDate = request.Filter.ToDate,
+                DocumentType = request.Filter.DocumentType,
+                ActiveOnly = true,
+                Status = DocumentStatus.INDEXED
+            };
+        }
 
-        return new PagedResult<DocumentDto>(dtos, totalCount, request.Filter.PageIndex, request.Filter.PageSize);
+        var (docs, totalCount) = await _unitOfWork.Documents.GetPagedAsync(effectiveFilter, cancellationToken);
+        var dtos = docs.Select(d => DocumentDto.FromEntity(d, request.IncludeInternalDetails)).ToList();
+
+        return new PagedResult<DocumentDto>(dtos, totalCount, effectiveFilter.PageIndex, effectiveFilter.PageSize);
     }
 }

@@ -14,6 +14,17 @@ public interface IWalletRepository
     Task<(IReadOnlyList<Wallet> Items, int TotalCount)> GetPagedAsync(
         AdminWalletQueryFilter filter,
         CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Wallet>> GetBatchAsync(
+        int skip,
+        int take,
+        CancellationToken cancellationToken = default);
+    Task<bool> HasActiveAuctionOrTradeObligationAsync(
+        Guid userAccountId,
+        CancellationToken cancellationToken = default);
+    Task<bool> HasActiveAuctionOrTradeObligationAsync(
+        Guid userAccountId,
+        Guid? excludeAuctionId,
+        CancellationToken cancellationToken = default);
     Task AddAsync(Wallet wallet, CancellationToken cancellationToken = default);
     void Update(Wallet wallet);
 }

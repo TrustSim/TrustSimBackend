@@ -1,5 +1,7 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Trade.DTOs.Requests;
 using TrustSimBackend.Application.Features.Trade.DTOs.Responses;
 using TrustSimBackend.Domain.Filters;
@@ -11,18 +13,23 @@ public class AdminExportTradesQueryHandler : IRequestHandler<AdminExportTradesQu
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly IExcelService _excelService;
+    private readonly QueryLimitSettings _queryLimits;
 
-    public AdminExportTradesQueryHandler(IUnitOfWork unitOfWork, IExcelService excelService)
+    public AdminExportTradesQueryHandler(
+        IUnitOfWork unitOfWork,
+        IExcelService excelService,
+        IOptions<QueryLimitSettings> queryLimitsOptions)
     {
         _unitOfWork = unitOfWork;
         _excelService = excelService;
+        _queryLimits = queryLimitsOptions.Value;
     }
 
     public async Task<byte[]> Handle(AdminExportTradesQuery request, CancellationToken cancellationToken)
     {
         var exportFilter = request.Filter ?? new AdminTradeQueryFilter();
         exportFilter.PageIndex = 1;
-        exportFilter.PageSize = 100000;
+        exportFilter.PageSize = _queryLimits.AdminTradeExportMaxPageSize;
 
         var (items, _) = await _unitOfWork.TradeTransactions.GetPagedAsync(
             exportFilter,

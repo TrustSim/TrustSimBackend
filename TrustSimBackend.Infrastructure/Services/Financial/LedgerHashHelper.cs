@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Enums;
 
 namespace TrustSimBackend.Infrastructure.Services.Financial;
@@ -33,6 +34,21 @@ public static class LedgerHashHelper
         var walletStr = walletId.HasValue ? walletId.Value.ToString() : string.Empty;
 
         return $"{sequenceNumber}:{journalId}:{accountType}:{entryType}:{formattedAmount}:{walletStr}:{prevHash}:{formattedTime}";
+    }
+
+    /// <summary>
+    /// Xây dựng chuỗi raw payload chuẩn hóa cho chứng từ kế toán (LedgerJournal) để ký/xác thực SignedHash.
+    /// </summary>
+    public static string BuildJournalPayload(
+        string journalCode,
+        LedgerTransactionType transactionType,
+        decimal totalAmount,
+        DateTime postedAt,
+        int entryCount)
+    {
+        var formattedAmount = totalAmount.ToString("F2", CultureInfo.InvariantCulture);
+        var formattedTime = postedAt.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ", CultureInfo.InvariantCulture);
+        return $"{journalCode}:{transactionType}:{formattedAmount}:{formattedTime}:{entryCount}";
     }
 
     /// <summary>

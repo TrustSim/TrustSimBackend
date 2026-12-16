@@ -15,6 +15,7 @@ public class SoftHsmClient : ISoftHsmClient
 {
     private readonly HttpClient _httpClient;
     private readonly SoftHsmSettings _settings;
+    private readonly SecurityPolicySettings _securityPolicies;
     private readonly IMemoryCache _memoryCache;
     private readonly ILogger<SoftHsmClient> _logger;
 
@@ -26,10 +27,12 @@ public class SoftHsmClient : ISoftHsmClient
     public SoftHsmClient(
         HttpClient httpClient,
         IOptions<SoftHsmSettings> settings,
+        IOptions<SecurityPolicySettings> securityPolicyOptions,
         IMemoryCache memoryCache,
         ILogger<SoftHsmClient> logger)
     {
         _settings = settings.Value;
+        _securityPolicies = securityPolicyOptions.Value;
         _memoryCache = memoryCache;
         _logger = logger;
 
@@ -125,7 +128,7 @@ public class SoftHsmClient : ISoftHsmClient
         if (!string.IsNullOrWhiteSpace(res.PublicKeyPem))
         {
             var cacheKey = $"HSM_PUBKEY_{res.KeyLabel}";
-            _memoryCache.Set(cacheKey, res.PublicKeyPem, TimeSpan.FromHours(24));
+            _memoryCache.Set(cacheKey, res.PublicKeyPem, TimeSpan.FromMinutes(_securityPolicies.HsmPublicKeyCacheMinutes));
         }
 
         return res;
@@ -169,7 +172,7 @@ public class SoftHsmClient : ISoftHsmClient
 
         if (!string.IsNullOrWhiteSpace(res.PublicKeyPem))
         {
-            _memoryCache.Set(cacheKey, res.PublicKeyPem, TimeSpan.FromHours(24));
+            _memoryCache.Set(cacheKey, res.PublicKeyPem, TimeSpan.FromMinutes(_securityPolicies.HsmPublicKeyCacheMinutes));
         }
 
         return res.PublicKeyPem;

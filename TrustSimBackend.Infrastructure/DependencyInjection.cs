@@ -20,6 +20,7 @@ using TrustSimBackend.Infrastructure.Services.Ai;
 using TrustSimBackend.Infrastructure.Services.Financial;
 using TrustSimBackend.Infrastructure.Services.Hsm;
 using TrustSimBackend.Application.Features.Auction.Services;
+using TrustSimBackend.Infrastructure.Workers.Ai;
 using TrustSimBackend.Infrastructure.Workers.Auction;
 using TrustSimBackend.Infrastructure.Workers.Auction.DelayJobs;
 using TrustSimBackend.Infrastructure.Workers.Financial;
@@ -37,24 +38,9 @@ public static class DependencyInjection
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        // ─── 1. Cấu hình Option Settings ──────────────────────────────────────────
-        services.Configure<SePaySettings>(configuration.GetSection(SePaySettings.SectionName));
-        services.Configure<EmailSettings>(configuration.GetSection(EmailSettings.SectionName));
-        services.Configure<SpeedSmsSettings>(configuration.GetSection(SpeedSmsSettings.SectionName));
-        services.Configure<AwsRekognitionSettings>(configuration.GetSection(AwsRekognitionSettings.SectionName));
-        services.Configure<GeminiSettings>(configuration.GetSection(GeminiSettings.SectionName));
-        services.Configure<SellerDepositSettings>(configuration.GetSection(SellerDepositSettings.SectionName));
-        services.Configure<TradeDeadlineSettings>(configuration.GetSection(TradeDeadlineSettings.SectionName));
-        services.Configure<SupabaseSettings>(configuration.GetSection("Supabase"));
-        services.Configure<MinioSettings>(configuration.GetSection(MinioSettings.SectionName));
-        services.Configure<SmartCaSettings>(configuration.GetSection(SmartCaSettings.SectionName));
-        services.Configure<SoftHsmSettings>(configuration.GetSection(SoftHsmSettings.SectionName));
-        services.Configure<AuthCookieSettings>(configuration.GetSection(AuthCookieSettings.SectionName));
+        // ─── 1. Cấu hình Option Settings (Bind + ValidateOnStart) ────────────────
+        services.AddAppOptions(configuration);
         services.AddHttpClient();
-        services.AddOptions<TrustSimBackend.Application.Features.Auction.Alerts.AuctionAlertSettings>()
-            .Bind(configuration.GetSection("AuctionAlerts"))
-            .Validate(x => x.MaxPreferences is > 0 and <= 100 && x.DailyLimit > 0 && x.MinGapHours is >= 0 and <= 24
-                && x.MinRemainingMinutes >= 0 && x.BatchSize is > 0 and <= 500 && x.BatchesPerTick is > 0 and <= 100, "Invalid auction alert settings.").ValidateOnStart();
         services.AddScoped<TrustSimBackend.Application.Features.Auction.Alerts.IAuctionAlertService, AuctionAlertService>();
         services.AddScoped<AuctionAlertProcessor>();
         services.AddHostedService<AuctionAlertWorker>();
@@ -99,18 +85,20 @@ public static class DependencyInjection
         });
 
         // ─── 2.1. ASP.NET Core Identity ──────────────────────────────────────────
+        var securityPolicies = configuration.GetSection(SecurityPolicySettings.SectionName).Get<SecurityPolicySettings>()
+            ?? new SecurityPolicySettings();
         services.AddIdentity<UserAccount, IdentityRole<Guid>>(options =>
         {
             // Password Policy
-            options.Password.RequireDigit = true;
-            options.Password.RequireLowercase = true;
-            options.Password.RequireUppercase = true;
-            options.Password.RequireNonAlphanumeric = true;
-            options.Password.RequiredLength = 8;
+            options.Password.RequireDigit = securityPolicies.PasswordRequireDigit;
+            options.Password.RequireLowercase = securityPolicies.PasswordRequireLowercase;
+            options.Password.RequireUppercase = securityPolicies.PasswordRequireUppercase;
+            options.Password.RequireNonAlphanumeric = securityPolicies.PasswordRequireNonAlphanumeric;
+            options.Password.RequiredLength = securityPolicies.PasswordRequiredLength;
 
             // Lockout Policy
-            options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
-            options.Lockout.MaxFailedAccessAttempts = 5;
+            options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(securityPolicies.DefaultLockoutMinutes);
+            options.Lockout.MaxFailedAccessAttempts = securityPolicies.MaxFailedLoginAttempts;
             options.Lockout.AllowedForNewUsers = true;
 
             // User Policy
@@ -148,9 +136,6 @@ public static class DependencyInjection
         services.AddScoped<ITransferProofReviewRepository, TransferProofReviewRepository>();
         services.AddScoped<TrustSimBackend.Application.Features.Dispute.IDisputeWorkflow, DisputeWorkflowService>();
         services.AddScoped<TrustSimBackend.Application.Features.Dispute.IDisputeSettlementService, DisputeSettlementService>();
-        services.AddOptions<TrustSimBackend.Application.Features.Dispute.DisputeReviewSettings>()
-            .Bind(configuration.GetSection("DisputeReview"))
-            .Validate(x => x.SlaHours > 0 && x.AftercareDays > 0, "Dispute SLA/window must be positive.").ValidateOnStart();
         services.AddScoped<DisputeOutboxProcessor>();
         services.AddHostedService<DisputeMaintenanceWorker>();
         services.AddScoped<Workers.Trade.ITransferProofOutboxProcessor, Workers.Trade.TransferProofOutboxProcessor>();
@@ -182,7 +167,6 @@ public static class DependencyInjection
         // ─── 5. Infrastructure Services ──────────────────────────────
         services.AddHttpContextAccessor();
         services.AddSingleton<ISystemClock, SystemClock>();
-        services.Configure<TransferProofReviewSettings>(configuration.GetSection(TransferProofReviewSettings.SectionName));
         services.AddScoped<ITelcoVerificationService, MockTelcoVerificationService>();
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IPasswordHasher, PasswordHasher>();
@@ -226,6 +210,7 @@ public static class DependencyInjection
         // Anti-Sleep KeepAlive Worker for Cloud PaaS
         services.AddHostedService<HsmKeepAliveBackgroundService>();
         services.AddScoped<ILedgerService, DoubleEntryLedgerService>();
+        services.AddScoped<ISellerListingDepositService, SellerListingDepositService>();
         services.AddScoped<IAuctionSettlementScopeFactory, AuctionSettlementScopeFactory>();
         services.AddScoped<ILedgerIntegrityVerifier, LedgerIntegrityVerifier>();
         services.AddScoped<IIdempotencyService, IdempotencyService>();
@@ -314,19 +299,20 @@ public static class DependencyInjection
         services.AddScoped<IPkiKeyService, PkiKeyService>();
 
         // ─── 10. AI & RAG Pipeline Services (Semantic Kernel & Gemini) ───────────
-        services.Configure<SimValuationOptions>(configuration.GetSection(SimValuationOptions.SectionName));
         services.AddScoped<ISimFeatureExtractor, SimFeatureExtractor>();
         services.AddScoped<ISimValuationMathEngine, SimValuationMathEngine>();
         services.AddScoped<ISimValuationProgressSink, ScopedSimValuationProgressSink>();
         services.AddSingleton<ISimValuationJobCoordinator, SimValuationJobCoordinator>();
-        services.AddHttpClient<IExternalSimMarketSearchService, GeminiExternalSimMarketSearchService>(client =>
+        services.AddHttpClient<IExternalSimMarketSearchService, GeminiExternalSimMarketSearchService>((sp, client) =>
         {
-            client.Timeout = TimeSpan.FromSeconds(15);
+            var gemini = sp.GetRequiredService<IOptions<GeminiSettings>>().Value;
+            client.Timeout = TimeSpan.FromSeconds(gemini.MarketSearchTimeoutSeconds > 0 ? gemini.MarketSearchTimeoutSeconds : 15);
         });
         services.AddScoped<ITextChunkerService, TextChunkerService>();
-        services.AddHttpClient<IWebCrawlerService, WebCrawlerService>(client =>
+        services.AddHttpClient<IWebCrawlerService, WebCrawlerService>((sp, client) =>
         {
-            client.Timeout = TimeSpan.FromSeconds(25);
+            var gemini = sp.GetRequiredService<IOptions<GeminiSettings>>().Value;
+            client.Timeout = TimeSpan.FromSeconds(gemini.WebCrawlerTimeoutSeconds > 0 ? gemini.WebCrawlerTimeoutSeconds : 45);
         });
 
         // 9 Native Semantic Kernel Plugins
@@ -379,9 +365,10 @@ public static class DependencyInjection
             return builder.Build();
         });
 
-        services.AddHttpClient<IGeminiEmbeddingService, GeminiEmbeddingService>(client =>
+        services.AddHttpClient<IGeminiEmbeddingService, GeminiEmbeddingService>((sp, client) =>
         {
-            client.Timeout = TimeSpan.FromSeconds(30);
+            var gemini = sp.GetRequiredService<IOptions<GeminiSettings>>().Value;
+            client.Timeout = TimeSpan.FromSeconds(gemini.EmbeddingTimeoutSeconds > 0 ? gemini.EmbeddingTimeoutSeconds : 30);
         });
         services.AddSingleton<IAiCacheService, RedisAndMemoryAiCacheService>();
         services.AddSingleton<IAiAuthorizationService, AiAuthorizationService>();
@@ -392,6 +379,8 @@ public static class DependencyInjection
         services.AddScoped<ISemanticKernelAgentService, SemanticKernelAgentService>();
         services.AddScoped<IRagRetrievalService, RagRetrievalService>();
         services.AddScoped<IDocumentIngestionService, DocumentIngestionService>();
+        services.AddSingleton<IDocumentIngestionQueue, DocumentIngestionQueue>();
+        services.AddHostedService<DocumentIngestionBackgroundWorker>();
 
         return services;
     }

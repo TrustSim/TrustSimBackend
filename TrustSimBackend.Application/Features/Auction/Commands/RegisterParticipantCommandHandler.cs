@@ -62,25 +62,6 @@ public class RegisterParticipantCommandHandler : IRequestHandler<RegisterPartici
             throw new BadRequestException("Đã hết thời hạn đăng ký đặt cọc tham gia phiên đấu giá này (phiên đã bắt đầu hoặc quá hạn đăng ký).");
         }
 
-        var existing = await _unitOfWork.Auctions.GetParticipantAsync(request.AuctionId, request.UserId, cancellationToken);
-        if (existing != null)
-        {
-            throw new BadRequestException("Bạn đã đăng ký tham gia phiên đấu giá này rồi.");
-        }
-
-        // Chống trùng lịch thi đấu: User không được tham gia 2 phiên có khung giờ giao nhau
-        var isOverlapping = await _unitOfWork.Auctions.HasOverlappingRegisteredAuctionAsync(
-            request.UserId,
-            auction.StartAt,
-            auction.EndAt,
-            excludeAuctionId: auction.Id,
-            cancellationToken);
-
-        if (isOverlapping)
-        {
-            throw new BadRequestException("Bạn đã đăng ký một phiên đấu giá khác có khung thời gian trùng với phiên này. Không thể đăng ký đồng thời.");
-        }
-
         var depositRequired = auction.AuctionRule?.DepositAmount ?? 0;
         AuctionTransaction? auctionTransaction = null;
         AuctionDeposit? deposit = null;
@@ -95,68 +76,103 @@ public class RegisterParticipantCommandHandler : IRequestHandler<RegisterPartici
             JoinedAt = DateTime.UtcNow
         };
 
-        if (depositRequired > 0)
+        await _unitOfWork.BeginTransactionAsync(cancellationToken);
+        try
         {
+            await _unitOfWork.AcquireUserAuctionEntryLockAsync(request.UserId, cancellationToken);
+
+            var existing = await _unitOfWork.Auctions.GetParticipantAsync(request.AuctionId, request.UserId, cancellationToken);
+            if (existing != null)
+            {
+                throw new BadRequestException("Bạn đã đăng ký tham gia phiên đấu giá này rồi.");
+            }
+
+            // Chặn tuyệt đối Mua–Mua: 1 ví chỉ được tham gia tối đa 1 phiên mua tại cùng thời điểm (từ SCHEDULE tới trước khi nộp đủ tiền vào PendingSignature)
+            var hasActiveBuyerCommitment = await _unitOfWork.Auctions.HasActiveBuyerCommitmentAsync(
+                request.UserId,
+                excludeAuctionId: auction.Id,
+                cancellationToken);
+
+            if (hasActiveBuyerCommitment)
+            {
+                throw new BadRequestException("Bạn đang tham gia mua hoặc chờ thanh toán ở một phiên đấu giá khác. Vui lòng hoàn tất thanh toán (chuyển sang bước ký hợp đồng) hoặc chờ phiên đó kết thúc trước khi đăng ký phiên mới.");
+            }
+
+            // Luôn kiểm tra trạng thái ví bất kể mức cọc bằng 0 hay lớn hơn 0
             wallet = await _unitOfWork.Wallets.GetByUserIdAsync(request.UserId, cancellationToken);
             if (wallet == null)
             {
                 throw new NotFoundException("Không tìm thấy ví tiền của người dùng. Vui lòng liên hệ bộ phận hỗ trợ.");
             }
 
+            if (wallet.WalletStatus == WalletStatus.LOCKED)
+            {
+                throw new BadRequestException(wallet.BuildFriendlyLockedMessage());
+            }
+
             if (wallet.WalletStatus != WalletStatus.ACTIVE)
             {
-                throw new BadRequestException("Ví tiền của bạn đang bị khóa hoặc đóng băng. Không thể đặt cọc tham gia đấu giá.");
+                throw new BadRequestException("Ví tiền của bạn đang bị đóng băng (đang tham gia phiên đấu giá mua/chờ thanh toán hoặc bị quản trị viên đóng băng). Không thể đăng ký tham gia phiên mới.");
             }
 
-            if (wallet.AvailableBalance < depositRequired)
+            if (depositRequired > 0)
             {
-                throw new BadRequestException(
-                    $"Số dư khả dụng ({wallet.AvailableBalance:N0} VNĐ) không đủ để đặt cọc tham gia ({depositRequired:N0} VNĐ). Vui lòng nạp thêm tiền vào ví.");
+                if (wallet.AvailableBalance < depositRequired)
+                {
+                    throw new BadRequestException(
+                        $"Số dư khả dụng ({wallet.AvailableBalance:N0} VNĐ) không đủ để đặt cọc tham gia ({depositRequired:N0} VNĐ). Vui lòng nạp thêm tiền vào ví.");
+                }
+
+                var balanceBefore = wallet.AvailableBalance;
+                var depositId = Guid.NewGuid();
+
+                // Ghi nhận chứng từ sổ cái kép AUCTION_DEPOSIT_LOCK (Nợ 2010 USER_AVAILABLE / Có 2020 USER_LOCKED)
+                var journal = await _ledgerService.PostAuctionDepositLockAsync(
+                    wallet.Id,
+                    depositRequired,
+                    depositId,
+                    cancellationToken);
+
+                auctionTransaction = new AuctionTransaction
+                {
+                    Id = Guid.NewGuid(),
+                    WalletId = wallet.Id,
+                    AuctionId = auction.Id,
+                    AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_LOCK,
+                    TransactionStatus = TransactionStatus.COMPLETED,
+                    Amount = depositRequired,
+                    BalanceBefore = balanceBefore,
+                    BalanceAfter = wallet.AvailableBalance,
+                    LedgerJournalId = journal.Id,
+                    JournalCode = journal.JournalCode,
+                    CreatedAt = DateTime.UtcNow,
+                    CompletedAt = DateTime.UtcNow
+                };
+
+                deposit = new AuctionDeposit
+                {
+                    Id = depositId,
+                    ParticipantId = participant.Id,
+                    DepositCode = $"DEP-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}",
+                    DepositAmount = depositRequired,
+                    DepositType = DepositType.INITIAL,
+                    DepositStatus = DepositStatus.LOCKED,
+                    AuctionTransactionId = auctionTransaction.Id,
+                    AuctionTransaction = auctionTransaction
+                };
+
+                participant.Deposits.Add(deposit);
             }
 
-            var balanceBefore = wallet.AvailableBalance;
-            var depositId = Guid.NewGuid();
-
-            // Ghi nhận chứng từ sổ cái kép AUCTION_DEPOSIT_LOCK (Nợ 2010 USER_AVAILABLE / Có 2020 USER_LOCKED)
-            var journal = await _ledgerService.PostAuctionDepositLockAsync(
-                wallet.Id,
-                depositRequired,
-                depositId,
-                cancellationToken);
-
-            auctionTransaction = new AuctionTransaction
-            {
-                Id = Guid.NewGuid(),
-                WalletId = wallet.Id,
-                AuctionId = auction.Id,
-                AuctionTransactionType = AuctionTransactionType.AUCTION_DEPOSIT_LOCK,
-                TransactionStatus = TransactionStatus.COMPLETED,
-                Amount = depositRequired,
-                BalanceBefore = balanceBefore,
-                BalanceAfter = wallet.AvailableBalance,
-                LedgerJournalId = journal.Id,
-                JournalCode = journal.JournalCode,
-                CreatedAt = DateTime.UtcNow,
-                CompletedAt = DateTime.UtcNow
-            };
-
-            deposit = new AuctionDeposit
-            {
-                Id = depositId,
-                ParticipantId = participant.Id,
-                DepositCode = $"DEP-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}",
-                DepositAmount = depositRequired,
-                DepositType = DepositType.INITIAL,
-                DepositStatus = DepositStatus.LOCKED,
-                AuctionTransactionId = auctionTransaction.Id,
-                AuctionTransaction = auctionTransaction
-            };
-
-            participant.Deposits.Add(deposit);
+            await _unitOfWork.Auctions.AddParticipantAsync(participant, cancellationToken);
+            await _unitOfWork.SaveChangesAsync(cancellationToken);
+            await _unitOfWork.CommitTransactionAsync(cancellationToken);
         }
-
-        await _unitOfWork.Auctions.AddParticipantAsync(participant, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        catch
+        {
+            await _unitOfWork.RollbackTransactionAsync(cancellationToken);
+            throw;
+        }
 
         if (_redisCache != null)
         {
@@ -167,6 +183,10 @@ public class RegisterParticipantCommandHandler : IRequestHandler<RegisterPartici
                 depositRequired,
                 wallet,
                 cancellationToken);
+            if (wallet != null)
+            {
+                await _redisCache.SyncWalletBalanceAsync(request.UserId, wallet.AvailableBalance, wallet.LockedBalance, cancellationToken);
+            }
         }
 
         return true;

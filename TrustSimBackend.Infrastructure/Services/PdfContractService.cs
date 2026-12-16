@@ -14,9 +14,12 @@ using iText.Layout.Borders;
 using iText.Layout.Element;
 using iText.Layout.Properties;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Helpers;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
+using TrustSimBackend.Application.Features.Trade.Helpers;
 using TrustSimBackend.Domain.Entities.Trade;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
@@ -33,11 +36,16 @@ public class PdfContractService : IPdfContractService
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly ICloudStorageService _cloudStorageService;
+    private readonly PlatformFeeSettings _feeSettings;
 
-    public PdfContractService(IUnitOfWork unitOfWork, ICloudStorageService cloudStorageService)
+    public PdfContractService(
+        IUnitOfWork unitOfWork,
+        ICloudStorageService cloudStorageService,
+        IOptions<PlatformFeeSettings> feeOptions)
     {
         _unitOfWork = unitOfWork;
         _cloudStorageService = cloudStorageService;
+        _feeSettings = feeOptions.Value;
     }
 
     #region VĂN BẢN 2: HỢP ĐỒNG CHUYỂN NHƯỢNG QUYỀN SỬ DỤNG SỐ THUÊ BAO 3 BÊN (MẪU 13 PHỤ LỤC 5 BỘ TT&TT)
@@ -660,8 +668,8 @@ public class PdfContractService : IPdfContractService
         var contract = trade.TransferContract;
 
         var escrowAmount = escrow?.EscrowAmount ?? 0m;
-        var platformFeePercent = 0.05m;
-        var platformFee = Math.Round(escrowAmount * platformFeePercent, 2);
+        var platformFeePercent = _feeSettings.DefaultFeePercent;
+        var platformFee = SimTransferMappingHelper.CalculatePlatformFee(escrowAmount, platformFeePercent);
         var sellerPayout = escrowAmount - platformFee;
 
         var priceStr = escrowAmount.ToString("N0", new CultureInfo("vi-VN")) + " VNĐ";
@@ -826,8 +834,8 @@ public class PdfContractService : IPdfContractService
         var escrow = trade.Escrow;
 
         var escrowAmount = escrow?.EscrowAmount ?? 0m;
-        var platformFeePercent = 0.05m;
-        var platformFee = Math.Round(escrowAmount * platformFeePercent, 2);
+        var platformFeePercent = _feeSettings.DefaultFeePercent;
+        var platformFee = SimTransferMappingHelper.CalculatePlatformFee(escrowAmount, platformFeePercent);
         var sellerPayout = escrowAmount - platformFee;
 
         var priceStr = escrowAmount.ToString("N0", new CultureInfo("vi-VN")) + " VNĐ";

@@ -34,4 +34,7 @@ public interface IAiCacheService
         TimeSpan ttl,
         int maxEntriesPerScope = 50,
         CancellationToken cancellationToken = default);
+
+    Task<long> GetRagCorpusVersionAsync(CancellationToken cancellationToken = default);
+    Task<long> BumpRagCorpusVersionAsync(CancellationToken cancellationToken = default);
 }

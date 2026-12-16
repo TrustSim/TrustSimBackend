@@ -36,7 +36,7 @@ public class InAppContractSigningAndAuctionEligibilityTests
     {
         _uow.Setup(u => u.Users).Returns(_userRepo.Object);
         _uow.Setup(u => u.TradeTransactions).Returns(_tradeRepo.Object);
-        _pinService = new UserPinService(_uow.Object);
+        _pinService = new UserPinService(_uow.Object, Options.Create(new SecurityPolicySettings()));
         _eligibilityService = new UserSigningEligibilityService(_uow.Object);
     }
 

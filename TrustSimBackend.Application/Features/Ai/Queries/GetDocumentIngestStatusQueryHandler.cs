@@ -23,17 +23,6 @@ public class GetDocumentIngestStatusQueryHandler : IRequestHandler<GetDocumentIn
             throw new NotFoundException($"Không tìm thấy tài liệu ID {request.DocumentId}");
         }
 
-        return new IngestDocumentResponseDto
-        {
-            DocumentId = doc.Id,
-            DocumentName = doc.DocumentName,
-            LinkUrl = doc.LinkUrl,
-            DocumentType = doc.DocumentType,
-            Status = doc.Status,
-            TotalChunks = doc.TotalChunks,
-            TotalTokens = doc.TotalTokens,
-            CrawledAt = doc.CrawledAt,
-            ErrorMessage = doc.ErrorMessage
-        };
+        return IngestDocumentResponseDto.FromEntity(doc);
     }
 }

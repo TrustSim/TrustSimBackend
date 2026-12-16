@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Domain.Entities.Identity;
 using TrustSimBackend.Domain.Repositories;
 
@@ -14,16 +16,17 @@ public sealed class UserPinService : IUserPinService
 {
     private const int SaltSize = 16;
     private const int KeySize = 32;
-    private const int Iterations = 100_000;
-    private const int MaxFailedAttempts = 5;
-    private static readonly TimeSpan LockDuration = TimeSpan.FromMinutes(10);
     private static readonly Regex SixDigitPinRegex = new(@"^\d{6}$", RegexOptions.Compiled);
 
     private readonly IUnitOfWork _unitOfWork;
+    private readonly SecurityPolicySettings _securityPolicies;
 
-    public UserPinService(IUnitOfWork unitOfWork)
+    public UserPinService(
+        IUnitOfWork unitOfWork,
+        IOptions<SecurityPolicySettings> securityPolicyOptions)
     {
         _unitOfWork = unitOfWork;
+        _securityPolicies = securityPolicyOptions.Value;
     }
 
     public bool IsValidPinFormat(string? pin)
@@ -36,9 +39,10 @@ public sealed class UserPinService : IUserPinService
             throw new BadRequestException("Mã PIN phải gồm đúng 6 chữ số.");
         }
 
+        var iterations = _securityPolicies.UserPinHashingIterations;
         var salt = RandomNumberGenerator.GetBytes(SaltSize);
-        var hash = Rfc2898DeriveBytes.Pbkdf2(pin.Trim(), salt, Iterations, HashAlgorithmName.SHA256, KeySize);
-        return $"{Iterations}.{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
+        var hash = Rfc2898DeriveBytes.Pbkdf2(pin.Trim(), salt, iterations, HashAlgorithmName.SHA256, KeySize);
+        return $"{iterations}.{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
     }
 
     public bool VerifyPinHash(string pin, string storedHash)
@@ -88,10 +92,13 @@ public sealed class UserPinService : IUserPinService
 
         if (!VerifyPinHash(pin!, user.TransactionPinHash))
         {
+            var maxFailedAttempts = _securityPolicies.UserPinMaxFailedAttempts;
+            var lockMinutes = _securityPolicies.UserPinLockMinutes;
+
             user.PinFailedAttempts += 1;
-            if (user.PinFailedAttempts >= MaxFailedAttempts)
+            if (user.PinFailedAttempts >= maxFailedAttempts)
             {
-                user.PinLockedUntil = now.Add(LockDuration);
+                user.PinLockedUntil = now.AddMinutes(lockMinutes);
             }
 
             _unitOfWork.Users.Update(user);
@@ -99,10 +106,10 @@ public sealed class UserPinService : IUserPinService
 
             if (user.PinLockedUntil.HasValue && user.PinLockedUntil.Value > now)
             {
-                throw new BadRequestException("Bạn đã nhập sai mã PIN quá 5 lần. Tài khoản tạm khóa xác thực PIN trong 10 phút.");
+                throw new BadRequestException($"Bạn đã nhập sai mã PIN quá {maxFailedAttempts} lần. Tài khoản tạm khóa xác thực PIN trong {lockMinutes} phút.");
             }
 
-            var remaining = MaxFailedAttempts - user.PinFailedAttempts;
+            var remaining = maxFailedAttempts - user.PinFailedAttempts;
             throw new BadRequestException($"Mã PIN không chính xác. Bạn còn {remaining} lần thử trước khi bị tạm khóa.");
         }
 

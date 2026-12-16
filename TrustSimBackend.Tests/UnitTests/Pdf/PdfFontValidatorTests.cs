@@ -3,9 +3,11 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Moq;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Ai.Commands;
 using TrustSimBackend.Application.Features.Ai.DTOs.Requests;
 using TrustSimBackend.Domain.Entities.Financial;
@@ -230,7 +232,7 @@ public class PdfFontValidatorTests
             .ReturnsAsync(trade);
         uowMock.Setup(u => u.TradeTransactions).Returns(tradeRepoMock.Object);
 
-        var contractService = new PdfContractService(uowMock.Object, cloudStorageMock.Object);
+        var contractService = new PdfContractService(uowMock.Object, cloudStorageMock.Object, Options.Create(new PlatformFeeSettings()));
 
         // Act
         var generatedPdfBytes = await contractService.GenerateRawPdfBytesAsync(tradeId, isAutoEnforced: false);

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Common.Models;
 
@@ -12,11 +13,14 @@ namespace TrustSimBackend.Infrastructure.Services;
 public class PkiKeyService : IPkiKeyService
 {
     private readonly ILogger<PkiKeyService> _logger;
-    private const string DefaultMasterSecret = "TrustSim_PKI_Master_Salt_Key_2026_Secured!";
+    private readonly SecurityPolicySettings _securityPolicies;
 
-    public PkiKeyService(ILogger<PkiKeyService> logger)
+    public PkiKeyService(
+        ILogger<PkiKeyService> logger,
+        IOptions<SecurityPolicySettings> securityPolicyOptions)
     {
         _logger = logger;
+        _securityPolicies = securityPolicyOptions.Value;
     }
 
     public PkiKeyPairResult GenerateKeyPair(string? encryptionPassphrase = null)
@@ -31,7 +35,11 @@ public class PkiKeyService : IPkiKeyService
         var privateKeyBase64 = Convert.ToBase64String(privateKeyBytes);
 
         // 3. Mã hóa Private Key bằng AES-256
-        var secret = string.IsNullOrWhiteSpace(encryptionPassphrase) ? DefaultMasterSecret : encryptionPassphrase;
+        var secret = string.IsNullOrWhiteSpace(encryptionPassphrase)
+            ? (!string.IsNullOrWhiteSpace(_securityPolicies.PkiEncryptionSecret)
+                ? _securityPolicies.PkiEncryptionSecret
+                : throw new InvalidOperationException("Cấu hình SecurityPolicies:PkiEncryptionSecret chưa được thiết lập."))
+            : encryptionPassphrase;
         var encryptedPrivateKey = EncryptAes256(privateKeyBase64, secret);
 
         // 4. Tính toán KeyHash (SHA-256 của chuỗi Public Key PEM)

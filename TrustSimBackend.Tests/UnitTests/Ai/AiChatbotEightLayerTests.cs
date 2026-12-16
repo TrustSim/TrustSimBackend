@@ -287,7 +287,11 @@ public class AiChatbotEightLayerTests
         redisMock.Setup(r => r.IsConnected).Returns(true);
         redisMock.Setup(r => r.GetDatabase(It.IsAny<int>(), It.IsAny<object>())).Returns(dbMock.Object);
 
-        var cache = new RedisAndMemoryAiCacheService(memoryCache, NullLogger<RedisAndMemoryAiCacheService>.Instance, redisMock.Object);
+        var cache = new RedisAndMemoryAiCacheService(
+            memoryCache,
+            Options.Create(new GeminiSettings()),
+            NullLogger<RedisAndMemoryAiCacheService>.Instance,
+            redisMock.Object);
 
         var firstHit = await cache.GetAsync<AiConsultationLlmResponse>(cacheKey);
         var secondHit = await cache.GetAsync<AiConsultationLlmResponse>(cacheKey);
@@ -306,6 +310,7 @@ public class AiChatbotEightLayerTests
     {
         var cache = new RedisAndMemoryAiCacheService(
             new MemoryCache(new MemoryCacheOptions()),
+            Options.Create(new GeminiSettings()),
             NullLogger<RedisAndMemoryAiCacheService>.Instance);
 
         var scopeEscrow = cache.BuildHashKey("sem", "EscrowAndPolicy", null, null, null, null, null);
@@ -353,7 +358,10 @@ public class AiChatbotEightLayerTests
                 (new DocumentChunk { Id = chunkId, DocumentId = docId, Content = "Số 8 tượng trưng cho Phát tài.", Document = new Document { DocumentName = "PhongThuy.pdf" } }, 0.91)
             });
 
-        var aiCache = new RedisAndMemoryAiCacheService(new MemoryCache(new MemoryCacheOptions()), NullLogger<RedisAndMemoryAiCacheService>.Instance);
+        var aiCache = new RedisAndMemoryAiCacheService(
+            new MemoryCache(new MemoryCacheOptions()),
+            Options.Create(new GeminiSettings()),
+            NullLogger<RedisAndMemoryAiCacheService>.Instance);
         var ragService = new RagRetrievalService(
             embeddingMock.Object,
             chunkRepoMock.Object,
@@ -603,6 +611,106 @@ public class AiChatbotEightLayerTests
         parsed!.SuggestedPrice.Should().Be(expectedPrice);
         parsed.TotalPoints.Should().Be(expectedPoints);
         parsed.ConfidenceScore.Should().BeApproximately(expectedConfidence, 0.001f);
+    }
+
+    [Fact]
+    public void Router_WhenMessageMentionsModuloRemainder_ShouldNotMisrouteToWalletAndShouldEnableRag()
+    {
+        var router = new AiRouterService(Options.Create(new GeminiSettings()));
+        var allTools = CreateDummyMcpTools();
+
+        var ichingDecision = router.Route(
+            "Theo giải thuật lập Quẻ Kinh Dịch chia sim 10 số theo modulo 8 thì khi phép chia hết có số dư bằng 0 sẽ quy ước thành mấy?",
+            string.Empty,
+            null,
+            null,
+            null,
+            allTools);
+
+        var walletDecision = router.Route(
+            "Kiểm tra số dư tài khoản của tôi hiện tại",
+            string.Empty,
+            null,
+            null,
+            null,
+            allTools);
+
+        ichingDecision.Intent.Should().Be(AiIntentType.FengShuiAndBirthYear);
+        ichingDecision.AllowedToolNames.Should().Contain("QueryFengShuiKnowledge");
+
+        walletDecision.Intent.Should().Be(AiIntentType.WalletAndDeposit);
+        walletDecision.AllowedToolNames.Should().Contain("GetMyWalletBalance");
+    }
+
+    [Fact]
+    public async Task RagRetrievalService_WhenDuplicateChunksExistAcrossPdfAndDocx_ShouldDeduplicateAndFillTopK()
+    {
+        var pdfChunkId = Guid.NewGuid();
+        var docxDupChunkId = Guid.NewGuid();
+        var distinctChunkId = Guid.NewGuid();
+        var pdfDocId = Guid.NewGuid();
+        var docxDocId = Guid.NewGuid();
+        var vector = new ReadOnlyMemory<float>(new[] { 0.1f, 0.2f, 0.3f });
+
+        var embeddingMock = new Mock<IGeminiEmbeddingService>();
+        embeddingMock.Setup(e => e.GetEmbeddingAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(vector);
+
+        var chunkRepoMock = new Mock<IDocumentChunkRepository>();
+        chunkRepoMock.Setup(r => r.SearchSimilarChunksAsync(It.IsAny<Vector>(), It.IsAny<int>(), It.IsAny<double>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<(DocumentChunk, double)>
+            {
+                (new DocumentChunk
+                {
+                    Id = pdfChunkId,
+                    DocumentId = pdfDocId,
+                    Content = "--- [Trang 11] --- Thuật toán chấm điểm đa phái thang điểm 10 đánh giá sim phong thủy gồm Kinh Dịch 0.30, Bát Tự 0.25 và Du Niên 0.15.",
+                    Document = new Document { DocumentName = "TaiLieu.pdf" }
+                }, 0.92),
+                (new DocumentChunk
+                {
+                    Id = docxDupChunkId,
+                    DocumentId = docxDocId,
+                    Content = "Thuật toán chấm điểm đa phái thang điểm 10 đánh giá sim phong thủy gồm Kinh Dịch 0.30, Bát Tự 0.25 và Du Niên 0.15.",
+                    Document = new Document { DocumentName = "TaiLieu.docx" }
+                }, 0.90),
+                (new DocumentChunk
+                {
+                    Id = distinctChunkId,
+                    DocumentId = docxDocId,
+                    Content = "Đuôi sim kết thúc bằng số 0 tạo nên thế cục Tứ Đại Giai Không và bị phạt -1.5 điểm trong Bát Cực Linh Số.",
+                    Document = new Document { DocumentName = "TaiLieu.docx" }
+                }, 0.84)
+            });
+
+        var ragService = new RagRetrievalService(
+            embeddingMock.Object,
+            chunkRepoMock.Object,
+            NullLogger<RagRetrievalService>.Instance,
+            null,
+            Options.Create(new GeminiSettings { EmbeddingDimension = 3 }));
+
+        var results = await ragService.RetrieveRelevantChunksAsync("chấm điểm sim đuôi 0", topK: 2, minSimilarity: 0.3);
+
+        results.Should().HaveCount(2);
+        results.Select(r => r.ChunkId).Should().ContainInOrder(pdfChunkId, distinctChunkId);
+        results.Select(r => r.ChunkId).Should().NotContain(docxDupChunkId);
+    }
+
+    [Theory]
+    [InlineData("Theo quy định giao dịch của sàn TrustSim, thời hạn hoàn tất giao dịch là bao lâu?")]
+    [InlineData("Sàn giữ hoa hồng bao nhiêu phần trăm và có bắt buộc đặt cọc không?")]
+    [InlineData("Chính sách ký quỹ tiền cọc và điều khoản giao dịch mới nhất thế nào?")]
+    public void Router_WhenAskingNaturalPolicyDepositOrCommission_ShouldRouteToEscrowAndEnableRag(string message)
+    {
+        var router = new AiRouterService(Options.Create(new GeminiSettings()));
+        var allTools = CreateDummyMcpTools();
+
+        var decision = router.Route(message, string.Empty, null, null, null, allTools);
+
+        decision.Intent.Should().Be(AiIntentType.EscrowAndPolicy);
+        decision.AllowedToolNames.Should().Contain("QueryFengShuiKnowledge")
+            .And.Contain("GetEscrowAndSafetyPolicy");
     }
 
     #endregion

@@ -17,12 +17,12 @@ public class FengShuiKnowledgePlugin
         _ragService = ragService;
     }
 
-    [KernelFunction, Description("Truy vấn kho tri thức RAG phong thủy ngũ hành, ý nghĩa các con số và cẩm nang định giá viễn thông. CHỈ gọi khi người dùng hỏi về kiến thức phong thủy, hợp mệnh, ý nghĩa đuôi số hoặc quy tắc chọn số.")]
+    [KernelFunction, Description("Truy vấn kho tài liệu RAG chính thức của sàn TrustSim gồm: quy định giao dịch, chính sách đặt cọc, hoa hồng, điều khoản sàn, cẩm nang định giá, nghiên cứu thị trường và phong thủy. LUÔN gọi khi người dùng hỏi về quy định, chính sách, thời hạn giao dịch, hoa hồng, định giá, thị trường hoặc phong thủy.")]
     public async Task<string> QueryFengShuiKnowledgeAsync(
-        [Description("Câu hỏi hoặc từ khóa tìm kiếm tri thức phong thủy")] string query,
+        [Description("Câu hỏi hoặc từ khóa tìm kiếm trong kho tài liệu RAG của TrustSim")] string query,
         CancellationToken cancellationToken = default)
     {
-        var chunks = await _ragService.RetrieveRelevantChunksAsync(query, topK: 3, minSimilarity: 0.3, cancellationToken);
+        var chunks = await _ragService.RetrieveRelevantChunksAsync(query, topK: 6, minSimilarity: 0.3, cancellationToken);
         if (chunks.Count == 0)
         {
             return "{\"total\":0,\"items\":[],\"message\":\"Không tìm thấy tài liệu phù hợp.\"}";

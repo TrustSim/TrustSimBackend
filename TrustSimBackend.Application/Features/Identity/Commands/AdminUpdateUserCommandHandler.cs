@@ -78,7 +78,7 @@ public class AdminUpdateUserCommandHandler : IRequestHandler<AdminUpdateUserComm
             UserName = user.UserName ?? string.Empty,
             Email = user.Email ?? string.Empty,
             Role = user.Role,
-            IsActive = !user.IsDeleted,
+            IsActive = user.IsActive && !user.IsDeleted,
             FullName = user.UserProfile.FullName,
             PhoneNumber = user.UserProfile.PhoneNumber,
             Address = user.UserProfile.Address,

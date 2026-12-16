@@ -1,7 +1,9 @@
 using FluentAssertions;
+using Microsoft.Extensions.Options;
 using Moq;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Chat.Commands;
 using TrustSimBackend.Application.Features.Chat.DTOs.Requests;
 using TrustSimBackend.Application.Features.Chat.DTOs.Responses;
@@ -274,7 +276,10 @@ public class SupportQueueAndPrivacyIsolationTests
         _chatConvRepoMock.Setup(r => r.GetByIdWithDetailsAsync(convId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(claimedConversation);
 
-        var sut = new GetConversationMessagesQueryHandler(_uowMock.Object);
+        var sut = new GetConversationMessagesQueryHandler(
+            _uowMock.Object,
+            Options.Create(new MinioSettings()),
+            Options.Create(new QueryLimitSettings()));
         var query = new GetConversationMessagesQuery(
             ConversationId: convId,
             CurrentUserId: intruderId,
@@ -321,7 +326,9 @@ public class SupportQueueAndPrivacyIsolationTests
             _uowMock.Object,
             _cloudStorageMock.Object,
             _pdfValidatorMock.Object,
-            _realtimeMock.Object);
+            _realtimeMock.Object,
+            Options.Create(new MinioSettings()),
+            Options.Create(new UploadLimitSettings()));
 
         var command = new SendChatMessageCommand(
             ConversationId: convId,
@@ -365,7 +372,9 @@ public class SupportQueueAndPrivacyIsolationTests
             _uowMock.Object,
             _cloudStorageMock.Object,
             _pdfValidatorMock.Object,
-            _realtimeMock.Object);
+            _realtimeMock.Object,
+            Options.Create(new MinioSettings()),
+            Options.Create(new UploadLimitSettings()));
 
         var command = new SendChatMessageCommand(
             ConversationId: convId,
@@ -600,7 +609,9 @@ public class SupportQueueAndPrivacyIsolationTests
             _uowMock.Object,
             _cloudStorageMock.Object,
             _pdfValidatorMock.Object,
-            _realtimeMock.Object);
+            _realtimeMock.Object,
+            Options.Create(new MinioSettings()),
+            Options.Create(new UploadLimitSettings()));
 
         // Act 1: Chuyên viên A kết thúc phiên hỗ trợ
         var resolvedDto = await resolveHandler.Handle(

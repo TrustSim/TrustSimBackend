@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Repositories;
+using TrustSimBackend.Infrastructure.Persistence.Extensions;
 
 namespace TrustSimBackend.Infrastructure.Persistence.Repositories;
 
@@ -22,10 +23,7 @@ public class AuctionTransactionRepository : IAuctionTransactionRepository
     public async Task<IReadOnlyList<AuctionTransaction>> GetByWalletIdAsync(Guid walletId, DateTime? fromDate = null, DateTime? toDate = null, CancellationToken cancellationToken = default)
     {
         var query = _context.AuctionTransactions.Where(t => t.WalletId == walletId);
-        if (fromDate.HasValue)
-            query = query.Where(t => t.CreatedAt >= fromDate.Value);
-        if (toDate.HasValue)
-            query = query.Where(t => t.CreatedAt <= toDate.Value);
+        query = query.ApplyDateRange(t => t.CreatedAt, fromDate, toDate);
         return await query.OrderByDescending(t => t.CreatedAt).ToListAsync(cancellationToken);
     }
 

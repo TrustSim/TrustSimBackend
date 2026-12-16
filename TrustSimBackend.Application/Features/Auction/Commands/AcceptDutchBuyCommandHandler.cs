@@ -1,7 +1,9 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Helpers;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.DTOs.Requests;
 using TrustSimBackend.Application.Features.Auction.DTOs.Responses;
 using TrustSimBackend.Application.Features.Auction.Helpers;
@@ -24,6 +26,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
     private readonly IAuctionDelayQueueService _delayQueue;
     private readonly INotificationService _notificationService;
     private readonly IPdfContractService _pdfContractService;
+    private readonly AuctionDefaultSettings _auctionDefaults;
     private readonly IRedisAuctionCacheService? _redisCache;
     private readonly IUserSigningEligibilityService? _signingEligibility;
 
@@ -35,6 +38,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         IAuctionDelayQueueService delayQueue,
         INotificationService notificationService,
         IPdfContractService pdfContractService,
+        IOptions<AuctionDefaultSettings> auctionDefaultOptions,
         IRedisAuctionCacheService? redisCache = null,
         IUserSigningEligibilityService? signingEligibility = null)
     {
@@ -45,6 +49,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         _delayQueue = delayQueue;
         _notificationService = notificationService;
         _pdfContractService = pdfContractService;
+        _auctionDefaults = auctionDefaultOptions.Value;
         _redisCache = redisCache;
         _signingEligibility = signingEligibility;
     }
@@ -112,6 +117,17 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
             throw new ForbiddenAccessException("Tài khoản của bạn đã bị khóa quyền tham gia trả giá trong phiên này.");
         }
 
+        var winnerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(participant.UserAccountId, cancellationToken);
+        if (winnerWallet != null && winnerWallet.WalletStatus == WalletStatus.LOCKED)
+        {
+            throw new BadRequestException(winnerWallet.BuildFriendlyLockedMessage());
+        }
+
+        if (winnerWallet != null && winnerWallet.IsAdminFrozen)
+        {
+            throw new BadRequestException("Ví tiền của bạn đang bị quản trị viên đóng băng tạm thời. Không thể thực hiện mua ngay trong thời gian này.");
+        }
+
         var rule = auction.AuctionRule;
         var interval = rule?.DutchDecreaseIntervalSeconds > 0 ? rule.DutchDecreaseIntervalSeconds : 60;
         var decreaseAmount = rule?.DutchDecreaseAmount ?? 0m;
@@ -145,7 +161,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
 
         var graceMinutes = rule?.PaymentGracePeriodMinutes > 0
             ? rule.PaymentGracePeriodMinutes
-            : (rule?.PaymentGracePeriodHours > 0 ? rule.PaymentGracePeriodHours * 60 : 1440);
+            : (rule?.PaymentGracePeriodHours > 0 ? rule.PaymentGracePeriodHours : _auctionDefaults.DefaultPaymentGracePeriodHours) * 60;
         var paymentDeadline = now.AddMinutes(graceMinutes);
 
         var resultEntity = new AuctionResult
@@ -166,6 +182,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         };
 
         var loserNotifications = new List<Func<Task>>();
+        var walletsToSyncRedis = new List<(Guid UserId, decimal AvailableBalance, decimal LockedBalance)>();
 
         // 1. Hoàn cọc & ghi nhận Sổ cái cho các người tham gia khác (người thua)
         foreach (var p in auction.Participants)
@@ -220,15 +237,17 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
 
             if (w != null)
             {
-                w.WalletStatus = WalletStatus.ACTIVE;
-                w.FrozenAt = null;
-                w.FrozenReason = null;
-                _unitOfWork.Wallets.Update(w);
+                if (!await _unitOfWork.Wallets.HasActiveAuctionOrTradeObligationAsync(p.UserAccountId, auction.Id, cancellationToken))
+                {
+                    w.RestoreFromAuctionFreeze();
+                    _unitOfWork.Wallets.Update(w);
+                }
+
+                walletsToSyncRedis.Add((p.UserAccountId, w.AvailableBalance, w.LockedBalance));
             }
         }
 
         // 2. Quyết toán Người thắng: Nếu đủ tiền -> Tự động quyết toán ngay; Nếu thiếu -> Chờ thời hạn (Grace Period)
-        var winnerWallet = await _unitOfWork.Wallets.GetByUserIdAsync(participant.UserAccountId, cancellationToken);
         var buyerName = participant.UserAccount?.UserName ?? "Người mua";
         TradeTransaction? settledTrade = null;
         string? simPhoneNumber = auction.SimNumber?.PhoneNumber;
@@ -257,7 +276,7 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
                     SellerId = auction.AuthorId,
                     SimNumberId = auction.SimNumberId,
                     EscrowDeadline = null,
-                    SigningDeadline = now.AddMinutes(auction.AuctionRule?.SigningGracePeriodMinutes ?? 1440),
+                    SigningDeadline = now.AddMinutes(auction.AuctionRule?.SigningGracePeriodMinutes ?? (_auctionDefaults.DefaultSigningGracePeriodHours * 60)),
                     TransferDeadline = null,
                     LiquidationDeadline = null,
                     CompletedAt = null,
@@ -329,11 +348,13 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
                     simPhoneNumber = sim.PhoneNumber;
                 }
 
-                // Đảm bảo mở khóa ví người thắng sang ACTIVE
-                winnerWallet.WalletStatus = WalletStatus.ACTIVE;
-                winnerWallet.FrozenAt = null;
-                winnerWallet.FrozenReason = null;
-                _unitOfWork.Wallets.Update(winnerWallet);
+                // Đảm bảo mở khóa ví người thắng từ trạng thái đấu giá khi đã nộp đủ tiền sang PendingSignature (không ghi đè LOCKED hoặc [ADMIN_FREEZE])
+                if (!await _unitOfWork.Wallets.HasActiveAuctionOrTradeObligationAsync(participant.UserAccountId, auction.Id, cancellationToken))
+                {
+                    winnerWallet.RestoreFromAuctionFreeze();
+                    _unitOfWork.Wallets.Update(winnerWallet);
+                }
+                walletsToSyncRedis.Add((participant.UserAccountId, winnerWallet.AvailableBalance, winnerWallet.LockedBalance));
 
                 resultEntity.AuctionResultStatus = AuctionResultStatus.CONFIRMED;
                 resultEntity.WinType = AuctionWinType.DUTCH_BUY_NOW;
@@ -346,11 +367,14 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
             }
             else
             {
-                // Thiếu tiền -> Lập lịch Payment Deadline trong Redis Delay Queue và mở ví người thắng để nạp tiền
-                winnerWallet.WalletStatus = WalletStatus.ACTIVE;
-                winnerWallet.FrozenAt = null;
-                winnerWallet.FrozenReason = null;
-                _unitOfWork.Wallets.Update(winnerWallet);
+                // Thiếu tiền -> Lập lịch Payment Deadline trong Redis Delay Queue và GIỮ FROZEN cho tới khi thanh toán đủ sang PendingSignature
+                if (winnerWallet.WalletStatus == WalletStatus.ACTIVE)
+                {
+                    winnerWallet.WalletStatus = WalletStatus.FROZEN;
+                    winnerWallet.FrozenAt = now;
+                    winnerWallet.FrozenReason = $"Đang chờ thanh toán phiên đấu giá Hà Lan {auction.AuctionCode}.";
+                    _unitOfWork.Wallets.Update(winnerWallet);
+                }
 
                 resultEntity.AuctionResultStatus = AuctionResultStatus.PENDING_PAYMENT;
                 resultEntity.WinType = AuctionWinType.NONE;
@@ -362,6 +386,14 @@ public class AcceptDutchBuyCommandHandler : IRequestHandler<AcceptDutchBuyComman
         _unitOfWork.Auctions.Update(auction);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         await settlement.CommitAsync(cancellationToken);
+
+        if (_redisCache != null)
+        {
+            foreach (var (uid, available, locked) in walletsToSyncRedis)
+            {
+                await _redisCache.SyncWalletBalanceAsync(uid, available, locked, cancellationToken);
+            }
+        }
 
         // Hủy job mở phiên / đếm nhịp hạ giá trong Redis Delay Queue
         if (canJitActivate)

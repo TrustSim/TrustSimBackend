@@ -1,6 +1,8 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Financial.DTOs.Requests;
 using TrustSimBackend.Application.Features.Financial.DTOs.Responses;
 using TrustSimBackend.Domain.Entities.Financial;
@@ -16,20 +18,23 @@ public class CreateDepositIntentCommandHandler : IRequestHandler<CreateDepositIn
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly ISePayService _sePayService;
+    private readonly WalletLimitSettings _walletLimits;
 
     public CreateDepositIntentCommandHandler(
         IUnitOfWork unitOfWork,
-        ISePayService sePayService)
+        ISePayService sePayService,
+        IOptions<WalletLimitSettings> walletLimitsOptions)
     {
         _unitOfWork = unitOfWork;
         _sePayService = sePayService;
+        _walletLimits = walletLimitsOptions.Value;
     }
 
     public async Task<PaymentIntentDto> Handle(CreateDepositIntentCommand request, CancellationToken cancellationToken)
     {
-        if (request.Amount < 10_000)
+        if (request.Amount < _walletLimits.MinDepositAmount)
         {
-            throw new BadRequestException("Số tiền nạp tối thiểu là 10.000 VNĐ.");
+            throw new BadRequestException($"Số tiền nạp tối thiểu là {_walletLimits.MinDepositAmount:N0} VNĐ.");
         }
 
         // 1. Kiểm tra ví người dùng
@@ -41,7 +46,7 @@ public class CreateDepositIntentCommandHandler : IRequestHandler<CreateDepositIn
 
         if (wallet.WalletStatus == WalletStatus.LOCKED)
         {
-            throw new BadRequestException("Ví tiền của bạn đang bị khóa toàn phần do vi phạm hoặc điều tra.");
+            throw new BadRequestException(wallet.BuildFriendlyLockedMessage());
         }
 
         var idempotencyKey = string.IsNullOrWhiteSpace(request.IdempotencyKey)

@@ -90,6 +90,21 @@ public class LedgerJournalRepository : ILedgerJournalRepository
         return await query.ToPagedTupleAsync(filter.PageIndex, filter.PageSize, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<LedgerJournal>> GetBatchWithEntriesAsync(
+        int skip,
+        int take,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.LedgerJournals
+            .Include(j => j.Entries)
+            .OrderBy(j => j.PostedAt)
+            .ThenBy(j => j.Id)
+            .Skip(skip)
+            .Take(take)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task AddAsync(LedgerJournal journal, CancellationToken cancellationToken = default)
     {
         await _context.LedgerJournals.AddAsync(journal, cancellationToken);

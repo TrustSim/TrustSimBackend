@@ -2,8 +2,10 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Domain.Entities.Auctions;
 using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Enums;
@@ -18,15 +20,18 @@ public class RedisAuctionCacheService : IRedisAuctionCacheService
     private const string EmbeddedLuaResourceName = "TrustSimBackend.Infrastructure.Scripts.place_bid.lua";
     private readonly IConnectionMultiplexer? _redis;
     private readonly ILogger<RedisAuctionCacheService> _logger;
+    private readonly AuctionDefaultSettings _auctionDefaults;
     private static string? _cachedLuaScript;
     private static readonly object _scriptLock = new();
 
     public RedisAuctionCacheService(
         IConfiguration configuration,
         ILogger<RedisAuctionCacheService> logger,
+        IOptions<AuctionDefaultSettings> auctionDefaultOptions,
         IConnectionMultiplexer? redis = null)
     {
         _logger = logger;
+        _auctionDefaults = auctionDefaultOptions.Value;
         _redis = redis;
 
         if (_redis == null)
@@ -100,15 +105,15 @@ public class RedisAuctionCacheService : IRedisAuctionCacheService
                 new("currentPrice", (long)auction.CurrentPrice),
                 new("startingPrice", (long)auction.StartingPrice),
                 new("minIncrement", (long)(rule?.MinimumBidIncrement ?? 100000)),
-                new("maxMultiplier", rule?.MaxStepMultiplier ?? 10),
-                new("marginRate", (double)(rule?.MarginPercentage ?? 0.10m)),
+                new("maxMultiplier", rule?.MaxStepMultiplier ?? _auctionDefaults.DefaultMaxStepMultiplier),
+                new("marginRate", (double)(rule?.MarginPercentage ?? _auctionDefaults.DefaultMarginPercentage)),
                 new("startAtMs", startAtMs),
                 new("endAtMs", endAtMs),
                 new("participantCount", participantCount),
                 new("lockVersion", (long)auction.LockVersion),
                 new("extensionThresholdMs", (long)((rule?.ExtensionThresholdSeconds ?? 30) * 1000)),
                 new("extensionDurationMs", (long)((rule?.ExtensionDurationSeconds ?? 30) * 1000)),
-                new("maxSnipeExtensions", rule?.MaxSnipeExtensionsPerParticipant ?? 3)
+                new("maxSnipeExtensions", rule?.MaxSnipeExtensionsPerParticipant ?? _auctionDefaults.DefaultMaxSnipeExtensionsPerParticipant)
             };
 
             // Khôi phục người đang dẫn đầu & leaderboard khi nạp lại cache giữa phiên

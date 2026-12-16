@@ -203,7 +203,8 @@ public class ReviewBugfixRegressionTests
         var ledger = new DoubleEntryLedgerService(
             uow,
             new EcdsaFinancialSigningService(NullLogger<EcdsaFinancialSigningService>.Instance),
-            NullLogger<DoubleEntryLedgerService>.Instance);
+            NullLogger<DoubleEntryLedgerService>.Instance,
+            Options.Create(new AuctionDefaultSettings()));
         var handler = new ProcessSepayWebhookCommandHandler(
             uow,
             configuredSePay,
@@ -291,7 +292,7 @@ public class ReviewBugfixRegressionTests
         {
             using var ctx = TestTrustSimDbContext.CreateInMemory(dbName);
             var uow = BuildUnitOfWork(ctx);
-            var ledger = new DoubleEntryLedgerService(uow, signing, NullLogger<DoubleEntryLedgerService>.Instance);
+            var ledger = new DoubleEntryLedgerService(uow, signing, NullLogger<DoubleEntryLedgerService>.Instance, Options.Create(new AuctionDefaultSettings()));
             var handler = new ProcessSepayWebhookCommandHandler(
                 uow,
                 sePayService,
@@ -348,6 +349,7 @@ public class ReviewBugfixRegressionTests
             ["JwtSettings:Issuer"] = "TrustSimTest",
             ["JwtSettings:Audience"] = "TrustSimTest"
         });
+        builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection(JwtSettings.SectionName));
         builder.Services.AddSingleton<IMemoryCache>(new MemoryCache(new MemoryCacheOptions()));
         builder.Services.AddSingleton<ITokenBlacklistService, TokenBlacklistService>();
         builder.Services.AddScoped<TrustSimDbContext>(_ => TestTrustSimDbContext.CreateInMemory(dbName));
@@ -440,7 +442,22 @@ public class ReviewBugfixRegressionTests
             using var verifyCtx = TestTrustSimDbContext.CreateInMemory(dbName);
             var lockedUser = await verifyCtx.UserAccounts.IgnoreQueryFilters().AsNoTracking().SingleAsync(u => u.Id == userId);
             lockedUser.IsActive.Should().BeFalse();
-            lockedUser.IsDeleted.Should().BeTrue();
+            lockedUser.IsDeleted.Should().BeFalse();
+
+            // Re-enable via AdminToggleUserStatusCommandHandler -> must succeed without NotFoundException and restore IsActive=true
+            using (var enableCtx = TestTrustSimDbContext.CreateInMemory(dbName))
+            {
+                var enableHandler = new AdminToggleUserStatusCommandHandler(
+                    BuildUnitOfWork(enableCtx),
+                    app.Services.GetRequiredService<ITokenBlacklistService>());
+                var enabled = await enableHandler.Handle(new AdminToggleUserStatusCommand(userId, IsActive: true), CancellationToken.None);
+                enabled.Should().BeTrue();
+            }
+
+            using var verifyEnabledCtx = TestTrustSimDbContext.CreateInMemory(dbName);
+            var unlockedUser = await verifyEnabledCtx.UserAccounts.AsNoTracking().SingleAsync(u => u.Id == userId);
+            unlockedUser.IsActive.Should().BeTrue();
+            unlockedUser.IsDeleted.Should().BeFalse();
         }
         finally
         {
@@ -536,6 +553,7 @@ public class ReviewBugfixRegressionTests
             Mock.Of<ICloudStorageService>(),
             Mock.Of<IAuctionDelayQueueService>(),
             NullLogger<ReviewSimTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             reviewSettings,
             clock);
 
@@ -621,7 +639,7 @@ public class ReviewBugfixRegressionTests
         var sellerId = Guid.NewGuid();
         var tradeId = Guid.NewGuid();
         var matcher = new HandwrittenSignatureMatcher();
-        var pinService = new UserPinService(Mock.Of<IUnitOfWork>());
+        var pinService = new UserPinService(Mock.Of<IUnitOfWork>(), Options.Create(new SecurityPolicySettings()));
         IReadOnlyList<IReadOnlyList<SignaturePointDto>> strokes =
         [
             new List<SignaturePointDto> { new(10, 10), new(60, 20), new(80, 60) }
@@ -728,7 +746,7 @@ public class ReviewBugfixRegressionTests
             var uow = BuildUnitOfWork(ctx);
             var handler = new SignContractInAppCommandHandler(
                 uow,
-                new UserPinService(uow),
+                new UserPinService(uow, Options.Create(new SecurityPolicySettings())),
                 mobileSignMock.Object,
                 matcher,
                 pdfMock.Object,
@@ -777,6 +795,7 @@ public class ReviewBugfixRegressionTests
 
         var coordinator = new SimValuationJobCoordinator(
             sp.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new SimValuationOptions()),
             NullLogger<SimValuationJobCoordinator>.Instance);
 
         var job = await coordinator.StartJobAsync(null, "0909123456", ownerId);
@@ -827,7 +846,7 @@ public class ReviewBugfixRegressionTests
             new CarrierExcelRow { CarrierName = "Viettel", CarrierCode = "VIETTEL" },
             new CarrierExcelRow { CarrierName = "Viettel Dup", CarrierCode = "VIETTEL" }
         });
-        var carriersHandler = new ImportCarriersCommandHandler(bulkService, excelService, uow);
+        var carriersHandler = new ImportCarriersCommandHandler(bulkService, excelService, uow, Options.Create(new UploadLimitSettings()));
         var carrierRes = await carriersHandler.Handle(new ImportCarriersCommand(CreateFormFile(carrierBytes, "carriers.xlsx")), CancellationToken.None);
         carrierRes.SuccessCount.Should().Be(1);
         carrierRes.FailedCount.Should().Be(1);
@@ -836,7 +855,7 @@ public class ReviewBugfixRegressionTests
         {
             new CategoryExcelRow { CategoryCode = "TU_QUY", CategoryName = "Tứ Quý", ValuationMultiplier = 4f, PatternRegex = @"^(\d)\1{3}$", MatchScope = "ANY_BLOCK" }
         });
-        var categoriesHandler = new ImportCategoriesCommandHandler(bulkService, excelService, uow);
+        var categoriesHandler = new ImportCategoriesCommandHandler(bulkService, excelService, uow, Options.Create(new UploadLimitSettings()));
         var catRes = await categoriesHandler.Handle(new ImportCategoriesCommand(CreateFormFile(categoryBytes, "categories.xlsx")), CancellationToken.None);
         catRes.SuccessCount.Should().Be(1);
 
@@ -844,7 +863,7 @@ public class ReviewBugfixRegressionTests
         {
             new PrefixExcelRow { PrefixValue = "098", CarrierCode = "VIETTEL" }
         });
-        var prefixesHandler = new ImportPhonePrefixesCommandHandler(bulkService, excelService, uow);
+        var prefixesHandler = new ImportPhonePrefixesCommandHandler(bulkService, excelService, uow, Options.Create(new UploadLimitSettings()));
         var prefixRes = await prefixesHandler.Handle(new ImportPhonePrefixesCommand(CreateFormFile(prefixBytes, "prefixes.xlsx")), CancellationToken.None);
         prefixRes.SuccessCount.Should().Be(1);
 
@@ -852,7 +871,7 @@ public class ReviewBugfixRegressionTests
         {
             new FormatRhythmExcelRow { FormatRhythmName = "Mặc định", Value = "3.3.4", Description = "Chuẩn" }
         });
-        var rhythmsHandler = new ImportFormatRhythmsCommandHandler(bulkService, excelService, uow);
+        var rhythmsHandler = new ImportFormatRhythmsCommandHandler(bulkService, excelService, uow, Options.Create(new UploadLimitSettings()));
         var rhythmRes = await rhythmsHandler.Handle(new ImportFormatRhythmsCommand(CreateFormFile(rhythmBytes, "rhythms.xlsx")), CancellationToken.None);
         rhythmRes.SuccessCount.Should().Be(1);
 
@@ -884,7 +903,7 @@ public class ReviewBugfixRegressionTests
             new UserAccount { Id = Guid.NewGuid(), UserName = "adm", Email = "adm@test.vn", Role = UserRole.ADMIN, IsActive = true, IsDeleted = false });
         await context.SaveChangesAsync();
 
-        var broadcastHandler = new BroadcastNotificationCommandHandler(bulkService, uow);
+        var broadcastHandler = new BroadcastNotificationCommandHandler(bulkService, uow, Options.Create(new QueryLimitSettings()));
         var sentCount = await broadcastHandler.Handle(
             new BroadcastNotificationCommand("Thông báo bảo trì", "Nội dung hợp lệ", null, UserRole.USER),
             CancellationToken.None);
@@ -991,8 +1010,8 @@ public class ReviewBugfixRegressionTests
 
         var uow = BuildUnitOfWork(context);
         var signer = new EcdsaFinancialSigningService(NullLogger<EcdsaFinancialSigningService>.Instance);
-        var ledger = new DoubleEntryLedgerService(uow, signer, NullLogger<DoubleEntryLedgerService>.Instance);
-        var verifier = new LedgerIntegrityVerifier(uow, signer, NullLogger<LedgerIntegrityVerifier>.Instance);
+        var ledger = new DoubleEntryLedgerService(uow, signer, NullLogger<DoubleEntryLedgerService>.Instance, Options.Create(new AuctionDefaultSettings()));
+        var verifier = new LedgerIntegrityVerifier(uow, signer, NullLogger<LedgerIntegrityVerifier>.Instance, Options.Create(new QueryLimitSettings()));
         var handler = new AdminAdjustBalanceCommandHandler(uow, ledger);
 
         var okCredit = await handler.Handle(new AdminAdjustBalanceCommand(wallet.Id, 250_000m, "Bù lỗi đối soát", Guid.NewGuid()), CancellationToken.None);
@@ -1151,8 +1170,8 @@ public class ReviewBugfixRegressionTests
 
         var uow = BuildUnitOfWork(context);
         var signer = new EcdsaFinancialSigningService(NullLogger<EcdsaFinancialSigningService>.Instance);
-        var ledger = new DoubleEntryLedgerService(uow, signer, NullLogger<DoubleEntryLedgerService>.Instance);
-        var verifier = new LedgerIntegrityVerifier(uow, signer, NullLogger<LedgerIntegrityVerifier>.Instance);
+        var ledger = new DoubleEntryLedgerService(uow, signer, NullLogger<DoubleEntryLedgerService>.Instance, Options.Create(new AuctionDefaultSettings()));
+        var verifier = new LedgerIntegrityVerifier(uow, signer, NullLogger<LedgerIntegrityVerifier>.Instance, Options.Create(new QueryLimitSettings()));
 
         await ledger.PostDepositAsync(wallet.Id, 1_000_000m, "DEP-B24", "EXT-B24", cancellationToken: CancellationToken.None);
         await uow.SaveChangesAsync(CancellationToken.None);

@@ -1,7 +1,11 @@
+using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
@@ -51,37 +55,66 @@ public class GeminiEmbeddingService : IGeminiEmbeddingService
             return GenerateDeterministicMockEmbeddings(texts);
         }
 
-        var targetDim = _settings.EmbeddingDimension > 0 ? _settings.EmbeddingDimension : 2048;
-
         try
         {
-            var requestUrl = $"{_settings.BaseUrl.TrimEnd('/')}/embeddings";
-            var requestPayload = new
-            {
-                model = string.IsNullOrWhiteSpace(_settings.EmbeddingModel) ? "gemini-embedding-001" : _settings.EmbeddingModel,
-                input = texts.Count == 1 ? (object)texts[0] : texts,
-                dimensions = targetDim
-            };
+            return await RequestEmbeddingsFromApiAsync(texts, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Lỗi khi gọi Gemini Embedding API: {Message}", ex.Message);
+            return GenerateDeterministicMockEmbeddings(texts);
+        }
+    }
 
-            var jsonContent = new StringContent(JsonSerializer.Serialize(requestPayload), Encoding.UTF8, "application/json");
+    public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GetEmbeddingsBatchStrictAsync(
+        IReadOnlyList<string> texts,
+        CancellationToken cancellationToken = default)
+    {
+        if (texts == null || texts.Count == 0)
+        {
+            return Array.Empty<ReadOnlyMemory<float>>();
+        }
 
+        if (string.IsNullOrWhiteSpace(_settings.ApiKey) || _settings.ApiKey.Length < 10)
+        {
+            throw new InvalidOperationException("Gemini API Key chưa được cấu hình hợp lệ để sinh vector nhúng RAG.");
+        }
+
+        return await RequestEmbeddingsFromApiAsync(texts, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<ReadOnlyMemory<float>>> RequestEmbeddingsFromApiAsync(
+        IReadOnlyList<string> texts,
+        CancellationToken cancellationToken)
+    {
+        const int maxRetries = 3;
+        var targetDim = _settings.EmbeddingDimension > 0 ? _settings.EmbeddingDimension : 2048;
+        var requestUrl = $"{_settings.BaseUrl.TrimEnd('/')}/embeddings";
+        var requestPayload = new
+        {
+            model = string.IsNullOrWhiteSpace(_settings.EmbeddingModel) ? "gemini-embedding-001" : _settings.EmbeddingModel,
+            input = texts.Count == 1 ? (object)texts[0] : texts,
+            dimensions = targetDim
+        };
+        var payloadJson = JsonSerializer.Serialize(requestPayload);
+
+        for (int attempt = 0; attempt <= maxRetries; attempt++)
+        {
             using var request = new HttpRequestMessage(HttpMethod.Post, requestUrl);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.ApiKey.Trim());
-            request.Content = jsonContent;
+            request.Content = new StringContent(payloadJson, Encoding.UTF8, "application/json");
 
-            var response = await _httpClient.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            if (response.IsSuccessStatusCode)
             {
-                var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-                _logger.LogWarning("Gemini Embedding API thất bại ({StatusCode}): {ErrorBody}", response.StatusCode, errorBody);
-                return GenerateDeterministicMockEmbeddings(texts);
-            }
+                var responseJson = await response.Content.ReadAsStringAsync(cancellationToken);
+                var result = JsonSerializer.Deserialize<GeminiEmbeddingApiResponse>(responseJson);
 
-            var responseJson = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = JsonSerializer.Deserialize<GeminiEmbeddingApiResponse>(responseJson);
+                if (result?.Data == null || result.Data.Count != texts.Count)
+                {
+                    throw new InvalidOperationException($"Gemini Embedding API trả về thiếu vector ({result?.Data?.Count ?? 0}/{texts.Count}).");
+                }
 
-            if (result?.Data != null && result.Data.Count > 0)
-            {
                 return result.Data.Select(d =>
                 {
                     var raw = d.Embedding.ToArray();
@@ -104,13 +137,45 @@ public class GeminiEmbeddingService : IGeminiEmbeddingService
                 }).ToList();
             }
 
-            return GenerateDeterministicMockEmbeddings(texts);
+            var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            var isTransient = response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable;
+            if (isTransient && attempt < maxRetries)
+            {
+                var delay = ResolveRetryDelay(response, errorBody, attempt);
+                _logger.LogWarning(
+                    "Gemini Embedding API bị giới hạn/tạm bận ({StatusCode}, lần thử {Attempt}/{Max}). Chờ {DelaySec:F1}s trước khi thử lại...",
+                    response.StatusCode, attempt + 1, maxRetries, delay.TotalSeconds);
+                await Task.Delay(delay, cancellationToken);
+                continue;
+            }
+
+            _logger.LogWarning("Gemini Embedding API thất bại ({StatusCode}): {ErrorBody}", response.StatusCode, errorBody);
+            throw new InvalidOperationException($"Gemini Embedding API trả về lỗi {(int)response.StatusCode} ({response.StatusCode}).");
         }
-        catch (Exception ex)
+
+        throw new InvalidOperationException("Gemini Embedding API vượt quá số lần thử lại tối đa.");
+    }
+
+    private static TimeSpan ResolveRetryDelay(HttpResponseMessage response, string errorBody, int attempt)
+    {
+        if (response.Headers.RetryAfter?.Delta is { } delta && delta > TimeSpan.Zero)
         {
-            _logger.LogWarning(ex, "Lỗi khi gọi Gemini Embedding API: {Message}", ex.Message);
-            return GenerateDeterministicMockEmbeddings(texts);
+            return TimeSpan.FromSeconds(Math.Clamp(delta.TotalSeconds + 1, 2, 45));
         }
+
+        var match = Regex.Match(errorBody ?? string.Empty, @"""retryDelay""\s*:\s*""(\d+(?:\.\d+)?)s""", RegexOptions.IgnoreCase);
+        if (match.Success && double.TryParse(match.Groups[1].Value, CultureInfo.InvariantCulture, out var parsedSec))
+        {
+            return TimeSpan.FromSeconds(Math.Clamp(parsedSec + 1.5, 2, 45));
+        }
+
+        var backoffSeconds = attempt switch
+        {
+            0 => 5,
+            1 => 12,
+            _ => 25
+        };
+        return TimeSpan.FromSeconds(backoffSeconds);
     }
 
     private IReadOnlyList<ReadOnlyMemory<float>> GenerateDeterministicMockEmbeddings(IReadOnlyList<string> texts)
@@ -121,7 +186,8 @@ public class GeminiEmbeddingService : IGeminiEmbeddingService
         foreach (var text in texts)
         {
             var vector = new float[dim];
-            int seed = Math.Abs(text.GetHashCode());
+            var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+            int seed = BitConverter.ToInt32(hashBytes, 0);
             var rnd = new Random(seed);
 
             for (int i = 0; i < dim; i++)

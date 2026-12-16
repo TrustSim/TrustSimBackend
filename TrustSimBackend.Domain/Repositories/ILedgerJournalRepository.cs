@@ -14,5 +14,9 @@ public interface ILedgerJournalRepository
     Task<(IReadOnlyList<LedgerJournal> Items, int TotalCount)> GetPagedAsync(
         LedgerJournalQueryFilter filter,
         CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<LedgerJournal>> GetBatchWithEntriesAsync(
+        int skip,
+        int take,
+        CancellationToken cancellationToken = default);
     Task AddAsync(LedgerJournal journal, CancellationToken cancellationToken = default);
 }

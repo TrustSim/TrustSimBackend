@@ -89,7 +89,7 @@ public class AdminCreateUserCommandHandler : IRequestHandler<AdminCreateUserComm
             UserName = newUser.UserName ?? string.Empty,
             Email = newUser.Email ?? string.Empty,
             Role = newUser.Role,
-            IsActive = !newUser.IsDeleted,
+            IsActive = newUser.IsActive && !newUser.IsDeleted,
             FullName = newUser.UserProfile.FullName,
             PhoneNumber = newUser.UserProfile.PhoneNumber,
             Address = newUser.UserProfile.Address,

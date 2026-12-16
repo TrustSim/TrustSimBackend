@@ -1,9 +1,11 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using Npgsql;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Commands;
 using TrustSimBackend.Application.Features.Auction.DTOs.Requests;
 using TrustSimBackend.Application.Features.Auction.Hubs;
@@ -42,7 +44,10 @@ public class EscrowSettlementTests
             return count;
         });
         var signing = new EcdsaFinancialSigningService(NullLogger<EcdsaFinancialSigningService>.Instance);
-        return (uow.Object, new DoubleEntryLedgerService(uow.Object, signing, NullLogger<DoubleEntryLedgerService>.Instance), new LedgerIntegrityVerifier(uow.Object, signing, NullLogger<LedgerIntegrityVerifier>.Instance));
+        return (
+            uow.Object,
+            new DoubleEntryLedgerService(uow.Object, signing, NullLogger<DoubleEntryLedgerService>.Instance, Options.Create(new AuctionDefaultSettings())),
+            new LedgerIntegrityVerifier(uow.Object, signing, NullLogger<LedgerIntegrityVerifier>.Instance, Options.Create(new QueryLimitSettings())));
     }
 
     [Theory]
@@ -136,9 +141,9 @@ public class EscrowSettlementTests
         var scope = new AuctionSettlementScopeFactory(db);
         notifications ??= new Mock<INotificationService>();
         if (dutch)
-            await new AcceptDutchBuyCommandHandler(uow, scope, ledger, new Mock<IAuctionRealtimeNotifier>().Object, queue.Object, notifications.Object, new Mock<IPdfContractService>().Object).Handle(new(f.AuctionId, buyer ?? f.Buyer), default);
+            await new AcceptDutchBuyCommandHandler(uow, scope, ledger, new Mock<IAuctionRealtimeNotifier>().Object, queue.Object, notifications.Object, new Mock<IPdfContractService>().Object, Options.Create(new AuctionDefaultSettings())).Handle(new(f.AuctionId, buyer ?? f.Buyer), default);
         else
-            await new ConfirmWinnerPaymentCommandHandler(uow, scope, ledger, new Mock<IAuctionRealtimeNotifier>().Object, queue.Object, notifications.Object, new Mock<IPdfContractService>().Object).Handle(new(f.AuctionId, f.Buyer), default);
+            await new ConfirmWinnerPaymentCommandHandler(uow, scope, ledger, new Mock<IAuctionRealtimeNotifier>().Object, queue.Object, notifications.Object, new Mock<IPdfContractService>().Object, Options.Create(new AuctionDefaultSettings())).Handle(new(f.AuctionId, f.Buyer), default);
     }
 
     [PostgreSqlTheory]

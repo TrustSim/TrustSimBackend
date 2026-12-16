@@ -1,6 +1,8 @@
 using MediatR;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.DTOs.Requests;
 using TrustSimBackend.Application.Features.Auction.DTOs.Responses;
 using TrustSimBackend.Application.Features.Auction.Hubs;
@@ -21,6 +23,8 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
     private readonly IAuctionDelayQueueService _delayQueue;
     private readonly INotificationService _notificationService;
     private readonly IPdfContractService _pdfContractService;
+    private readonly AuctionDefaultSettings _auctionDefaults;
+    private readonly IRedisAuctionCacheService? _redisCache;
 
     public ConfirmWinnerPaymentCommandHandler(
         IUnitOfWork unitOfWork,
@@ -29,7 +33,9 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
         IAuctionRealtimeNotifier realtimeNotifier,
         IAuctionDelayQueueService delayQueue,
         INotificationService notificationService,
-        IPdfContractService pdfContractService)
+        IPdfContractService pdfContractService,
+        IOptions<AuctionDefaultSettings> auctionDefaultOptions,
+        IRedisAuctionCacheService? redisCache = null)
     {
         _unitOfWork = unitOfWork;
         _settlementScopes = settlementScopes;
@@ -38,6 +44,8 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
         _delayQueue = delayQueue;
         _notificationService = notificationService;
         _pdfContractService = pdfContractService;
+        _auctionDefaults = auctionDefaultOptions.Value;
+        _redisCache = redisCache;
     }
 
     public async Task<AuctionResultDto> Handle(ConfirmWinnerPaymentCommand request, CancellationToken cancellationToken)
@@ -66,6 +74,11 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
             throw new NotFoundException("Không tìm thấy ví tiền của người dùng.");
         }
 
+        if (wallet.WalletStatus == WalletStatus.LOCKED)
+        {
+            throw new BadRequestException(wallet.BuildFriendlyLockedMessage());
+        }
+
         var auctionResult = await _unitOfWork.Auctions.GetResultByAuctionIdAsync(auction.Id, cancellationToken);
         if (auctionResult == null || auctionResult.WinnerId != participant.Id)
             throw new BadRequestException("Chưa có kết quả thắng đấu giá hợp lệ để thanh toán.");
@@ -91,7 +104,7 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
         var escrowId = Guid.NewGuid();
         var tradeId = Guid.NewGuid();
 
-        var signingGraceMinutes = auction.AuctionRule?.SigningGracePeriodMinutes ?? 1440;
+        var signingGraceMinutes = auction.AuctionRule?.SigningGracePeriodMinutes ?? (_auctionDefaults.DefaultSigningGracePeriodHours * 60);
         var signingDeadline = now.AddMinutes(signingGraceMinutes);
 
         var trade = new TradeTransaction
@@ -177,11 +190,12 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
             _unitOfWork.SimNumbers.Update(sim);
         }
 
-        // Đảm bảo ví giữ trạng thái ACTIVE
-        wallet.WalletStatus = WalletStatus.ACTIVE;
-        wallet.FrozenAt = null;
-        wallet.FrozenReason = null;
-        _unitOfWork.Wallets.Update(wallet);
+        // Khôi phục trạng thái ví từ đóng băng đấu giá khi đã nộp đủ tiền sang PendingSignature (không ghi đè LOCKED hoặc [ADMIN_FREEZE])
+        if (!await _unitOfWork.Wallets.HasActiveAuctionOrTradeObligationAsync(request.UserId, auction.Id, cancellationToken))
+        {
+            wallet.RestoreFromAuctionFreeze();
+            _unitOfWork.Wallets.Update(wallet);
+        }
 
         await _unitOfWork.Escrows.AddAsync(escrow, cancellationToken);
         await _unitOfWork.TradeTransactions.AddAsync(trade, cancellationToken);
@@ -212,6 +226,11 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         await settlement.CommitAsync(cancellationToken);
 
+        if (_redisCache != null)
+        {
+            await _redisCache.SyncWalletBalanceAsync(request.UserId, wallet.AvailableBalance, wallet.LockedBalance, cancellationToken);
+        }
+
         // Hủy deadline thanh toán trong Redis Delay Queue và nạp deadline ký hợp đồng
         await _delayQueue.CancelJobAsync(auction.Id, AuctionDelayJobTypes.PAYMENT_DEADLINE, cancellationToken);
         await _delayQueue.EnqueueJobAsync(new AuctionDelayJob
@@ -237,7 +256,7 @@ public class ConfirmWinnerPaymentCommandHandler : IRequestHandler<ConfirmWinnerP
 
         // Gửi thông báo cho Người thắng và Người bán
         var buyerName = participant.UserAccount?.UserName ?? "Người thắng cuộc";
-        var graceHours = auction.AuctionRule?.SigningGracePeriodHours ?? 24;
+        var graceHours = auction.AuctionRule?.SigningGracePeriodHours ?? _auctionDefaults.DefaultSigningGracePeriodHours;
 
         await _notificationService.SendNotificationAsync(
             userId: participant.UserAccountId,

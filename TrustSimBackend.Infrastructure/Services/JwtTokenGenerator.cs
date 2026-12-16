@@ -2,9 +2,10 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Domain.Entities.Identity;
 
 namespace TrustSimBackend.Infrastructure.Services;
@@ -14,29 +15,20 @@ namespace TrustSimBackend.Infrastructure.Services;
 /// </summary>
 public class JwtTokenGenerator : IJwtTokenGenerator
 {
-    private readonly IConfiguration _configuration;
+    private readonly JwtSettings _jwtSettings;
 
-    public JwtTokenGenerator(IConfiguration configuration)
+    public JwtTokenGenerator(IOptions<JwtSettings> jwtOptions)
     {
-        _configuration = configuration;
+        _jwtSettings = jwtOptions.Value;
     }
 
     public TokenGenerationResult GenerateTokens(UserAccount user, UserProfile? profile, string? ipAddress = null)
     {
-        var secretKey = _configuration["JwtSettings:SecretKey"] 
-            ?? "TrustSimSuperSecretKey2026WithSufficientLengthForHMACSHA256!";
-        var issuer = _configuration["JwtSettings:Issuer"] ?? "TrustSimBackend";
-        var audience = _configuration["JwtSettings:Audience"] ?? "TrustSimClient";
-
-        // Access Token: mặc định 15 phút (hoặc đọc từ AccessTokenExpiryMinutes)
-        var accessExpiryMinutes = double.TryParse(_configuration["JwtSettings:AccessTokenExpiryMinutes"], out var minutes) 
-            ? minutes 
-            : 15;
-
-        // Refresh Token: mặc định 7 ngày (hoặc đọc từ RefreshTokenExpiryDays)
-        var refreshExpiryDays = double.TryParse(_configuration["JwtSettings:RefreshTokenExpiryDays"], out var days) 
-            ? days 
-            : 7;
+        var secretKey = _jwtSettings.SecretKey;
+        var issuer = _jwtSettings.Issuer;
+        var audience = _jwtSettings.Audience;
+        var accessExpiryMinutes = _jwtSettings.AccessTokenExpiryMinutes;
+        var refreshExpiryDays = _jwtSettings.RefreshTokenExpiryDays;
 
         var jwtId = Guid.NewGuid().ToString();
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey));
@@ -54,6 +46,7 @@ public class JwtTokenGenerator : IJwtTokenGenerator
             new(ClaimTypes.Role, user.Role.ToString()),
             new("fullName", profile?.FullName ?? string.Empty),
             new("phoneNumber", profile?.PhoneNumber ?? string.Empty),
+            new("security_stamp", user.SecurityStamp ?? string.Empty),
             new(JwtRegisteredClaimNames.Jti, jwtId)
         };
 

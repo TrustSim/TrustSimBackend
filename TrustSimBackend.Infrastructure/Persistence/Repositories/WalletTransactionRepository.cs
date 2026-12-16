@@ -130,11 +130,7 @@ public class WalletTransactionRepository : IWalletTransactionRepository
         var query = _context.WalletTransactions
             .Where(t => t.WalletId == walletId);
 
-        if (fromDate.HasValue)
-            query = query.Where(t => t.CreatedAt >= fromDate.Value);
-
-        if (toDate.HasValue)
-            query = query.Where(t => t.CreatedAt <= toDate.Value);
+        query = query.ApplyDateRange(t => t.CreatedAt, fromDate, toDate);
 
         return await query
             .OrderByDescending(t => t.CreatedAt)

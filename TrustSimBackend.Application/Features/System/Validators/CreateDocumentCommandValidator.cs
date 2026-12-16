@@ -1,4 +1,5 @@
 using FluentValidation;
+using TrustSimBackend.Application.Common.Helpers;
 using TrustSimBackend.Application.Features.System.DTOs.Requests;
 
 namespace TrustSimBackend.Application.Features.System.Validators;
@@ -9,12 +10,15 @@ public class CreateDocumentCommandValidator : AbstractValidator<CreateDocumentCo
     {
         RuleFor(v => v.DocumentName)
             .NotEmpty().WithMessage("Tên tài liệu không được để trống.")
-            .MaximumLength(200).WithMessage("Tên tài liệu không vượt quá 200 ký tự.");
+            .MaximumLength(250).WithMessage("Tên tài liệu không vượt quá 250 ký tự.");
 
         RuleFor(v => v.LinkUrl)
             .NotEmpty().WithMessage("Đường dẫn tài liệu không được để trống.")
-            .MaximumLength(500).WithMessage("Đường dẫn tài liệu không vượt quá 500 ký tự.")
-            .Must(url => Uri.TryCreate(url, UriKind.Absolute, out _))
-            .WithMessage("Đường dẫn tài liệu phải là URL hợp lệ.");
+            .MaximumLength(1000).WithMessage("Đường dẫn tài liệu không vượt quá 1000 ký tự.")
+            .Must(SafeUrlValidator.IsSafeHttpUrlSyntax)
+            .WithMessage("Đường dẫn tài liệu phải là URL HTTP/HTTPS công khai hợp lệ.");
+
+        RuleFor(v => v.DocumentType)
+            .IsInEnum().WithMessage("Loại tài liệu không hợp lệ.");
     }
 }

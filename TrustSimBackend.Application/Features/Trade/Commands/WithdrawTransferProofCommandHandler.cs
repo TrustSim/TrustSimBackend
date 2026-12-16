@@ -26,12 +26,14 @@ public class WithdrawTransferProofCommandHandler : IRequestHandler<WithdrawTrans
     private readonly INotificationService? _notificationService;
     private readonly ILogger<WithdrawTransferProofCommandHandler> _logger;
     private readonly TransferProofReviewSettings? _settings;
+    private readonly PlatformFeeSettings _feeSettings;
     private readonly ISystemClock? _clock;
 
     public WithdrawTransferProofCommandHandler(
         IUnitOfWork unitOfWork,
         IAuctionDelayQueueService delayQueue,
         ILogger<WithdrawTransferProofCommandHandler> logger,
+        IOptions<PlatformFeeSettings> feeOptions,
         INotificationService? notificationService = null,
         IOptions<TransferProofReviewSettings>? settings = null,
         ISystemClock? clock = null)
@@ -39,6 +41,7 @@ public class WithdrawTransferProofCommandHandler : IRequestHandler<WithdrawTrans
         _unitOfWork = unitOfWork;
         _delayQueue = delayQueue;
         _logger = logger;
+        _feeSettings = feeOptions.Value;
         _notificationService = notificationService;
         _settings = settings?.Value;
         _clock = clock;
@@ -215,6 +218,7 @@ public class WithdrawTransferProofCommandHandler : IRequestHandler<WithdrawTrans
                 freshTrade,
                 request.UserId,
                 isAdmin: false,
+                platformFeePercent: _feeSettings.DefaultFeePercent,
                 message: "Đã thu hồi bộ bằng chứng đang chờ thành công. Bạn có thể tải lên bộ bằng chứng mới.");
         }
 
@@ -322,6 +326,7 @@ public class WithdrawTransferProofCommandHandler : IRequestHandler<WithdrawTrans
             trade,
             request.UserId,
             isAdmin: false,
+            platformFeePercent: _feeSettings.DefaultFeePercent,
             message: "Đã thu hồi bộ bằng chứng đang chờ thành công. Bạn có thể tải lên bộ bằng chứng mới.");
     }
 }

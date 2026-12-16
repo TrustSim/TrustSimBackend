@@ -76,7 +76,19 @@ public sealed partial class DemoDbSeeder
 
         var existing = await db.UserAccounts.IgnoreQueryFilters().SingleOrDefaultAsync(user => user.Id == account.Id);
         if (existing != null)
+        {
+            if (seed.UserName == "user_suspicious_bot")
+            {
+                var botWallet = await db.Wallets.FirstOrDefaultAsync(w => w.UserAccountId == existing.Id);
+                if (botWallet != null && botWallet.WalletStatus == WalletStatus.FROZEN)
+                {
+                    botWallet.WalletStatus = WalletStatus.LOCKED;
+                    botWallet.FrozenAt ??= DateTime.UtcNow;
+                    botWallet.FrozenReason ??= "[SEED_FRAUD_BOT] Tài khoản nghi vấn hành vi tự động / spam đấu giá.";
+                }
+            }
             return;
+        }
         if (await db.UserAccounts.IgnoreQueryFilters().AnyAsync(user =>
             user.NormalizedUserName == account.NormalizedUserName || user.NormalizedEmail == account.NormalizedEmail))
             throw new InvalidOperationException($"Default account {seed.UserName} conflicts with an existing demo login.");
@@ -91,10 +103,13 @@ public sealed partial class DemoDbSeeder
         };
         db.UserAccounts.Add(account);
         db.UserProfiles.Add(profile);
+        var isFraudBot = seed.UserName == "user_suspicious_bot";
         var wallet = new Wallet
         {
             Id = seed.WalletId, UserAccountId = account.Id,
-            WalletStatus = seed.UserName == "user_suspicious_bot" ? WalletStatus.FROZEN : WalletStatus.ACTIVE
+            WalletStatus = isFraudBot ? WalletStatus.LOCKED : WalletStatus.ACTIVE,
+            FrozenAt = isFraudBot ? DateTime.UtcNow : null,
+            FrozenReason = isFraudBot ? "[SEED_FRAUD_BOT] Tài khoản nghi vấn hành vi tự động / spam đấu giá." : null
         };
         db.Wallets.Add(wallet);
 

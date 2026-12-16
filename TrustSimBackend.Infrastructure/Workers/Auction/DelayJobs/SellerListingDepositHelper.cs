@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Domain.Entities.Auctions;
 using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Enums;
@@ -14,20 +16,81 @@ namespace TrustSimBackend.Infrastructure.Workers.Auction.DelayJobs;
 public sealed class SellerListingDepositHelper
 {
     private readonly ILogger<SellerListingDepositHelper> _logger;
+    private readonly AuctionDefaultSettings _auctionDefaults;
 
-    public SellerListingDepositHelper(ILogger<SellerListingDepositHelper> logger)
+    public SellerListingDepositHelper(
+        ILogger<SellerListingDepositHelper> logger,
+        IOptions<AuctionDefaultSettings> auctionDefaultOptions)
     {
         _logger = logger;
+        _auctionDefaults = auctionDefaultOptions.Value;
     }
 
-    public static int ResolvePaymentGraceMinutes(AuctionRule? rule)
+    public static int ResolvePaymentGraceMinutes(AuctionRule? rule, int defaultHours = 24)
     {
         if (rule?.PaymentGracePeriodMinutes is > 0)
         {
             return rule.PaymentGracePeriodMinutes;
         }
 
-        return rule?.PaymentGracePeriodHours > 0 ? rule.PaymentGracePeriodHours * 60 : 1440;
+        return rule?.PaymentGracePeriodHours > 0 ? rule.PaymentGracePeriodHours * 60 : defaultHours * 60;
+    }
+
+    /// <summary>
+    /// Kiểm tra người dùng có đang ở giai đoạn bắt buộc giữ ví FROZEN ở một phiên mua khác hay không (ACTIVE hoặc PENDING_PAYMENT).
+    /// </summary>
+    public static async Task<bool> HasActiveBuyerFreezeObligationAsync(
+        TrustSimDbContext context,
+        Guid userAccountId,
+        Guid? excludeAuctionId,
+        CancellationToken cancellationToken)
+    {
+        var hasActiveParticipation = await context.AuctionParticipants
+            .AnyAsync(p => p.UserAccountId == userAccountId
+                && p.Auction != null
+                && (!excludeAuctionId.HasValue || p.AuctionId != excludeAuctionId.Value)
+                && p.Auction.AuctionStatus == AuctionStatus.ACTIVE
+                && (p.Status == ParticipantStatus.DEPOSIT_PAID || p.Status == ParticipantStatus.REGISTERED),
+                cancellationToken);
+        if (hasActiveParticipation) return true;
+
+        return await context.AuctionResults
+            .AnyAsync(r => r.AuctionResultStatus == AuctionResultStatus.PENDING_PAYMENT
+                && (!excludeAuctionId.HasValue || r.AuctionId != excludeAuctionId.Value)
+                && r.Winner != null
+                && r.Winner.UserAccountId == userAccountId,
+                cancellationToken);
+    }
+
+    /// <summary>
+    /// Kiểm tra người dùng có đang ràng buộc vai trò Người mua ở bất kỳ phiên đấu giá nào khác hay không (SCHEDULE, ACTIVE, PENDING_PAYMENT, RUNNER_UP_PENDING).
+    /// </summary>
+    public static async Task<bool> HasActiveBuyerCommitmentAsync(
+        TrustSimDbContext context,
+        Guid userAccountId,
+        Guid? excludeAuctionId,
+        CancellationToken cancellationToken)
+    {
+        var hasScheduledOrActive = await context.AuctionParticipants
+            .AnyAsync(p => p.UserAccountId == userAccountId
+                && (p.Status == ParticipantStatus.REGISTERED || p.Status == ParticipantStatus.DEPOSIT_PAID)
+                && p.Auction != null
+                && (!excludeAuctionId.HasValue || p.AuctionId != excludeAuctionId.Value)
+                && (p.Auction.AuctionStatus == AuctionStatus.SCHEDULE || p.Auction.AuctionStatus == AuctionStatus.ACTIVE),
+                cancellationToken);
+        if (hasScheduledOrActive) return true;
+
+        return await context.AuctionResults
+            .AnyAsync(r => (!excludeAuctionId.HasValue || r.AuctionId != excludeAuctionId.Value)
+                && (
+                    (r.AuctionResultStatus == AuctionResultStatus.PENDING_PAYMENT
+                        && r.Winner != null
+                        && r.Winner.UserAccountId == userAccountId)
+                    || (r.AuctionResultStatus == AuctionResultStatus.RUNNER_UP_PENDING
+                        && r.RunnerUpParticipant != null
+                        && r.RunnerUpParticipant.UserAccountId == userAccountId)
+                ),
+                cancellationToken);
     }
 
     /// <summary>
@@ -153,7 +216,7 @@ public sealed class SellerListingDepositHelper
             tradeId,
             cancellationToken);
 
-        var compensationAmount = Math.Round(sellerDeposit * 0.5m, 2);
+        var compensationAmount = Math.Round(sellerDeposit * _auctionDefaults.SellerCompensationRate, 2);
 
         var sellerForfeitTx = new AuctionTransaction
         {

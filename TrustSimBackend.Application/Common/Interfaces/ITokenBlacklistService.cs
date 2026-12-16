@@ -42,4 +42,11 @@ public interface ITokenBlacklistService
     /// <param name="tokenIssuedAtUtc">Thời điểm Token được cấp phát (UTC)</param>
     /// <returns>True nếu Token được cấp trước thời điểm Revoke All</returns>
     Task<bool> IsUserRevokedAsync(Guid userId, DateTime tokenIssuedAtUtc);
+
+    /// <summary>
+    /// Xóa mốc RevokeAllBeforeUtc trong cache khi Admin mở khóa lại tài khoản.
+    /// Token cũ đã bị vô hiệu hóa vĩnh viễn thông qua xoay SecurityStamp; thao tác này giúp phiên đăng nhập mới hoạt động ngay kể cả trong cùng 1 giây.
+    /// </summary>
+    /// <param name="userId">Mã định danh người dùng</param>
+    Task ClearUserRevocationAsync(Guid userId);
 }

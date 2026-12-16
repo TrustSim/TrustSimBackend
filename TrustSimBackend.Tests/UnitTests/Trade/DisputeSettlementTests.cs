@@ -7,6 +7,7 @@ using Moq;
 using Npgsql;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Dispute;
 using TrustSimBackend.Domain.Entities.Financial;
 using TrustSimBackend.Domain.Entities.Trade;
@@ -47,10 +48,12 @@ public class DisputeSettlementTests
             var uow = new UnitOfWork(db, services.BuildServiceProvider());
             var signer = new Mock<IFinancialSigningService>();
             signer.Setup(x => x.SignHashAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync("TEST_SIGNATURE");
-            return new(uow, signer.Object, NullLogger<DoubleEntryLedgerService>.Instance);
+            return new(uow, signer.Object, NullLogger<DoubleEntryLedgerService>.Instance, Options.Create(new AuctionDefaultSettings()));
         }
         public DisputeSettlementService Service => new(Db, User.Object, Clock.Object, Ledger,
-            new(NullLogger<SellerListingDepositHelper>.Instance), Workflow);
+            new(NullLogger<SellerListingDepositHelper>.Instance, Options.Create(new AuctionDefaultSettings())),
+            Workflow,
+            Options.Create(new PlatformFeeSettings()));
         public void As(Guid actor, string role) {
             User.SetupGet(x => x.UserId).Returns(actor); User.SetupGet(x => x.Role).Returns(role); User.SetupGet(x => x.IsAuthenticated).Returns(true);
         }
@@ -139,10 +142,15 @@ public class DisputeSettlementTests
         await using var f = InMemory(); await f.Init();
         await FluentActions.Invoking(() => f.Service.SettleAsync(f.TicketId, f.Request("BUYER_REFUND"), default)).Should().ThrowAsync<BadRequestException>();
         await FluentActions.Invoking(() => f.Service.SettleAsync(f.TicketId, f.Request() with { ExpectedVersion = 2 }, default)).Should().ThrowAsync<DisputeStateConflictException>();
-        var w = await f.Db.Wallets.SingleAsync(x => x.UserAccountId == f.Seller); w.WalletStatus = WalletStatus.FROZEN; await f.Db.SaveChangesAsync();
+        var w = await f.Db.Wallets.SingleAsync(x => x.UserAccountId == f.Seller); w.FreezeByAdmin("Đóng băng kiểm tra tranh chấp"); await f.Db.SaveChangesAsync();
         (await f.Service.PreviewAsync(f.TicketId, default)).CanSettle.Should().BeFalse();
         await FluentActions.Invoking(() => f.Service.SettleAsync(f.TicketId, f.Request(), default)).Should().ThrowAsync<BadRequestException>();
-        w = await f.Db.Wallets.SingleAsync(x => x.UserAccountId == f.Seller); w.WalletStatus = WalletStatus.ACTIVE; await f.Db.SaveChangesAsync();
+        w = await f.Db.Wallets.SingleAsync(x => x.UserAccountId == f.Seller); w.Lock("Khóa toàn phần kiểm toán"); await f.Db.SaveChangesAsync();
+        (await f.Service.PreviewAsync(f.TicketId, default)).CanSettle.Should().BeFalse();
+        await FluentActions.Invoking(() => f.Service.SettleAsync(f.TicketId, f.Request(), default)).Should().ThrowAsync<BadRequestException>();
+        // Ví chỉ đang FROZEN do đấu giá ở phiên khác (không có [ADMIN_FREEZE]) vẫn được nhận giải ngân tranh chấp
+        w = await f.Db.Wallets.SingleAsync(x => x.UserAccountId == f.Seller); w.Unlock(hasActiveAuctionOrTrade: true); await f.Db.SaveChangesAsync();
+        (await f.Service.PreviewAsync(f.TicketId, default)).CanSettle.Should().BeTrue();
         var r = f.Request(); await f.Service.SettleAsync(f.TicketId, r, default);
         await FluentActions.Invoking(() => f.Service.SettleAsync(f.TicketId, r with { Reason = "Một lý do khác cho cùng mã yêu cầu" }, default)).Should().ThrowAsync<DisputeStateConflictException>();
         await FluentActions.Invoking(() => f.Service.SettleAsync(f.TicketId, f.Request(), default)).Should().ThrowAsync<DisputeStateConflictException>();

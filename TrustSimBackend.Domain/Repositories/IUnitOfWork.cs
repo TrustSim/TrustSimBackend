@@ -49,7 +49,9 @@ public interface IUnitOfWork
     // Xóa theo dõi các Entity trong ChangeTracker khi gặp lỗi
     void ClearChangeTracker();
 
-    // Quản lý Transaction
+    // Quản lý Transaction & Khóa chuỗi Sổ cái
+    Task AcquireLedgerChainLockAsync(CancellationToken cancellationToken = default);
+    Task AcquireUserAuctionEntryLockAsync(Guid userId, CancellationToken cancellationToken = default);
     Task BeginTransactionAsync(CancellationToken cancellationToken = default);
     Task CommitTransactionAsync(CancellationToken cancellationToken = default);
     Task RollbackTransactionAsync(CancellationToken cancellationToken = default);

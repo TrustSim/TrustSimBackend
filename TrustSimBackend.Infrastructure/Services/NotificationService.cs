@@ -1,10 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Hubs;
 using TrustSimBackend.Application.Features.System.DTOs.Responses;
 using TrustSimBackend.Domain.Entities.System;
@@ -29,7 +30,7 @@ public class NotificationService : INotificationService
     private readonly IEmailService _emailService;
     private readonly IAuctionRealtimeNotifier _realtimeNotifier;
     private readonly IServiceScopeFactory _serviceScopeFactory;
-    private readonly IConfiguration _configuration;
+    private readonly FrontendSettings _frontendSettings;
     private readonly ILogger<NotificationService> _logger;
 
     public NotificationService(
@@ -37,14 +38,14 @@ public class NotificationService : INotificationService
         IEmailService emailService,
         IAuctionRealtimeNotifier realtimeNotifier,
         IServiceScopeFactory serviceScopeFactory,
-        IConfiguration configuration,
+        IOptions<FrontendSettings> frontendOptions,
         ILogger<NotificationService> logger)
     {
         _unitOfWork = unitOfWork;
         _emailService = emailService;
         _realtimeNotifier = realtimeNotifier;
         _serviceScopeFactory = serviceScopeFactory;
-        _configuration = configuration;
+        _frontendSettings = frontendOptions.Value;
         _logger = logger;
     }
 
@@ -213,10 +214,10 @@ public class NotificationService : INotificationService
 
                     if (!string.IsNullOrWhiteSpace(emailActionUrl) && emailActionUrl.StartsWith("/"))
                     {
-                        var frontendUrl = _configuration["FrontendUrl"];
+                        var frontendUrl = _frontendSettings.BaseUrl;
                         if (string.IsNullOrWhiteSpace(frontendUrl) || !frontendUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                         {
-                            frontendUrl = "http://localhost:5500";
+                            throw new InvalidOperationException("Cấu hình Frontend:BaseUrl không hợp lệ hoặc chưa được thiết lập.");
                         }
                         emailActionUrl = $"{frontendUrl.TrimEnd('/')}{emailActionUrl}";
                     }

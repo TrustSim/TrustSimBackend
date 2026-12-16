@@ -14,6 +14,9 @@ public class AdminFinancialOverviewDto
     /// <summary>Phân rã doanh thu, tiền phạt và lợi nhuận khả dụng có thể rút của sàn</summary>
     public PlatformRevenueBreakdownDto PlatformRevenue { get; set; } = new();
 
+    /// <summary>Tổng điều chỉnh quản trị ròng trên TK 5010 (Debit - Credit)</summary>
+    public decimal TotalAdminAdjustment { get; set; }
+
     /// <summary>Tóm tắt trạng thái toàn vẹn sổ cái và cân bằng kế toán</summary>
     public FinancialIntegritySummaryDto Integrity { get; set; } = new();
 }

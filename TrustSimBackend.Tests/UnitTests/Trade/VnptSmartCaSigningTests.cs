@@ -429,15 +429,14 @@ public class VnptSmartCaSigningTests : IDisposable
         // 3. Run real PdfSigningService (temp PFX, unreachable TSA URL to hit fast fallback) via PdfSigningBackgroundWorker
         Directory.CreateDirectory(_tempCertDir);
         var pfxPath = Path.Combine(_tempCertDir, "platform_test.pfx");
-        var signerConfig = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
+        var realPdfSigner = new PdfSigningService(
+            NullLogger<PdfSigningService>.Instance,
+            Options.Create(new DigitalSignatureSettings
             {
-                ["DigitalSignature:CertPath"] = pfxPath,
-                ["DigitalSignature:CertPassword"] = "TestPass2026!",
-                ["DigitalSignature:TsaUrl"] = "http://127.0.0.1:1/tsr"
-            })
-            .Build();
-        var realPdfSigner = new PdfSigningService(NullLogger<PdfSigningService>.Instance, signerConfig);
+                CertPath = pfxPath,
+                CertPassword = "TestPass2026!",
+                TsaUrl = "http://127.0.0.1:1/tsr"
+            }));
 
         byte[]? uploadedSealedPdf = null;
         var cloudStorageMock = new Mock<ICloudStorageService>();
@@ -1620,12 +1619,12 @@ public class VnptSmartCaSigningTests : IDisposable
             var pfxPath = Path.Combine(tempDir, "platform.pfx");
             var pdfSigningService = new PdfSigningService(
                 NullLogger<PdfSigningService>.Instance,
-                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                Options.Create(new DigitalSignatureSettings
                 {
-                    ["DigitalSignature:CertPath"] = pfxPath,
-                    ["DigitalSignature:CertPassword"] = "UnitTest2026@Pass",
-                    ["DigitalSignature:TsaUrl"] = "http://127.0.0.1:1/unreachable-tsa"
-                }).Build());
+                    CertPath = pfxPath,
+                    CertPassword = "UnitTest2026@Pass",
+                    TsaUrl = "http://127.0.0.1:1/unreachable-tsa"
+                }));
 
             var padesResult = await pdfSigningService.SignPdfPadesAsync(
                 rawPdfBytes,
@@ -1682,12 +1681,12 @@ public class VnptSmartCaSigningTests : IDisposable
             var pfxPath = Path.Combine(tempDir, "platform.pfx");
             var pdfSigningService = new PdfSigningService(
                 NullLogger<PdfSigningService>.Instance,
-                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                Options.Create(new DigitalSignatureSettings
                 {
-                    ["DigitalSignature:CertPath"] = pfxPath,
-                    ["DigitalSignature:CertPassword"] = "UnitTest2026@Pass",
-                    ["DigitalSignature:TsaUrl"] = "http://127.0.0.1:1/unreachable-tsa"
-                }).Build());
+                    CertPath = pfxPath,
+                    CertPassword = "UnitTest2026@Pass",
+                    TsaUrl = "http://127.0.0.1:1/unreachable-tsa"
+                }));
 
             var padesResult = await pdfSigningService.SignPdfPadesAsync(
                 rawPdfBytes,
@@ -1744,7 +1743,7 @@ public class VnptSmartCaSigningTests : IDisposable
 
         var pdfSigningService = new PdfSigningService(
             NullLogger<PdfSigningService>.Instance,
-            new ConfigurationBuilder().Build());
+            Options.Create(new DigitalSignatureSettings()));
 
         var controller = CreateContractsController(pdfSigningService, _signatureVerifier);
         var actionResult = await controller.VerifyIntegrity(tradeId, new VerifyContractIntegrityRequest(storedHash));
@@ -1775,12 +1774,12 @@ public class VnptSmartCaSigningTests : IDisposable
             var pfxPath = Path.Combine(tempDir, "platform.pfx");
             var pdfSigningService = new PdfSigningService(
                 NullLogger<PdfSigningService>.Instance,
-                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                Options.Create(new DigitalSignatureSettings
                 {
-                    ["DigitalSignature:CertPath"] = pfxPath,
-                    ["DigitalSignature:CertPassword"] = "UnitTest2026@Pass",
-                    ["DigitalSignature:TsaUrl"] = "http://127.0.0.1:1/unreachable-tsa"
-                }).Build());
+                    CertPath = pfxPath,
+                    CertPassword = "UnitTest2026@Pass",
+                    TsaUrl = "http://127.0.0.1:1/unreachable-tsa"
+                }));
 
             var padesResult = await pdfSigningService.SignPdfPadesAsync(
                 rawPdfBytes,
@@ -1984,12 +1983,12 @@ public class VnptSmartCaSigningTests : IDisposable
             var pfxPath = Path.Combine(tempDir, "platform.pfx");
             var pdfSigningService = new PdfSigningService(
                 NullLogger<PdfSigningService>.Instance,
-                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                Options.Create(new DigitalSignatureSettings
                 {
-                    ["DigitalSignature:CertPath"] = pfxPath,
-                    ["DigitalSignature:CertPassword"] = "UnitTest2026@Pass",
-                    ["DigitalSignature:TsaUrl"] = "http://127.0.0.1:1/unreachable-tsa"
-                }).Build());
+                    CertPath = pfxPath,
+                    CertPassword = "UnitTest2026@Pass",
+                    TsaUrl = "http://127.0.0.1:1/unreachable-tsa"
+                }));
 
             // PAdES hợp lệ niêm phong cho PDF B (ràng buộc hashB)
             var padesResultForPdfB = await pdfSigningService.SignPdfPadesAsync(
@@ -2050,12 +2049,12 @@ public class VnptSmartCaSigningTests : IDisposable
             var pfxPath = Path.Combine(tempDir, "platform.pfx");
             var pdfSigningService = new PdfSigningService(
                 NullLogger<PdfSigningService>.Instance,
-                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                Options.Create(new DigitalSignatureSettings
                 {
-                    ["DigitalSignature:CertPath"] = pfxPath,
-                    ["DigitalSignature:CertPassword"] = "UnitTest2026@Pass",
-                    ["DigitalSignature:TsaUrl"] = "http://127.0.0.1:1/unreachable-tsa"
-                }).Build());
+                    CertPath = pfxPath,
+                    CertPassword = "UnitTest2026@Pass",
+                    TsaUrl = "http://127.0.0.1:1/unreachable-tsa"
+                }));
 
             // PAdES hợp lệ nhưng Reason không chứa mã băm ràng buộc tới tài liệu gốc SmartCA
             var padesResult = await pdfSigningService.SignPdfPadesAsync(
@@ -2123,12 +2122,12 @@ public class VnptSmartCaSigningTests : IDisposable
             var pfxPath = Path.Combine(tempDir, "platform.pfx");
             var pdfSigningService = new PdfSigningService(
                 NullLogger<PdfSigningService>.Instance,
-                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                Options.Create(new DigitalSignatureSettings
                 {
-                    ["DigitalSignature:CertPath"] = pfxPath,
-                    ["DigitalSignature:CertPassword"] = "UnitTest2026@Pass",
-                    ["DigitalSignature:TsaUrl"] = "http://127.0.0.1:1/unreachable-tsa"
-                }).Build());
+                    CertPath = pfxPath,
+                    CertPassword = "UnitTest2026@Pass",
+                    TsaUrl = "http://127.0.0.1:1/unreachable-tsa"
+                }));
 
             // Nền tảng niêm phong PDF B nhưng /Reason lại ghi hashA!
             var spoofedPadesResult = await pdfSigningService.SignPdfPadesAsync(
@@ -2332,12 +2331,12 @@ public class VnptSmartCaSigningTests : IDisposable
             var pfxPath = Path.Combine(tempDir, "platform.pfx");
             var pdfSigningService = new PdfSigningService(
                 NullLogger<PdfSigningService>.Instance,
-                new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                Options.Create(new DigitalSignatureSettings
                 {
-                    ["DigitalSignature:CertPath"] = pfxPath,
-                    ["DigitalSignature:CertPassword"] = "UnitTest2026@Pass",
-                    ["DigitalSignature:TsaUrl"] = "http://127.0.0.1:1/unreachable-tsa"
-                }).Build());
+                    CertPath = pfxPath,
+                    CertPassword = "UnitTest2026@Pass",
+                    TsaUrl = "http://127.0.0.1:1/unreachable-tsa"
+                }));
 
             // 3. Niêm phong PAdES lên B nhưng /Reason khai gian hash của A (KHÔNG có Redis snapshot)
             var sealedBResult = await pdfSigningService.SignPdfPadesAsync(
@@ -2444,7 +2443,7 @@ public class VnptSmartCaSigningTests : IDisposable
                 sp.GetRequiredService<IEmailService>(),
                 sp.GetRequiredService<IAuctionRealtimeNotifier>(),
                 sp.GetRequiredService<IServiceScopeFactory>(),
-                sp.GetRequiredService<IConfiguration>(),
+                Options.Create(new FrontendSettings { BaseUrl = "http://localhost:5500" }),
                 NullLogger<NotificationService>.Instance));
             services.AddScoped(_ => new Mock<IPdfContractService>().Object);
             services.AddScoped(_ => new Mock<IPdfSigningService>().Object);
@@ -2543,7 +2542,7 @@ public class VnptSmartCaSigningTests : IDisposable
             failingEmailMock.Object,
             realtimeMock.Object,
             provider.GetRequiredService<IServiceScopeFactory>(),
-            new ConfigurationBuilder().Build(),
+            Options.Create(new FrontendSettings { BaseUrl = "http://localhost:5500" }),
             NullLogger<NotificationService>.Instance);
 
         var idempotencyKey = PdfSigningBackgroundWorker.BuildSealedNotificationIdempotencyKey(tradeId, buyerId);
@@ -2739,7 +2738,7 @@ public class VnptSmartCaSigningTests : IDisposable
                     emailMock.Object,
                     realtimeMock.Object,
                     sp.GetRequiredService<IServiceScopeFactory>(),
-                    new ConfigurationBuilder().Build(),
+                    Options.Create(new FrontendSettings { BaseUrl = "http://localhost:5500" }),
                     NullLogger<NotificationService>.Instance);
 
                 return await svc.TrySendIdempotentNotificationAsync(

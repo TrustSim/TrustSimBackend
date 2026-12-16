@@ -21,13 +21,18 @@ public class AdminToggleUserStatusCommandHandler : IRequestHandler<AdminToggleUs
 
     public async Task<bool> Handle(AdminToggleUserStatusCommand request, CancellationToken cancellationToken)
     {
-        var user = await _unitOfWork.Users.GetByIdAsync(request.Id, cancellationToken);
+        var user = await _unitOfWork.Users.GetByIdIncludingDeletedAsync(request.Id, cancellationToken)
+            ?? await _unitOfWork.Users.GetByIdAsync(request.Id, cancellationToken);
         if (user == null) throw new NotFoundException($"Không tìm thấy tài khoản người dùng với ID '{request.Id}'.");
 
         var now = DateTime.UtcNow;
         user.IsActive = request.IsActive;
-        user.IsDeleted = !request.IsActive;
-        user.DeletedDate = request.IsActive ? null : now;
+        if (request.IsActive && user.IsDeleted)
+        {
+            // Khôi phục tương thích ngược cho tài khoản cũ từng bị gán nhầm IsDeleted = true khi khóa
+            user.IsDeleted = false;
+            user.DeletedDate = null;
+        }
         user.UpdatedDate = now;
 
         if (!request.IsActive)
@@ -45,9 +50,16 @@ public class AdminToggleUserStatusCommandHandler : IRequestHandler<AdminToggleUs
         _unitOfWork.Users.Update(user);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        if (!request.IsActive && _tokenBlacklistService != null)
+        if (_tokenBlacklistService != null)
         {
-            await _tokenBlacklistService.RevokeAllUserTokensAsync(user.Id, TimeSpan.FromDays(7));
+            if (!request.IsActive)
+            {
+                await _tokenBlacklistService.RevokeAllUserTokensAsync(user.Id, TimeSpan.FromDays(7));
+            }
+            else
+            {
+                await _tokenBlacklistService.ClearUserRevocationAsync(user.Id);
+            }
         }
 
         return true;

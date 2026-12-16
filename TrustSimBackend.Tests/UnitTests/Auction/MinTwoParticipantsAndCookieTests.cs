@@ -278,7 +278,9 @@ public class MinTwoParticipantsAndCookieTests
         var mockDelayQueue = new Mock<IAuctionDelayQueueService>();
         var mockRedis = new Mock<IRedisAuctionCacheService>();
         var mockNotifications = new Mock<INotificationService>();
-        var depositHelper = new SellerListingDepositHelper(NullLogger<SellerListingDepositHelper>.Instance);
+        var depositHelper = new SellerListingDepositHelper(
+            NullLogger<SellerListingDepositHelper>.Instance,
+            Options.Create(new AuctionDefaultSettings()));
 
         var handler = new AuctionPreWarmAndStartJobHandler(
             context,
@@ -347,7 +349,8 @@ public class MinTwoParticipantsAndCookieTests
             mockUow.Object,
             mockRedis.Object,
             new Mock<IAuctionRealtimeNotifier>().Object,
-            new Mock<IAuctionDelayQueueService>().Object);
+            new Mock<IAuctionDelayQueueService>().Object,
+            Options.Create(new AuctionDefaultSettings()));
 
         await Assert.ThrowsAsync<BadRequestException>(() =>
             handler.Handle(new PlaceBidCommand(101_000_000m, auction.Id, participant.UserAccountId), default));
@@ -377,7 +380,8 @@ public class MinTwoParticipantsAndCookieTests
             new Mock<IAuctionRealtimeNotifier>().Object,
             new Mock<IAuctionDelayQueueService>().Object,
             new Mock<INotificationService>().Object,
-            new Mock<IPdfContractService>().Object);
+            new Mock<IPdfContractService>().Object,
+            Options.Create(new AuctionDefaultSettings()));
 
         await Assert.ThrowsAsync<BadRequestException>(() =>
             handler.Handle(new AcceptDutchBuyCommand(auction.Id, participant.UserAccountId), default));

@@ -4,8 +4,10 @@ using System.Threading.Channels;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using TrustSimBackend.Application.Common.Exceptions;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Ai.DTOs.Requests;
 using TrustSimBackend.Application.Features.Ai.DTOs.Responses;
 using TrustSimBackend.Domain.Enums;
@@ -36,12 +38,12 @@ public class ScopedSimValuationProgressSink : ISimValuationProgressSink
 public class SimValuationJobCoordinator : ISimValuationJobCoordinator
 {
     private const string JobCachePrefix = "trustsim:ai:val_job:";
-    private static readonly TimeSpan JobCacheTtl = TimeSpan.FromHours(2);
-    private static readonly TimeSpan InMemoryRetention = TimeSpan.FromMinutes(30);
-    private static readonly TimeSpan JobExecutionTimeout = TimeSpan.FromSeconds(120);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<SimValuationJobCoordinator> _logger;
+    private readonly TimeSpan _jobCacheTtl;
+    private readonly TimeSpan _inMemoryRetention;
+    private readonly TimeSpan _jobExecutionTimeout;
     private readonly ConcurrentDictionary<Guid, ActiveValuationJob> _activeJobs = new();
 
     private sealed class ActiveValuationJob
@@ -62,10 +64,15 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
 
     public SimValuationJobCoordinator(
         IServiceScopeFactory scopeFactory,
+        IOptions<SimValuationOptions> valuationOptions,
         ILogger<SimValuationJobCoordinator> logger)
     {
         _scopeFactory = scopeFactory;
         _logger = logger;
+        var opts = valuationOptions.Value;
+        _jobCacheTtl = TimeSpan.FromHours(opts.JobCacheTtlHours > 0 ? opts.JobCacheTtlHours : 2);
+        _inMemoryRetention = TimeSpan.FromMinutes(opts.JobInMemoryRetentionMinutes > 0 ? opts.JobInMemoryRetentionMinutes : 30);
+        _jobExecutionTimeout = TimeSpan.FromSeconds(opts.JobExecutionTimeoutSeconds > 0 ? opts.JobExecutionTimeoutSeconds : 120);
     }
 
     public async Task<SimValuationJobStatusDto> StartJobAsync(
@@ -338,7 +345,7 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
         Guid? currentUserId)
     {
         var jobId = job.Status.JobId;
-        using var jobCts = new CancellationTokenSource(JobExecutionTimeout);
+        using var jobCts = new CancellationTokenSource(_jobExecutionTimeout);
 
         try
         {
@@ -466,7 +473,7 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
                     Status = status,
                     OwnerUserId = ownerUserId
                 };
-                await cache.SetAsync($"{JobCachePrefix}{status.JobId}", record, JobCacheTtl, ct);
+                await cache.SetAsync($"{JobCachePrefix}{status.JobId}", record, _jobCacheTtl, ct);
             }
         }
         catch (Exception ex)
@@ -559,7 +566,7 @@ public class SimValuationJobCoordinator : ISimValuationJobCoordinator
 
     private void PruneExpiredJobs()
     {
-        var cutoff = DateTime.UtcNow - InMemoryRetention;
+        var cutoff = DateTime.UtcNow - _inMemoryRetention;
         foreach (var kvp in _activeJobs)
         {
             if (kvp.Value.IsTerminal && (kvp.Value.Status.CompletedAtUtc ?? kvp.Value.Status.CreatedAtUtc) < cutoff)

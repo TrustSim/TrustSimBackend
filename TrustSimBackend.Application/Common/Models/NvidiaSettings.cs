@@ -24,4 +24,10 @@ public class NvidiaSettings
 
     /// <summary>Thời gian timeout tối đa cho mỗi request AI (giây)</summary>
     public int TimeoutSeconds { get; set; } = 60;
+
+    /// <summary>Timeout cho lời gọi nhanh không stream (giây)</summary>
+    public int QuickCallTimeoutSeconds { get; set; } = 18;
+
+    /// <summary>Timeout cho luồng gọi stream token (giây)</summary>
+    public int StreamCallTimeoutSeconds { get; set; } = 25;
 }

@@ -16,22 +16,23 @@ public class ChatImageCleanupBackgroundService : BackgroundService
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<ChatImageCleanupBackgroundService> _logger;
     private readonly MinioSettings _minioSettings;
+    private readonly WorkerScheduleSettings _schedules;
 
     public ChatImageCleanupBackgroundService(
         IServiceProvider serviceProvider,
         ILogger<ChatImageCleanupBackgroundService> logger,
-        IOptions<MinioSettings> minioOptions)
+        IOptions<MinioSettings> minioOptions,
+        IOptions<WorkerScheduleSettings> scheduleOptions)
     {
         _serviceProvider = serviceProvider;
         _logger = logger;
         _minioSettings = minioOptions.Value;
+        _schedules = scheduleOptions.Value;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var intervalMinutes = _minioSettings.ChatImageCleanupIntervalMinutes > 0
-            ? _minioSettings.ChatImageCleanupIntervalMinutes
-            : 60;
+        var intervalMinutes = _minioSettings.ChatImageCleanupIntervalMinutes;
 
         _logger.LogInformation(
             "[ChatImageCleanupWorker] Khởi động dịch vụ tự động giải phóng ảnh Chat quá hạn ({Days} ngày) mỗi {Minutes} phút.",
@@ -39,7 +40,7 @@ public class ChatImageCleanupBackgroundService : BackgroundService
 
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken);
+            await Task.Delay(TimeSpan.FromSeconds(_schedules.ChatCleanupInitialDelaySeconds), stoppingToken);
         }
         catch (OperationCanceledException)
         {

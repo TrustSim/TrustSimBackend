@@ -68,6 +68,31 @@ public class UnitOfWork : IUnitOfWork, IAsyncDisposable, IDisposable
         _context.ChangeTracker.Clear();
     }
 
+    public async Task AcquireLedgerChainLockAsync(CancellationToken cancellationToken = default)
+    {
+        if (!_context.Database.IsRelational() || _context.Database.CurrentTransaction == null)
+        {
+            return;
+        }
+
+        await _context.Database.ExecuteSqlRawAsync(
+            "SELECT pg_advisory_xact_lock(hashtext('trustsim_ledger_chain_lock'));",
+            cancellationToken);
+    }
+
+    public async Task AcquireUserAuctionEntryLockAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty || !_context.Database.IsRelational() || _context.Database.CurrentTransaction == null)
+        {
+            return;
+        }
+
+        var userKey = userId.ToString("N");
+        await _context.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext('trustsim_user_entry'), hashtext(CAST({userKey} AS text)));",
+            cancellationToken);
+    }
+
     public async Task BeginTransactionAsync(CancellationToken cancellationToken = default)
     {
         if (!_context.Database.IsRelational())

@@ -5,4 +5,7 @@ using TrustSimBackend.Domain.Filters;
 
 namespace TrustSimBackend.Application.Features.System.DTOs.Requests;
 
-public record GetDocumentsQuery(DocumentQueryFilter Filter) : IRequest<PagedResult<DocumentDto>>;
+public record GetDocumentsQuery(
+    DocumentQueryFilter Filter,
+    bool IncludeInternalDetails = true
+) : IRequest<PagedResult<DocumentDto>>;

@@ -14,23 +14,24 @@ public sealed class TradeDeadlineReminderWorker : BackgroundService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly TradeDeadlineSettings _deadlineSettings;
+    private readonly WorkerScheduleSettings _schedules;
     private readonly ILogger<TradeDeadlineReminderWorker> _logger;
 
     public TradeDeadlineReminderWorker(
         IServiceScopeFactory scopeFactory,
         IOptions<TradeDeadlineSettings> deadlineSettingsOptions,
+        IOptions<WorkerScheduleSettings> scheduleOptions,
         ILogger<TradeDeadlineReminderWorker> logger)
     {
         _scopeFactory = scopeFactory;
         _deadlineSettings = deadlineSettingsOptions.Value;
+        _schedules = scheduleOptions.Value;
         _logger = logger;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var intervalMinutes = _deadlineSettings.ReminderCheckIntervalMinutes > 0
-            ? _deadlineSettings.ReminderCheckIntervalMinutes
-            : 15;
+        var intervalMinutes = _deadlineSettings.ReminderCheckIntervalMinutes;
 
         _logger.LogInformation(
             "[TradeDeadlineReminderWorker] Khởi động quét nhắc hạn định kỳ mỗi {Minutes} phút.",
@@ -38,7 +39,7 @@ public sealed class TradeDeadlineReminderWorker : BackgroundService
 
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(20), stoppingToken);
+            await Task.Delay(TimeSpan.FromSeconds(_schedules.TradeReminderInitialDelaySeconds), stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {

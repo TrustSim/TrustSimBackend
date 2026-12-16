@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Common.Models;
@@ -21,16 +22,16 @@ namespace TrustSimBackend.API.Middlewares;
 public class UserContextMiddleware
 {
     private readonly RequestDelegate _next;
-    private readonly IConfiguration _configuration;
+    private readonly JwtSettings _jwtSettings;
     private readonly ILogger<UserContextMiddleware> _logger;
 
     public UserContextMiddleware(
         RequestDelegate next,
-        IConfiguration configuration,
+        IOptions<JwtSettings> jwtOptions,
         ILogger<UserContextMiddleware> logger)
     {
         _next = next;
-        _configuration = configuration;
+        _jwtSettings = jwtOptions.Value;
         _logger = logger;
     }
 
@@ -43,10 +44,9 @@ public class UserContextMiddleware
         {
             try
             {
-                var secretKey = _configuration["JwtSettings:SecretKey"] 
-                    ?? "TrustSimSuperSecretKey2026WithSufficientLengthForHMACSHA256!";
-                var issuer = _configuration["JwtSettings:Issuer"] ?? "TrustSimBackend";
-                var audience = _configuration["JwtSettings:Audience"] ?? "TrustSimClient";
+                var secretKey = _jwtSettings.SecretKey;
+                var issuer = _jwtSettings.Issuer;
+                var audience = _jwtSettings.Audience;
 
                 var tokenHandler = new JwtSecurityTokenHandler();
                 var key = Encoding.UTF8.GetBytes(secretKey);
@@ -105,6 +105,15 @@ public class UserContextMiddleware
                             {
                                 _logger.LogWarning("[UserContextMiddleware] Yêu cầu bị từ chối: UserId {UserId} không tồn tại hoặc đang bị khóa/vô hiệu hóa.", userId);
                                 await WriteErrorResponseAsync(context, StatusCodes.Status401Unauthorized, "Tài khoản đã bị khóa hoặc vô hiệu hóa. Vui lòng liên hệ quản trị viên.");
+                                return;
+                            }
+
+                            var securityStampClaim = principal.FindFirst("security_stamp");
+                            if (securityStampClaim != null &&
+                                !string.Equals(securityStampClaim.Value, authSnapshot.SecurityStamp ?? string.Empty, StringComparison.Ordinal))
+                            {
+                                _logger.LogWarning("[UserContextMiddleware] Yêu cầu bị từ chối: SecurityStamp của token không còn khớp cho UserId {UserId}.", userId);
+                                await WriteErrorResponseAsync(context, StatusCodes.Status401Unauthorized, "Phiên đăng nhập không còn hiệu lực. Vui lòng đăng nhập lại.");
                                 return;
                             }
 

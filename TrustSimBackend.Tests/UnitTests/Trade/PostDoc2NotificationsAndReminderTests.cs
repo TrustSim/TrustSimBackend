@@ -153,7 +153,8 @@ public class PostDoc2NotificationsAndReminderTests
             mockNotif.Object,
             mockDelay.Object,
             Options.Create(new TradeDeadlineSettings { LiquidationSigningDeadlineHours = 72 }),
-            NullLogger<SubmitMultipleTransferProofsCommandHandler>.Instance);
+            NullLogger<SubmitMultipleTransferProofsCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()));
 
         var command = new SubmitMultipleTransferProofsCommand(
             TradeId: tradeId,
@@ -214,6 +215,7 @@ public class PostDoc2NotificationsAndReminderTests
             mockUow.Object,
             mockDelay.Object,
             NullLogger<WithdrawTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             mockNotif.Object);
 
         // Act
@@ -270,7 +272,8 @@ public class PostDoc2NotificationsAndReminderTests
             new Mock<IPdfSigningService>().Object,
             new Mock<ICloudStorageService>().Object,
             new Mock<IAuctionDelayQueueService>().Object,
-            NullLogger<ReviewSimTransferProofCommandHandler>.Instance);
+            NullLogger<ReviewSimTransferProofCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()));
 
         // Act
         await handler.Handle(new ReviewSimTransferProofCommand(sellerProof.Id, Guid.NewGuid(), true, null), CancellationToken.None);
@@ -343,7 +346,8 @@ public class PostDoc2NotificationsAndReminderTests
             mockPdfSign.Object,
             mockCloud.Object,
             mockDelay.Object,
-            NullLogger<ConfirmSimTransferCommandHandler>.Instance);
+            NullLogger<ConfirmSimTransferCommandHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()));
 
         // Act
         await handler.Handle(new ConfirmSimTransferCommand(tradeId, buyerId), CancellationToken.None);
@@ -491,8 +495,9 @@ public class PostDoc2NotificationsAndReminderTests
         var jobHandler = new TradeDeadlineJobHandler(
             context,
             mockLedger.Object,
-            new SellerListingDepositHelper(NullLogger<SellerListingDepositHelper>.Instance),
+            new SellerListingDepositHelper(NullLogger<SellerListingDepositHelper>.Instance, Options.Create(new AuctionDefaultSettings())),
             NullLogger<TradeDeadlineJobHandler>.Instance,
+            Options.Create(new PlatformFeeSettings()),
             notificationService: mockNotif.Object);
 
         // Act
@@ -569,7 +574,7 @@ public class PostDoc2NotificationsAndReminderTests
             new Mock<IEmailService>().Object,
             new Mock<IAuctionRealtimeNotifier>().Object,
             provider.GetRequiredService<IServiceScopeFactory>(),
-            new ConfigurationBuilder().Build(),
+            Options.Create(new FrontendSettings { BaseUrl = "http://localhost:5500" }),
             NullLogger<NotificationService>.Instance);
 
         // Act
@@ -614,7 +619,7 @@ public class PostDoc2NotificationsAndReminderTests
             new Mock<IEmailService>().Object,
             new Mock<IAuctionRealtimeNotifier>().Object,
             provider.GetRequiredService<IServiceScopeFactory>(),
-            new ConfigurationBuilder().Build(),
+            Options.Create(new FrontendSettings { BaseUrl = "http://localhost:5500" }),
             NullLogger<NotificationService>.Instance);
 
         var tradeId = Guid.NewGuid();

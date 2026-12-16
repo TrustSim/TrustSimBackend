@@ -7,7 +7,7 @@ namespace TrustSimBackend.Domain.Entities.Ai;
 /// <summary>
 /// Đại diện cho một đoạn văn bản (Chunk) được bẻ nhỏ từ tài liệu và nhúng Vector phục vụ cho RAG Semantic Search.
 /// </summary>
-public class DocumentChunk : FullAuditableEntity
+public class DocumentChunk : AuditableEntity
 {
     /// <summary>ID của tài liệu nguồn (<see cref="Document"/>).</summary>
     public Guid DocumentId { get; set; }

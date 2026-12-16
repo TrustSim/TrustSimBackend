@@ -33,7 +33,10 @@ public abstract class BaseApiController : ControllerBase
     /// <summary>
     /// Kiểm tra người dùng có quyền Quản trị viên (ADMIN) không.
     /// </summary>
-    protected bool IsAdmin => CurrentUser.Role == "ADMIN" || User.IsInRole("ADMIN");
+    protected bool IsAdmin =>
+        string.Equals(CurrentUser.Role, "ADMIN", StringComparison.OrdinalIgnoreCase)
+        || User.IsInRole("ADMIN")
+        || User.IsInRole("Admin");
 
     /// <summary>
     /// Kiểm tra người dùng có quyền Tư vấn viên (CONSULTANT) không.

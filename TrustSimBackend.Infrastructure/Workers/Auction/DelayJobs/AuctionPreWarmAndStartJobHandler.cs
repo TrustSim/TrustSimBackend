@@ -26,6 +26,7 @@ public sealed class AuctionPreWarmAndStartJobHandler : IAuctionDelayJobHandler
     private readonly ILogger<AuctionPreWarmAndStartJobHandler> _logger;
     private readonly IRedisAuctionCacheService? _redisCache;
     private readonly INotificationService? _notificationService;
+    private readonly IAuctionSettlementScopeFactory? _settlementScopes;
 
     public AuctionPreWarmAndStartJobHandler(
         TrustSimDbContext context,
@@ -35,7 +36,8 @@ public sealed class AuctionPreWarmAndStartJobHandler : IAuctionDelayJobHandler
         SellerListingDepositHelper depositHelper,
         ILogger<AuctionPreWarmAndStartJobHandler> logger,
         IRedisAuctionCacheService? redisCache = null,
-        INotificationService? notificationService = null)
+        INotificationService? notificationService = null,
+        IAuctionSettlementScopeFactory? settlementScopes = null)
     {
         _context = context;
         _realtimeNotifier = realtimeNotifier;
@@ -45,6 +47,7 @@ public sealed class AuctionPreWarmAndStartJobHandler : IAuctionDelayJobHandler
         _logger = logger;
         _redisCache = redisCache;
         _notificationService = notificationService;
+        _settlementScopes = settlementScopes;
     }
 
     public bool CanHandle(string jobType)
@@ -85,89 +88,177 @@ public sealed class AuctionPreWarmAndStartJobHandler : IAuctionDelayJobHandler
 
     private async Task HandleAuctionStartAsync(Guid auctionId, CancellationToken cancellationToken)
     {
-        var auction = await _context.Auctions
-            .Include(a => a.AuctionRule)
-            .Include(a => a.SimNumber)
-            .Include(a => a.Participants)
-                .ThenInclude(p => p.Deposits)
-            .Include(a => a.Participants)
-                .ThenInclude(p => p.UserAccount)
-                    .ThenInclude(u => u!.Wallet)
-            .FirstOrDefaultAsync(a => a.Id == auctionId, cancellationToken);
+        var isActivated = false;
+        var isCancelledInsufficient = false;
+        AuctionEntity? warmUpAuctionSnapshot = null;
+        string auctionCode = string.Empty;
+        string? phoneNumber = null;
+        Guid authorId = Guid.Empty;
+        decimal currentPrice = 0m;
+        decimal startingPrice = 0m;
+        int validParticipants = 0;
+        int requiredMin = 0;
+        string cancelReason = string.Empty;
+        var refundedParticipants = new List<(Guid UserId, decimal Amount)>();
+        AuctionDelayJob? nextJob = null;
 
-        if (auction == null || auction.AuctionStatus != AuctionStatus.SCHEDULE)
+        await using (var scope = await _settlementScopes.BeginOptionalAsync(auctionId, cancellationToken))
         {
-            return;
-        }
+            var auction = await _context.Auctions
+                .Include(a => a.AuctionRule)
+                .Include(a => a.SimNumber)
+                .Include(a => a.Participants)
+                    .ThenInclude(p => p.Deposits)
+                .Include(a => a.Participants)
+                    .ThenInclude(p => p.UserAccount)
+                        .ThenInclude(u => u!.Wallet)
+                .FirstOrDefaultAsync(a => a.Id == auctionId, cancellationToken);
 
-        var now = DateTime.UtcNow;
-
-        // KIỂM TRA 1: SỐ LƯỢNG NGƯỜI ĐẶT CỌC HỢP LỆ KHÔNG ĐẠT NGƯỠNG MỞ PHIÊN (1 HOẶC 2) -> HỦY & HOÀN CỌC
-        var requiredMin = AuctionActivationHelper.GetRequiredMinimumParticipants(auction);
-        var validParticipants = AuctionActivationHelper.CountValidDepositedParticipants(auction);
-        if (validParticipants < requiredMin)
-        {
-            await CancelAuctionInsufficientParticipantsAsync(auction, validParticipants, requiredMin, now, cancellationToken);
-            return;
-        }
-
-        // Bật nhanh trạng thái SCHEDULE -> ACTIVE trên Redis RAM (<1ms) nếu đã được Pre-Warm trước 5 giây
-        var activatedInCache = _redisCache != null && await _redisCache.ActivateAuctionInCacheAsync(auctionId, cancellationToken);
-
-        AuctionActivationHelper.ActivateAndFreezeWallets(auction);
-
-        try
-        {
-            await _context.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // Trường hợp luồng JIT đặt giá vừa kịp chuyển sang ACTIVE trước vài mili-giây
-            var reloaded = await _context.Auctions.AsNoTracking().FirstOrDefaultAsync(a => a.Id == auctionId, cancellationToken);
-            if (reloaded?.AuctionStatus == AuctionStatus.ACTIVE)
+            if (auction == null || auction.AuctionStatus != AuctionStatus.SCHEDULE)
             {
                 return;
             }
 
-            throw;
+            var now = DateTime.UtcNow;
+            auctionCode = auction.AuctionCode;
+            phoneNumber = auction.SimNumber?.PhoneNumber;
+            authorId = auction.AuthorId;
+            startingPrice = auction.StartingPrice;
+
+            // KIỂM TRA 1: SỐ LƯỢNG NGƯỜI ĐẶT CỌC HỢP LỆ KHÔNG ĐẠT NGƯỠNG MỞ PHIÊN (1 HOẶC 2) -> HỦY & HOÀN CỌC
+            requiredMin = AuctionActivationHelper.GetRequiredMinimumParticipants(auction);
+            validParticipants = AuctionActivationHelper.CountValidDepositedParticipants(auction);
+            if (validParticipants < requiredMin)
+            {
+                var cancelOutcome = await PrepareCancelAuctionInsufficientParticipantsAsync(
+                    auction, validParticipants, requiredMin, now, cancellationToken);
+                if (!cancelOutcome.ShouldPersist)
+                {
+                    return;
+                }
+
+                try
+                {
+                    await _context.SaveChangesAsync(cancellationToken);
+                    if (scope != null) await scope.CommitAsync(cancellationToken);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    // Worker khác hoặc kích hoạt đồng thời đã xử lý trước đó -> bỏ qua an toàn, không hoàn tiền trùng
+                    return;
+                }
+
+                isCancelledInsufficient = true;
+                cancelReason = cancelOutcome.Reason;
+                refundedParticipants = cancelOutcome.RefundedParticipants;
+            }
+            else
+            {
+                AuctionActivationHelper.ActivateAndFreezeWallets(auction);
+
+                try
+                {
+                    await _context.SaveChangesAsync(cancellationToken);
+                    if (scope != null) await scope.CommitAsync(cancellationToken);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    // Trường hợp luồng JIT đặt giá vừa kịp chuyển sang ACTIVE trước vài mili-giây
+                    var reloaded = await _context.Auctions.AsNoTracking().FirstOrDefaultAsync(a => a.Id == auctionId, cancellationToken);
+                    if (reloaded?.AuctionStatus == AuctionStatus.ACTIVE)
+                    {
+                        return;
+                    }
+
+                    throw;
+                }
+
+                isActivated = true;
+                warmUpAuctionSnapshot = auction;
+                currentPrice = auction.CurrentPrice;
+                nextJob = AuctionActivationHelper.BuildPostStartJob(auction);
+            }
         }
 
-        if (_redisCache != null && !activatedInCache)
+        if (isCancelledInsufficient)
         {
-            await _redisCache.WarmUpAuctionAsync(auction, cancellationToken);
+            await SendCancelAuctionPostCommitAsync(
+                auctionId,
+                auctionCode,
+                phoneNumber,
+                authorId,
+                startingPrice,
+                validParticipants,
+                requiredMin,
+                cancelReason,
+                refundedParticipants,
+                cancellationToken);
+            return;
+        }
+
+        if (!isActivated) return;
+
+        // Bật nhanh trạng thái SCHEDULE -> ACTIVE trên Redis RAM (<1ms) nếu đã được Pre-Warm trước 5 giây
+        var activatedInCache = _redisCache != null && await _redisCache.ActivateAuctionInCacheAsync(auctionId, cancellationToken);
+        if (_redisCache != null && !activatedInCache && warmUpAuctionSnapshot != null)
+        {
+            await _redisCache.WarmUpAuctionAsync(warmUpAuctionSnapshot, cancellationToken);
+        }
+
+        // Re-sync số dư khả dụng mới nhất từ DB lên Redis ngay sau khi đã commit FROZEN (chặn race condition rút tiền/tạo phiên ở T-5s..T-0s)
+        if (_redisCache != null && warmUpAuctionSnapshot != null)
+        {
+            var participantUserIds = warmUpAuctionSnapshot.Participants
+                .Select(p => p.UserAccountId)
+                .Distinct()
+                .ToList();
+            if (participantUserIds.Count > 0)
+            {
+                var freshBalances = await _context.Wallets
+                    .AsNoTracking()
+                    .Where(w => participantUserIds.Contains(w.UserAccountId))
+                    .Select(w => new { w.UserAccountId, w.AvailableBalance, w.LockedBalance })
+                    .ToListAsync(cancellationToken);
+
+                foreach (var item in freshBalances)
+                {
+                    await _redisCache.SyncWalletBalanceAsync(item.UserAccountId, item.AvailableBalance, item.LockedBalance, cancellationToken);
+                }
+            }
         }
 
         await _realtimeNotifier.NotifyAuctionStatusChangedAsync(
-            auction.Id,
+            auctionId,
             AuctionStatus.ACTIVE.ToString(),
             null,
-            auction.CurrentPrice,
+            currentPrice,
             cancellationToken);
 
         _logger.LogInformation("[LiveAuctionWorker] 🟢 Phiên '{Code}' (ID: {Id}) đã mở phòng LIVE (ACTIVE) với {Count} người tham gia.",
-            auction.AuctionCode, auction.Id, validParticipants);
+            auctionCode, auctionId, validParticipants);
 
-        var nextJob = AuctionActivationHelper.BuildPostStartJob(auction);
         if (nextJob != null)
         {
             await _delayQueue.EnqueueJobAsync(nextJob, cancellationToken);
         }
     }
 
-    private async Task CancelAuctionInsufficientParticipantsAsync(
+    private async Task<(bool ShouldPersist, string Reason, List<(Guid UserId, decimal Amount)> RefundedParticipants)> PrepareCancelAuctionInsufficientParticipantsAsync(
         AuctionEntity auction,
         int validParticipants,
         int requiredMin,
         DateTime now,
         CancellationToken cancellationToken)
     {
+        var refundedParticipants = new List<(Guid UserId, decimal Amount)>();
+
         // Bảo vệ idempotent: nếu đã có kết quả hủy trước đó thì không hoàn tiền lần hai
         var existingResult = await _context.AuctionResults
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.AuctionId == auction.Id, cancellationToken);
         if (existingResult != null)
         {
-            return;
+            return (false, string.Empty, refundedParticipants);
         }
 
         var reason = validParticipants == 0
@@ -198,7 +289,6 @@ public sealed class AuctionPreWarmAndStartJobHandler : IAuctionDelayJobHandler
         await _context.AuctionResults.AddAsync(failedResult, cancellationToken);
 
         // Hoàn trả cọc và mở khóa ví cho toàn bộ người tham gia có cọc đang khóa (idempotent theo DepositStatus == LOCKED)
-        var refundedParticipants = new List<(Guid UserId, decimal Amount)>();
         foreach (var participant in auction.Participants)
         {
             var lockedDeposit = participant.Deposits.FirstOrDefault(d => d.DepositStatus == DepositStatus.LOCKED);
@@ -243,8 +333,11 @@ public sealed class AuctionPreWarmAndStartJobHandler : IAuctionDelayJobHandler
 
             if (wallet != null && wallet.WalletStatus == WalletStatus.FROZEN)
             {
-                wallet.WalletStatus = WalletStatus.ACTIVE;
-                wallet.LockVersion++;
+                if (!await SellerListingDepositHelper.HasActiveBuyerFreezeObligationAsync(_context, participant.UserAccountId, auction.Id, cancellationToken))
+                {
+                    wallet.RestoreFromAuctionFreeze();
+                    wallet.LockVersion++;
+                }
             }
         }
 
@@ -262,42 +355,47 @@ public sealed class AuctionPreWarmAndStartJobHandler : IAuctionDelayJobHandler
                 cancellationToken);
         }
 
-        try
-        {
-            await _context.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            // Worker khác hoặc kích hoạt đồng thời đã xử lý trước đó -> bỏ qua an toàn, không hoàn tiền trùng
-            return;
-        }
+        return (true, reason, refundedParticipants);
+    }
 
+    private async Task SendCancelAuctionPostCommitAsync(
+        Guid auctionId,
+        string auctionCode,
+        string? phoneNumber,
+        Guid authorId,
+        decimal startingPrice,
+        int validParticipants,
+        int requiredMin,
+        string reason,
+        List<(Guid UserId, decimal Amount)> refundedParticipants,
+        CancellationToken cancellationToken)
+    {
         if (_redisCache != null)
         {
-            await _redisCache.InvalidateAuctionCacheAsync(auction.Id, cancellationToken);
+            await _redisCache.InvalidateAuctionCacheAsync(auctionId, cancellationToken);
         }
 
         await _realtimeNotifier.NotifyAuctionStatusChangedAsync(
-            auction.Id,
+            auctionId,
             AuctionStatus.END.ToString(),
             null,
-            auction.StartingPrice,
+            startingPrice,
             cancellationToken);
 
         await _realtimeNotifier.NotifyAuctionFailedAsync(
-            auction.Id,
+            auctionId,
             reason,
             cancellationToken);
 
         if (_notificationService != null)
         {
             await _notificationService.SendNotificationAsync(
-                userId: auction.AuthorId,
+                userId: authorId,
                 type: NotificationType.AUCTION_FAILED,
-                title: $"Phiên đấu giá SIM {auction.SimNumber?.PhoneNumber} bị hủy",
-                content: $"Phiên đấu giá {auction.AuctionCode}: {reason} SIM đã được chuyển về trạng thái Sẵn sàng.",
+                title: $"Phiên đấu giá SIM {phoneNumber} bị hủy",
+                content: $"Phiên đấu giá {auctionCode}: {reason} SIM đã được chuyển về trạng thái Sẵn sàng.",
                 referenceType: "Auction",
-                referenceId: auction.Id,
+                referenceId: auctionId,
                 sendEmail: true,
                 cancellationToken: cancellationToken);
 
@@ -306,10 +404,10 @@ public sealed class AuctionPreWarmAndStartJobHandler : IAuctionDelayJobHandler
                 await _notificationService.SendNotificationAsync(
                     userId: userId,
                     type: NotificationType.AUCTION_DEPOSIT_REFUNDED,
-                    title: $"Hoàn tiền cọc phiên {auction.AuctionCode}",
-                    content: $"Phiên đấu giá SIM {auction.SimNumber?.PhoneNumber} bị hủy do không đủ tối thiểu {requiredMin} người đặt cọc hợp lệ. Tiền cọc {amount:N0} VNĐ đã được hoàn trả về ví của bạn.",
+                    title: $"Hoàn tiền cọc phiên {auctionCode}",
+                    content: $"Phiên đấu giá SIM {phoneNumber} bị hủy do không đủ tối thiểu {requiredMin} người đặt cọc hợp lệ. Tiền cọc {amount:N0} VNĐ đã được hoàn trả về ví của bạn.",
                     referenceType: "Auction",
-                    referenceId: auction.Id,
+                    referenceId: auctionId,
                     sendEmail: true,
                     cancellationToken: cancellationToken);
             }
@@ -317,6 +415,6 @@ public sealed class AuctionPreWarmAndStartJobHandler : IAuctionDelayJobHandler
 
         _logger.LogInformation(
             "[LiveAuctionWorker] ⛔ Phiên '{Code}' (ID: {Id}) bị hủy do không đủ người tham gia ({Valid}/{Required}). Đã hoàn cọc cho {RefundCount} người.",
-            auction.AuctionCode, auction.Id, validParticipants, requiredMin, refundedParticipants.Count);
+            auctionCode, auctionId, validParticipants, requiredMin, refundedParticipants.Count);
     }
 }

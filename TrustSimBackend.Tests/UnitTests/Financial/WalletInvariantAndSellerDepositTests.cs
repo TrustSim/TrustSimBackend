@@ -1,8 +1,10 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using TrustSimBackend.Application.Common.Interfaces;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Auction.Commands;
 using TrustSimBackend.Application.Features.Auction.DTOs.Requests;
 using TrustSimBackend.Application.Features.Auction.Hubs;
@@ -36,6 +38,8 @@ public class WalletInvariantAndSellerDepositTests
         mockUow.Setup(u => u.Wallets).Returns(new WalletRepository(context));
         mockUow.Setup(u => u.LedgerJournals).Returns(new LedgerJournalRepository(context));
         mockUow.Setup(u => u.LedgerEntries).Returns(new LedgerEntryRepository(context));
+        mockUow.Setup(u => u.AcquireLedgerChainLockAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.CompletedTask);
         mockUow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
             .Returns<CancellationToken>(ct => context.SaveChangesAsync(ct));
 
@@ -43,11 +47,13 @@ public class WalletInvariantAndSellerDepositTests
         var ledgerService = new DoubleEntryLedgerService(
             mockUow.Object,
             signingService,
-            NullLogger<DoubleEntryLedgerService>.Instance);
+            NullLogger<DoubleEntryLedgerService>.Instance,
+            Options.Create(new AuctionDefaultSettings()));
         var integrityVerifier = new LedgerIntegrityVerifier(
             mockUow.Object,
             signingService,
-            NullLogger<LedgerIntegrityVerifier>.Instance);
+            NullLogger<LedgerIntegrityVerifier>.Instance,
+            Options.Create(new QueryLimitSettings()));
 
         return (mockUow, ledgerService, integrityVerifier);
     }

@@ -13,6 +13,7 @@ using TrustSimBackend.Domain.Entities.Trade;
 using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Filters;
 using TrustSimBackend.Infrastructure.Persistence;
+using TrustSimBackend.Infrastructure.Persistence.Extensions;
 
 namespace TrustSimBackend.Infrastructure.Services;
 
@@ -236,8 +237,7 @@ public class DisputeWorkflowService(TrustSimDbContext db, ICurrentUserService us
             var kw = Text(f.Keyword, 1, 200, "Từ khóa");
             q = q.Where(x => x.Reason.Contains(kw) || x.TradeTransaction!.TradeTransactionCode.Contains(kw));
         }
-        if (f.FromDate.HasValue) q = q.Where(x => x.CreatedDate >= f.FromDate);
-        if (f.ToDate.HasValue) q = q.Where(x => x.CreatedDate <= f.ToDate);
+        q = q.ApplyDateRange(x => x.CreatedDate, f.FromDate, f.ToDate);
         var count = await q.CountAsync(ct);
         var asc = f.SortOrder == SortOrder.Asc;
         var ordered = f.SortBy switch

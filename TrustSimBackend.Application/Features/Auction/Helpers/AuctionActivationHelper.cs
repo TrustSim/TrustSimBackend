@@ -80,6 +80,8 @@ public static class AuctionActivationHelper
             if (wallet != null && wallet.WalletStatus == WalletStatus.ACTIVE)
             {
                 wallet.WalletStatus = WalletStatus.FROZEN;
+                wallet.FrozenAt = DateTime.UtcNow;
+                wallet.FrozenReason = $"Đang tham gia phiên đấu giá {auction.AuctionCode}.";
                 wallet.LockVersion++;
                 changed = true;
             }

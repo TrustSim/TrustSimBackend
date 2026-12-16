@@ -1,5 +1,6 @@
 using MediatR;
 using TrustSimBackend.Application.Common.Exceptions;
+using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Application.Features.System.DTOs.Requests;
 using TrustSimBackend.Application.Features.System.DTOs.Responses;
 using TrustSimBackend.Domain.Repositories;
@@ -9,10 +10,14 @@ namespace TrustSimBackend.Application.Features.System.Commands;
 public class UpdateDocumentCommandHandler : IRequestHandler<UpdateDocumentCommand, DocumentDto>
 {
     private readonly IUnitOfWork _unitOfWork;
+    private readonly IAiCacheService? _aiCacheService;
 
-    public UpdateDocumentCommandHandler(IUnitOfWork unitOfWork)
+    public UpdateDocumentCommandHandler(
+        IUnitOfWork unitOfWork,
+        IAiCacheService? aiCacheService = null)
     {
         _unitOfWork = unitOfWork;
+        _aiCacheService = aiCacheService;
     }
 
     public async Task<DocumentDto> Handle(UpdateDocumentCommand request, CancellationToken cancellationToken)
@@ -24,30 +29,23 @@ public class UpdateDocumentCommandHandler : IRequestHandler<UpdateDocumentComman
         }
 
         doc.DocumentName = request.DocumentName.Trim();
-        doc.LinkUrl = request.LinkUrl.Trim();
+        if (request.DocumentType.HasValue)
+        {
+            doc.DocumentType = request.DocumentType.Value;
+        }
+        if (request.IsActive.HasValue)
+        {
+            doc.IsActive = request.IsActive.Value;
+        }
 
         _unitOfWork.Documents.Update(doc);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return new DocumentDto
+        if (_aiCacheService != null)
         {
-            Id = doc.Id,
-            DocumentName = doc.DocumentName,
-            LinkUrl = doc.LinkUrl,
-            DocumentType = doc.DocumentType,
-            Status = doc.Status,
-            TotalChunks = doc.TotalChunks,
-            TotalTokens = doc.TotalTokens,
-            CrawledAt = doc.CrawledAt,
-            ErrorMessage = doc.ErrorMessage,
-            IsActive = doc.IsActive,
-            CreatedDate = doc.CreatedDate,
-            CreatedBy = doc.CreatedBy,
-            UpdatedDate = doc.UpdatedDate,
-            UpdatedBy = doc.UpdatedBy,
-            IsDeleted = doc.IsDeleted,
-            DeletedDate = doc.DeletedDate,
-            DeletedBy = doc.DeletedBy
-        };
+            await _aiCacheService.BumpRagCorpusVersionAsync(cancellationToken);
+        }
+
+        return DocumentDto.FromEntity(doc);
     }
 }

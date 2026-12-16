@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using TrustSimBackend.Application.Common.Interfaces;
 using TrustSimBackend.Domain.Base;
+using TrustSimBackend.Domain.Entities.Ai;
 using TrustSimBackend.Domain.Entities.Identity;
 using TrustSimBackend.Domain.Entities.System;
 using TrustSimBackend.Domain.Enums;
@@ -122,8 +123,8 @@ public class AuditableEntityInterceptor : SaveChangesInterceptor
                 }
             }
 
-            // 3. Tự động sinh bản ghi AuditLog cho các thực thể kế thừa AuditableEntity (loại trừ chính AuditLog)
-            if (canCreateAuditLogs && entry.Entity is AuditableEntity auditableEntity && entry.Entity is not AuditLog)
+            // 3. Tự động sinh bản ghi AuditLog cho các thực thể kế thừa AuditableEntity (loại trừ AuditLog và DocumentChunk vì chunk chứa vector nhúng lớn và được audit ở cấp Document)
+            if (canCreateAuditLogs && entry.Entity is AuditableEntity auditableEntity && entry.Entity is not AuditLog && entry.Entity is not DocumentChunk)
             {
                 var entityName = entry.Metadata.ClrType.Name;
                 if (auditableEntity.Id == Guid.Empty)

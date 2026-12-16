@@ -12,11 +12,16 @@ public class AdminAdjustBalanceCommandHandler : IRequestHandler<AdminAdjustBalan
 {
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILedgerService _ledgerService;
+    private readonly IRedisAuctionCacheService? _redisCache;
 
-    public AdminAdjustBalanceCommandHandler(IUnitOfWork unitOfWork, ILedgerService ledgerService)
+    public AdminAdjustBalanceCommandHandler(
+        IUnitOfWork unitOfWork,
+        ILedgerService ledgerService,
+        IRedisAuctionCacheService? redisCache = null)
     {
         _unitOfWork = unitOfWork;
         _ledgerService = ledgerService;
+        _redisCache = redisCache;
     }
 
     public async Task<bool> Handle(AdminAdjustBalanceCommand request, CancellationToken cancellationToken)
@@ -66,6 +71,12 @@ public class AdminAdjustBalanceCommandHandler : IRequestHandler<AdminAdjustBalan
 
             await _unitOfWork.SaveChangesAsync(cancellationToken);
             await _unitOfWork.CommitTransactionAsync(cancellationToken);
+
+            if (_redisCache != null)
+            {
+                await _redisCache.SyncWalletBalanceAsync(wallet.UserAccountId, wallet.AvailableBalance, wallet.LockedBalance, cancellationToken);
+            }
+
             return true;
         }
         catch

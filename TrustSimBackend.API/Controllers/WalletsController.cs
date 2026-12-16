@@ -180,6 +180,28 @@ public class WalletsController : BaseApiController
     }
 
     /// <summary>
+    /// [Admin] Khóa toàn phần (LOCKED) hoặc mở khóa ví người dùng có kiểm tra đối soát sổ cái
+    /// </summary>
+    [HttpPatch("admin/{id:guid}/lock")]
+    [Authorize(Roles = "ADMIN")]
+    [ProducesResponseType(typeof(ApiResponse<bool>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> AdminLockWallet([FromRoute] Guid id, [FromBody] AdminLockWalletRequest request)
+    {
+        var command = new AdminLockWalletCommand(
+            id,
+            request.Lock,
+            request.Reason,
+            request.AlsoLockUserAccount,
+            CurrentUserId,
+            request.AlsoUnlockUserAccount);
+        var result = await Mediator.Send(command);
+        var msg = request.Lock ? "Đã khóa toàn phần ví người dùng thành công." : "Đã mở khóa ví người dùng thành công.";
+        return Ok(ApiResponse<bool>.SuccessResult(result, msg));
+    }
+
+    /// <summary>
     /// [Admin] Điều chỉnh số dư ví thủ công (cộng hoặc trừ số dư, ghi nhận log kế toán)
     /// </summary>
     [HttpPost("admin/{id:guid}/adjust-balance")]

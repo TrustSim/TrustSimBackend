@@ -48,15 +48,7 @@ public class NotificationRepository : INotificationRepository
                 n.Content.ToLower().Contains(kw));
         }
 
-        if (filter.FromDate.HasValue)
-        {
-            query = query.Where(n => n.CreatedDate >= filter.FromDate.Value);
-        }
-
-        if (filter.ToDate.HasValue)
-        {
-            query = query.Where(n => n.CreatedDate <= filter.ToDate.Value);
-        }
+        query = query.ApplyDateRange(n => n.CreatedDate, filter.FromDate, filter.ToDate);
 
         query = query.ApplySafeSorting(SystemSortMappings.NotificationMappings, filter.SortBy, filter.SortOrder, defaultSortExpression: n => n.CreatedDate, defaultSortOrder: SortOrder.Desc);
         return await query.ToPagedTupleAsync(filter.PageIndex, filter.PageSize, cancellationToken);

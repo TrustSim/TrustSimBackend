@@ -1,12 +1,16 @@
 using FluentValidation;
+using Microsoft.Extensions.Options;
+using TrustSimBackend.Application.Common.Models;
 using TrustSimBackend.Application.Features.Financial.DTOs.Requests;
 
 namespace TrustSimBackend.Application.Features.Financial.Validators;
 
 public class HoldEscrowDepositCommandValidator : AbstractValidator<HoldEscrowDepositCommand>
 {
-    public HoldEscrowDepositCommandValidator()
+    public HoldEscrowDepositCommandValidator(IOptions<WalletLimitSettings> walletLimitsOptions)
     {
+        var limits = walletLimitsOptions.Value;
+
         RuleFor(v => v.WinnerUserId)
             .NotEmpty().WithMessage("WinnerUserId không được để trống.");
 
@@ -15,7 +19,7 @@ public class HoldEscrowDepositCommandValidator : AbstractValidator<HoldEscrowDep
 
         RuleFor(v => v.TotalEscrowAmount)
             .GreaterThan(0).WithMessage("Tổng số tiền ký quỹ Escrow phải lớn hơn 0 VNĐ.")
-            .LessThanOrEqualTo(50_000_000_000).WithMessage("Tổng số tiền ký quỹ Escrow không vượt quá 50,000,000,000 VNĐ.")
+            .LessThanOrEqualTo(limits.MaxEscrowCommandAmount).WithMessage($"Tổng số tiền ký quỹ Escrow không vượt quá {limits.MaxEscrowCommandAmount:N0} VNĐ.")
             .Must(a => a == Math.Floor(a)).WithMessage("Tổng số tiền ký quỹ phải là số nguyên VNĐ.");
 
         RuleFor(v => v.ExistingDepositAmount)

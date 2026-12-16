@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using TrustSimBackend.Domain.Entities.Financial;
+using TrustSimBackend.Domain.Enums;
 using TrustSimBackend.Domain.Repositories;
 
 namespace TrustSimBackend.Infrastructure.Persistence.Repositories;
@@ -78,6 +79,49 @@ public class LedgerEntryRepository : ILedgerEntryRepository
             .OrderBy(e => e.SequenceNumber)
             .Take(limit)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<LedgerEntry>> GetBatchAfterSequenceAsync(
+        long afterSequence,
+        int batchSize,
+        CancellationToken cancellationToken = default)
+    {
+        return await _context.LedgerEntries
+            .Where(e => e.SequenceNumber > afterSequence)
+            .OrderBy(e => e.SequenceNumber)
+            .Take(batchSize)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<(decimal AvailableBalance, decimal LockedBalance)> GetCalculatedWalletBalanceAsync(
+        Guid walletId,
+        CancellationToken cancellationToken = default)
+    {
+        var entries = await _context.LedgerEntries
+            .Where(e => e.WalletId == walletId
+                && (e.AccountType == FinancialAccountType.USER_AVAILABLE || e.AccountType == FinancialAccountType.USER_LOCKED))
+            .Select(e => new { e.AccountType, e.EntryType, e.Amount })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        decimal available = 0m;
+        decimal locked = 0m;
+
+        foreach (var entry in entries)
+        {
+            var delta = entry.EntryType == LedgerEntryType.CREDIT ? entry.Amount : -entry.Amount;
+            if (entry.AccountType == FinancialAccountType.USER_AVAILABLE)
+            {
+                available += delta;
+            }
+            else if (entry.AccountType == FinancialAccountType.USER_LOCKED)
+            {
+                locked += delta;
+            }
+        }
+
+        return (available, locked);
     }
 
     public async Task<long> GetTotalCountAsync(CancellationToken cancellationToken = default)
